@@ -1,0 +1,290 @@
+//! Servidor HTTP para la sincronización por LAN.
+//!
+//! No hay nube. Escucha en la red local y nada más. Cada dispositivo es a la
+//! vez servidor y cliente: por eso la PC no es indispensable.
+//!
+//! Rutas:
+//! - `GET  /hello`: identidad pública mínima (sin estado ni datos).
+//! - `POST /pair`: emparejamiento con el token del QR. Válido una sola vez.
+//! - `POST /v2/*`: todo lo demás va cifrado y autenticado (ver `security`).
+
+use std::net::SocketAddr;
+use std::sync::Arc;
+
+use axum::{
+    body::{Body, Bytes},
+    extract::{ConnectInfo, DefaultBodyLimit, State},
+    http::{header, HeaderMap, StatusCode},
+    response::{IntoResponse, Response},
+    routing::{get, post},
+    Json, Router,
+};
+use pos_core::{now_ms, Event};
+use serde::Deserialize;
+use serde_json::{json, Value};
+
+use crate::security::{
+    decode_key, derive_session_key, encode_key, open, pair_ack_proof, pair_request_proof,
+    request_aad, response_aad, seal, verify_hex_proof, PendingPairing, MAX_PAIR_ATTEMPTS,
+};
+use crate::AppState;
+
+const PROTOCOL: u32 = 2;
+const MAX_BODY: usize = 16 * 1024 * 1024;
+
+#[derive(Debug, Deserialize)]
+struct PairRequest {
+    device_id: String,
+    name: String,
+    port: u16,
+    proof: String,
+}
+
+#[derive(Debug, Deserialize)]
+struct PullRequest {
+    device: Option<String>,
+    after: Option<i64>,
+    limit: Option<i64>,
+}
+
+pub async fn serve(state: Arc<AppState>, port: u16) {
+    let app = Router::new()
+        .route("/hello", get(hello))
+        .route("/pair", post(pair))
+        .route("/v2/state", post(state_route))
+        .route("/v2/events/pull", post(pull_events))
+        .route("/v2/events/push", post(push_events))
+        .route("/v2/bye", post(bye))
+        .layer(DefaultBodyLimit::max(MAX_BODY))
+        .with_state(state);
+
+    match tokio::net::TcpListener::bind(("0.0.0.0", port)).await {
+        Ok(listener) => {
+            println!("Zyra: sincronización en el puerto {port}");
+            let service = app.into_make_service_with_connect_info::<SocketAddr>();
+            if let Err(error) = axum::serve(listener, service).await {
+                eprintln!("Zyra: el servidor de sync se detuvo: {error}");
+            }
+        }
+        Err(error) => {
+            eprintln!("Zyra: no se pudo abrir el puerto {port}: {error}");
+        }
+    }
+}
+
+async fn hello(State(state): State<Arc<AppState>>) -> Json<Value> {
+    let store = state.store.lock().unwrap();
+    Json(json!({
+        "protocol": PROTOCOL,
+        "device_id": store.device_id,
+        "name": store.device_name,
+        "short_code": store.short_code,
+    }))
+}
+
+/// Emparejamiento: el equipo que escaneó el QR demuestra que tiene el token.
+/// El token nunca viaja; viaja una prueba HMAC que solo sirve para este par
+/// de equipos y esta sesión de emparejamiento.
+async fn pair(
+    State(state): State<Arc<AppState>>,
+    ConnectInfo(remote): ConnectInfo<SocketAddr>,
+    Json(request): Json<PairRequest>,
+) -> Result<Json<Value>, StatusCode> {
+    let now = now_ms();
+    let (host_id, host_name) = {
+        let store = state.store.lock().unwrap();
+        (store.device_id.clone(), store.device_name.clone())
+    };
+
+    let token = {
+        let mut guard = state.pairing.lock().unwrap();
+        let Some(pending) = guard.as_mut() else {
+            return Err(StatusCode::FORBIDDEN);
+        };
+        if now >= pending.expires_at {
+            *guard = None;
+            return Err(StatusCode::FORBIDDEN);
+        }
+        let expected = pair_request_proof(&pending.token, &request.device_id, &host_id);
+        if !verify_hex_proof(&expected, &request.proof) {
+            pending.failures += 1;
+            if pending.failures >= MAX_PAIR_ATTEMPTS {
+                *guard = None;
+            }
+            return Err(StatusCode::FORBIDDEN);
+        }
+        // Un solo uso: después de emparejar, el QR deja de servir.
+        let token = pending.token;
+        *guard = None;
+        token
+    };
+
+    let key = derive_session_key(&token, &request.device_id, &host_id);
+    let address = format!("{}:{}", remote.ip(), request.port);
+    {
+        let store = state.store.lock().unwrap();
+        crate::upsert_peer(&store.conn, &request.device_id, &request.name, &address, &encode_key(&key), now)
+            .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    }
+    let _ = state.trigger.send(crate::SyncTrigger::Seen {
+        device_id: request.device_id.clone(),
+        address: address.clone(),
+    });
+    crate::link::set_link(&state, "searching", "Emparejado. Buscando el equipo");
+    crate::link::notify(&state, "sync", "ok", &format!("Emparejado con {}", request.name), "");
+
+    Ok(Json(json!({
+        "device_id": host_id,
+        "name": host_name,
+        "proof": pair_ack_proof(&token, &request.device_id, &host_id),
+    })))
+}
+
+/// Abre una petición cifrada: confirma el equipo, descifra y revisa la hora y
+/// el nonce. Devuelve el texto claro y la clave para cifrar la respuesta.
+fn open_request(
+    state: &AppState,
+    path: &str,
+    headers: &HeaderMap,
+    body: &[u8],
+) -> Result<(String, [u8; 32], String, i64, Vec<u8>), StatusCode> {
+    let header_value = |name: &str| {
+        headers
+            .get(name)
+            .and_then(|value| value.to_str().ok())
+            .map(str::to_string)
+            .ok_or(StatusCode::UNAUTHORIZED)
+    };
+    let device = header_value("x-zyra-device")?;
+    let nonce = header_value("x-zyra-nonce")?;
+    let ts: i64 = header_value("x-zyra-ts")?
+        .parse()
+        .map_err(|_| StatusCode::UNAUTHORIZED)?;
+
+    let key = {
+        let store = state.store.lock().unwrap();
+        let secret: Option<String> = store
+            .conn
+            .query_row(
+                "SELECT secret FROM peers WHERE device_id = ?1",
+                [&device],
+                |row| row.get(0),
+            )
+            .ok();
+        secret
+            .and_then(|value| decode_key(&value))
+            .ok_or(StatusCode::UNAUTHORIZED)?
+    };
+
+    let plain = open(&key, &nonce, &request_aad(path, &device, ts, &nonce), body)
+        .map_err(|_| StatusCode::UNAUTHORIZED)?;
+    state
+        .replay
+        .lock()
+        .unwrap()
+        .check(&device, &nonce, ts, now_ms())
+        .map_err(|_| StatusCode::UNAUTHORIZED)?;
+
+    Ok((device, key, nonce, ts, plain))
+}
+
+/// Cifra la respuesta atada a la petición que contestó.
+fn seal_response(key: &[u8; 32], path: &str, request_nonce: &str, plain: &[u8]) -> Response {
+    let ts = now_ms();
+    let sealed = seal(key, |nonce| response_aad(path, request_nonce, ts, nonce), plain);
+    let mut headers = HeaderMap::new();
+    headers.insert("x-zyra-ts", ts.to_string().parse().unwrap());
+    headers.insert("x-zyra-nonce", sealed.nonce_b64.parse().unwrap());
+    headers.insert(header::CONTENT_TYPE, "application/octet-stream".parse().unwrap());
+    (StatusCode::OK, headers, Body::from(sealed.ciphertext)).into_response()
+}
+
+fn authed(
+    state: &AppState,
+    path: &str,
+    headers: &HeaderMap,
+    body: &[u8],
+    handle: impl FnOnce(&AppState, &str, &[u8]) -> Result<Vec<u8>, String>,
+) -> Response {
+    let (device, key, nonce, _ts, plain) = match open_request(state, path, headers, body) {
+        Ok(opened) => opened,
+        Err(status) => return status.into_response(),
+    };
+    match handle(state, &device, &plain) {
+        Ok(out) => seal_response(&key, path, &nonce, &out),
+        Err(_) => StatusCode::BAD_REQUEST.into_response(),
+    }
+}
+
+async fn state_route(State(state): State<Arc<AppState>>, headers: HeaderMap, body: Bytes) -> Response {
+    authed(&state, "/v2/state", &headers, &body, |state, device, plain| {
+        // El otro equipo manda su nombre actual: se guarda para mostrarlo.
+        if let Ok(hello) = serde_json::from_slice::<Value>(plain) {
+            if let Some(name) = hello.get("name").and_then(Value::as_str) {
+                let store = state.store.lock().unwrap();
+                let _ = store.conn.execute(
+                    "UPDATE peers SET name = ?2 WHERE device_id = ?1",
+                    rusqlite::params![device, name],
+                );
+            }
+        }
+        let store = state.store.lock().unwrap();
+        let out = json!({
+            "device_id": store.device_id,
+            "name": store.device_name,
+            "heads": store.heads().map_err(|e| e.to_string())?,
+            "state_hash": store.state_hash().map_err(|e| e.to_string())?,
+        });
+        serde_json::to_vec(&out).map_err(|e| e.to_string())
+    })
+}
+
+async fn pull_events(State(state): State<Arc<AppState>>, headers: HeaderMap, body: Bytes) -> Response {
+    authed(&state, "/v2/events/pull", &headers, &body, |state, _device, plain| {
+        let request: PullRequest = serde_json::from_slice(plain).map_err(|e| e.to_string())?;
+        let limit = request.limit.unwrap_or(1000).clamp(1, 5000);
+        let store = state.store.lock().unwrap();
+        let events = store
+            .export_since(request.device.as_deref(), request.after.unwrap_or(0), limit)
+            .map_err(|e| e.to_string())?;
+        serde_json::to_vec(&events).map_err(|e| e.to_string())
+    })
+}
+
+async fn push_events(State(state): State<Arc<AppState>>, headers: HeaderMap, body: Bytes) -> Response {
+    authed(&state, "/v2/events/push", &headers, &body, |state, _device, plain| {
+        let events: Vec<Event> = serde_json::from_slice(plain).map_err(|e| e.to_string())?;
+        let mut store = state.store.lock().unwrap();
+        let applied = store.import_applied(&events).map_err(|e| e.to_string())?;
+        let (own_id, own_name) = (store.device_id.clone(), store.device_name.clone());
+        // Avisa a este equipo de lo que hizo el otro: así cada caja ve las
+        // ventas y cambios de las demás en cuanto llegan.
+        crate::link::announce_applied(state, &store.conn, &own_id, &own_name, &applied);
+        drop(store);
+        eprintln!("Zyra recibido: {} de {} eventos nuevos", applied.len(), events.len());
+        if !applied.is_empty() {
+            // Llegaron cambios de otro equipo: la pantalla tiene que recargarse.
+            crate::notify_data_changed(state);
+        }
+        serde_json::to_vec(&json!({ "accepted": applied.len() })).map_err(|e| e.to_string())
+    })
+}
+
+/// Aviso de salida: el otro equipo pasó a segundo plano o se cerró. Se marca
+/// fuera de línea al instante, sin esperar a un intento de sincronización.
+async fn bye(State(state): State<Arc<AppState>>, headers: HeaderMap, body: Bytes) -> Response {
+    authed(&state, "/v2/bye", &headers, &body, |state, device, _plain| {
+        state.online.lock().unwrap().remove(device);
+        let name = crate::link::peer_name_of(state, device);
+        crate::link::set_link(state, "away", &format!("{name} está fuera de línea"));
+        serde_json::to_vec(&json!({ "ok": true })).map_err(|e| e.to_string())
+    })
+}
+
+/// Abre una ventana de emparejamiento con un token nuevo de un solo uso.
+pub fn open_pairing(state: &AppState) -> [u8; 32] {
+    let pending = PendingPairing::new(now_ms());
+    let token = pending.token;
+    *state.pairing.lock().unwrap() = Some(pending);
+    token
+}

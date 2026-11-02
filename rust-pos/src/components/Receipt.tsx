@@ -1,0 +1,210 @@
+import { Copy, MessageCircle, Plus, Printer, Share2, XCircle } from "lucide-react";
+import { openUrl } from "@tauri-apps/plugin-opener";
+import { api } from "../api";
+import { dateTime, money, paymentLabel, qty } from "../lib/format";
+import type { Customer, SaleDetail } from "../types";
+import { Button, Modal, useToast } from "./ui";
+
+export function Receipt({
+  open,
+  sale,
+  customers,
+  onClose,
+  onNewSale,
+  onCancel,
+}: {
+  open: boolean;
+  sale: SaleDetail | null;
+  customers: Customer[];
+  onClose: () => void;
+  onNewSale: () => void;
+  onCancel?: () => void;
+}) {
+  const notify = useToast();
+
+  if (!sale) return null;
+
+  const customer = customers.find((item) => item.id === sale.customer_id);
+
+  const text = () => {
+    const lines = [
+      "ZYRA",
+      `Ticket ${sale.folio}`,
+      dateTime(sale.created_at),
+      "------------------------------",
+      ...sale.items.map(
+        (item) =>
+          `${qty(item.qty_milli)} x ${item.name}  ${money(item.subtotal_cents)}`,
+      ),
+      "------------------------------",
+      `Total: ${money(sale.total_cents)}`,
+      `Pago: ${paymentLabel(sale.payment_method)}`,
+    ];
+    if (sale.payment_method === "efectivo") {
+      lines.push(`Recibido: ${money(sale.paid_cents)}`);
+      lines.push(`Cambio: ${money(sale.change_cents)}`);
+    }
+    if (customer) lines.push(`Cliente: ${customer.name}`);
+    lines.push("", "¡Gracias por su compra!");
+    return lines.join("\n");
+  };
+
+  const share = async () => {
+    const body = text();
+    if (navigator.share) {
+      try {
+        await navigator.share({ title: `Ticket ${sale.folio}`, text: body });
+        return;
+      } catch {
+        // El usuario canceló o el WebView no lo soporta: seguimos con copiar.
+      }
+    }
+    await navigator.clipboard.writeText(body);
+    notify("Ticket copiado al portapapeles", "info");
+  };
+
+  const whatsapp = async () => {
+    const url = `https://wa.me/?text=${encodeURIComponent(text())}`;
+    try {
+      await openUrl(url);
+    } catch {
+      await navigator.clipboard.writeText(text());
+      notify("No se pudo abrir WhatsApp. Ticket copiado.", "error");
+    }
+  };
+
+  const print = async () => {
+    try {
+      const result = await api.printTicket();
+      if (result === "no-disponible") {
+        notify("En el teléfono comparte el ticket por WhatsApp o AirDrop.", "info");
+      }
+    } catch {
+      // Respaldo si la ruta nativa falla: el diálogo del WebView.
+      window.print?.();
+    }
+  };
+
+  return (
+    <Modal
+      open={open}
+      onClose={onClose}
+      title={sale.status === "cancelada" ? "Ticket cancelado" : "Venta cobrada"}
+      subtitle={`${sale.folio} · ${money(sale.total_cents)}`}
+      footer={
+        <div className="grid grid-cols-2 gap-2">
+          <Button variant="secondary" size="md" onClick={share}>
+            <Share2 size={16} /> Compartir
+          </Button>
+          <Button variant="secondary" size="md" onClick={whatsapp}>
+            <MessageCircle size={16} /> WhatsApp
+          </Button>
+          <Button variant="secondary" size="md" onClick={print}>
+            <Printer size={16} /> Imprimir
+          </Button>
+          {onCancel ? (
+            <Button variant="danger" size="md" onClick={onCancel}>
+              <XCircle size={16} /> Cancelar
+            </Button>
+          ) : (
+            <Button
+              size="md"
+              onClick={() => {
+                onNewSale();
+                onClose();
+              }}
+            >
+              <Plus size={16} /> Nueva venta
+            </Button>
+          )}
+        </div>
+      }
+    >
+      <div className="receipt-print mx-auto max-w-sm rounded-2xl bg-white p-5 font-mono text-[12px] leading-relaxed text-black">
+        <div className="text-center">
+          <div className="text-lg font-bold tracking-[0.2em]">ZYRA</div>
+          <div className="text-[10px] uppercase tracking-widest text-neutral-500">
+            Punto de venta
+          </div>
+        </div>
+        <div className="my-3 border-t border-dashed border-neutral-300" />
+        <div className="flex justify-between">
+          <span>Ticket</span>
+          <span className="font-bold">{sale.folio}</span>
+        </div>
+        <div className="flex justify-between text-neutral-500">
+          <span>Fecha</span>
+          <span>{dateTime(sale.created_at)}</span>
+        </div>
+        {customer && (
+          <div className="flex justify-between text-neutral-500">
+            <span>Cliente</span>
+            <span>{customer.name}</span>
+          </div>
+        )}
+        <div className="my-3 border-t border-dashed border-neutral-300" />
+        <div className="space-y-1.5">
+          {sale.items.map((item) => (
+            <div key={item.id}>
+              <div className="flex justify-between gap-2">
+                <span className="font-semibold">
+                  {qty(item.qty_milli)} × {item.name}
+                </span>
+                <span className="shrink-0">{money(item.subtotal_cents)}</span>
+              </div>
+              {item.qty_milli > 1000 && (
+                <div className="text-[10px] text-neutral-500">
+                  {money(item.unit_price_cents)} c/u
+                  {item.discount_cents > 0
+                    ? ` · desc. ${money(item.discount_cents)}`
+                    : ""}
+                </div>
+              )}
+            </div>
+          ))}
+        </div>
+        <div className="my-3 border-t border-dashed border-neutral-300" />
+        {sale.status === "cancelada" && (
+          <div className="mb-2 rounded border border-red-400 bg-red-50 px-2 py-1 text-center text-[10px] font-bold uppercase tracking-widest text-red-600">
+            Cancelado{sale.cancel_reason ? ` · ${sale.cancel_reason}` : ""}
+          </div>
+        )}
+        {sale.discount_cents > 0 && (
+          <div className="flex justify-between text-neutral-600">
+            <span>Descuento</span>
+            <span>-{money(sale.discount_cents)}</span>
+          </div>
+        )}
+        <div className="flex justify-between text-base font-bold">
+          <span>TOTAL</span>
+          <span>{money(sale.total_cents)}</span>
+        </div>
+        <div className="mt-1 flex justify-between text-neutral-600">
+          <span>Pago</span>
+          <span>{paymentLabel(sale.payment_method)}</span>
+        </div>
+        {sale.payment_method === "efectivo" && (
+          <>
+            <div className="flex justify-between text-neutral-600">
+              <span>Recibido</span>
+              <span>{money(sale.paid_cents)}</span>
+            </div>
+            <div className="flex justify-between font-semibold">
+              <span>Cambio</span>
+              <span>{money(sale.change_cents)}</span>
+            </div>
+          </>
+        )}
+        <div className="my-3 border-t border-dashed border-neutral-300" />
+        <div className="text-center text-[10px] text-neutral-500">
+          ¡Gracias por su compra!
+        </div>
+      </div>
+
+      <div className="mt-3 flex items-center justify-center gap-1.5 text-[11px] text-muted">
+        <Copy size={12} />
+        El ticket se arma en este dispositivo. No se sube a ningún servidor.
+      </div>
+    </Modal>
+  );
+}

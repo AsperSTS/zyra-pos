@@ -1,0 +1,36 @@
+# Compilación y dependencias
+rust-pos/target/
+rust-pos/src-tauri/target/
+rust-pos/node_modules/
+rust-pos/dist/
+rust-pos/src-tauri/gen/apple/build/
+rust-pos/src-tauri/gen/android/app/build/
+rust-pos/src-tauri/gen/android/.gradle/
+
+# Bases de datos y respaldos
+*.db
+*.db-wal
+*.db-shm
+*.sqlite
+*.sqlite3
+*.zyrabak
+data/
+
+# Datos reales y herramientas locales (R72, T0.8)
+data-private/
+.toolchain/
+*.FDB
+*.fdb
+
+# Llaves y firmas
+*.keystore
+*.jks
+*.key
+*.pem
+*.p12
+*.mobileprovision
+.env*
+
+# Sistema y editor
+.DS_Store
+graphify-out/cache/

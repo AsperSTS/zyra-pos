@@ -1,0 +1,421 @@
+//! El log y su estado.
+//!
+//! `emit` agrega un hecho local; `import` recibe hechos de otro dispositivo.
+//! Ambos pasan por la misma proyección, así que el estado final no depende de
+//! quién llegó primero.
+
+use std::path::Path;
+
+use rusqlite::{params, Connection, OptionalExtension};
+use serde_json::Value;
+use sha2::{Digest, Sha256};
+use uuid::Uuid;
+
+use crate::db;
+use crate::error::{Error, Result};
+use crate::hlc::Hlc;
+use crate::model::{Event, Head};
+use crate::projections;
+use crate::now_ms;
+
+pub struct Store {
+    pub conn: Connection,
+    pub device_id: String,
+    pub device_name: String,
+    pub short_code: String,
+    pub sync_token: String,
+    hlc: Hlc,
+    seq: i64,
+    on_change: Option<Box<dyn Fn() + Send>>,
+}
+
+impl Store {
+    pub fn open(path: impl AsRef<Path>, name: &str) -> Result<Self> {
+        let conn = Connection::open(path)?;
+        db::configure(&conn)?;
+        db::migrate(&conn)?;
+        Self::finish(conn, name)
+    }
+
+    pub fn open_memory(name: &str) -> Result<Self> {
+        let conn = Connection::open_in_memory()?;
+        db::configure(&conn)?;
+        db::migrate(&conn)?;
+        Self::finish(conn, name)
+    }
+
+    fn finish(conn: Connection, name: &str) -> Result<Self> {
+        let device_id = match meta_get(&conn, "device_id")? {
+            Some(id) => id,
+            None => {
+                let id = Uuid::now_v7().to_string();
+                let clean: String = id.chars().filter(|c| c.is_ascii_alphanumeric()).collect();
+                let short = clean[clean.len() - 4..].to_uppercase();
+                let token = Uuid::now_v7().simple().to_string()[..16].to_string();
+                meta_set(&conn, "device_id", &id)?;
+                meta_set(&conn, "short_code", &short)?;
+                meta_set(&conn, "device_name", name)?;
+                meta_set(&conn, "sync_token", &token)?;
+                id
+            }
+        };
+
+        let short_code = meta_get(&conn, "short_code")?
+            .unwrap_or_else(|| device_id.chars().rev().take(4).collect());
+        let device_name = meta_get(&conn, "device_name")?.unwrap_or_else(|| name.to_string());
+        let sync_token = meta_get(&conn, "sync_token")?.unwrap_or_default();
+        let last_hlc = meta_get(&conn, "last_hlc")?;
+        let hlc = last_hlc
+            .as_deref()
+            .and_then(Hlc::parse)
+            .unwrap_or_else(|| Hlc::zero(&device_id));
+        let seq = meta_get(&conn, "last_seq")?
+            .and_then(|v| v.parse::<i64>().ok())
+            .unwrap_or(0);
+
+        Ok(Self {
+            conn,
+            device_id,
+            device_name,
+            short_code,
+            sync_token,
+            hlc,
+            seq,
+            on_change: None,
+        })
+    }
+
+    /// Avisa cada vez que se agrega un hecho local. Los hechos importados no avisan.
+    pub fn set_on_change(&mut self, notify: impl Fn() + Send + 'static) {
+        self.on_change = Some(Box::new(notify));
+    }
+
+    pub fn peek_next_seq(&self) -> i64 {
+        self.seq + 1
+    }
+
+    pub fn set_device_name(&mut self, name: &str) -> Result<()> {
+        meta_set(&self.conn, "device_name", name)?;
+        self.device_name = name.to_string();
+        Ok(())
+    }
+
+    /// Agrega un hecho local y lo proyecta en la misma transacción.
+    pub fn emit(&mut self, kind: &str, payload: Value) -> Result<Event> {
+        let now = now_ms();
+        let seq = self.seq + 1;
+        let hlc = self.hlc.tick(now);
+        let prev_hash = self.last_hash()?;
+        let payload_json = serde_json::to_string(&payload)?;
+        let hash = hash_event(&prev_hash, &self.device_id, seq, kind, &payload_json);
+
+        let event = Event {
+            id: Uuid::now_v7().to_string(),
+            device_id: self.device_id.clone(),
+            seq,
+            hlc,
+            kind: kind.to_string(),
+            schema_ver: 1,
+            payload,
+            prev_hash,
+            hash,
+            created_at: now,
+        };
+
+        let tx = self.conn.transaction()?;
+        tx.execute(
+            "INSERT INTO events
+                (id, device_id, seq, hlc, kind, schema_ver, payload, prev_hash, hash, created_at, applied)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, 1)",
+            params![
+                event.id,
+                event.device_id,
+                event.seq,
+                event.hlc,
+                event.kind,
+                event.schema_ver,
+                payload_json,
+                event.prev_hash,
+                event.hash,
+                event.created_at,
+            ],
+        )?;
+        projections::apply(&tx, &event)?;
+        meta_set(&tx, "last_seq", &seq.to_string())?;
+        meta_set(&tx, "last_hlc", &event.hlc)?;
+        tx.commit()?;
+
+        self.seq = seq;
+        if let Some(notify) = &self.on_change {
+            notify();
+        }
+        Ok(event)
+    }
+
+    /// Importa eventos de otro dispositivo. Idempotente.
+    /// Importa eventos de otro dispositivo. Idempotente.
+    pub fn import(&mut self, events: &[Event]) -> Result<usize> {
+        Ok(self.import_applied(events)?.len())
+    }
+
+    /// Como `import`, pero devuelve solo los eventos que se aplicaron ahora
+    /// (los repetidos se descartan). Sirve para avisar qué cambió.
+    pub fn import_applied(&mut self, events: &[Event]) -> Result<Vec<Event>> {
+        let mut sorted = events.to_vec();
+        sorted.sort_by(|a, b| a.hlc.cmp(&b.hlc).then_with(|| a.id.cmp(&b.id)));
+
+        let mut applied = Vec::new();
+        let tx = self.conn.transaction()?;
+        for event in &sorted {
+            self.hlc.observe(&event.hlc, now_ms());
+            let payload_json = serde_json::to_string(&event.payload)?;
+            let changed = tx.execute(
+                "INSERT OR IGNORE INTO events
+                    (id, device_id, seq, hlc, kind, schema_ver, payload, prev_hash, hash, created_at, applied)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, 1)",
+                params![
+                    event.id,
+                    event.device_id,
+                    event.seq,
+                    event.hlc,
+                    event.kind,
+                    event.schema_ver,
+                    payload_json,
+                    event.prev_hash,
+                    event.hash,
+                    event.created_at,
+                ],
+            )?;
+            if changed == 1 {
+                projections::apply(&tx, event)?;
+                applied.push(event.clone());
+            }
+        }
+        meta_set(&tx, "last_hlc", &self.hlc.encode())?;
+        tx.commit()?;
+        Ok(applied)
+    }
+
+    pub fn export_since(
+        &self,
+        device: Option<&str>,
+        after: i64,
+        limit: i64,
+    ) -> Result<Vec<Event>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT id, device_id, seq, hlc, kind, schema_ver, payload,
+                    prev_hash, hash, created_at
+             FROM events
+             WHERE (?1 IS NULL OR device_id = ?1) AND seq > ?2
+             ORDER BY device_id, seq
+             LIMIT ?3",
+        )?;
+        let rows = stmt.query_map(params![device, after, limit], row_to_event)?;
+        let mut out = Vec::new();
+        for row in rows {
+            out.push(row?);
+        }
+        Ok(out)
+    }
+
+    pub fn all_events(&self) -> Result<Vec<Event>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT id, device_id, seq, hlc, kind, schema_ver, payload,
+                    prev_hash, hash, created_at
+             FROM events ORDER BY hlc, id",
+        )?;
+        let rows = stmt.query_map([], row_to_event)?;
+        let mut out = Vec::new();
+        for row in rows {
+            out.push(row?);
+        }
+        Ok(out)
+    }
+
+    pub fn heads(&self) -> Result<Vec<Head>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT e.device_id, e.seq, e.hash
+             FROM events e
+             JOIN (SELECT device_id, MAX(seq) AS seq FROM events GROUP BY device_id) m
+               ON e.device_id = m.device_id AND e.seq = m.seq",
+        )?;
+        let rows = stmt.query_map([], |row| {
+            Ok(Head {
+                device_id: row.get(0)?,
+                seq: row.get(1)?,
+                hash: row.get(2)?,
+            })
+        })?;
+        let mut out = Vec::new();
+        for row in rows {
+            out.push(row?);
+        }
+        Ok(out)
+    }
+
+    pub fn max_seq_for(&self, device_id: &str) -> Result<i64> {
+        let value = self.conn.query_row(
+            "SELECT COALESCE(MAX(seq), 0) FROM events WHERE device_id = ?1",
+            params![device_id],
+            |row| row.get(0),
+        )?;
+        Ok(value)
+    }
+
+    pub fn event_count(&self) -> Result<i64> {
+        Ok(self
+            .conn
+            .query_row("SELECT COUNT(*) FROM events", [], |row| row.get(0))?)
+    }
+
+    /// Huella del estado proyectado. Dos dispositivos convergen si coincide.
+    pub fn state_hash(&self) -> Result<String> {
+        let mut state = serde_json::Map::new();
+        for (name, sql) in [
+            ("products", "SELECT * FROM products ORDER BY id"),
+            (
+                "product_barcodes",
+                "SELECT * FROM product_barcodes ORDER BY product_id, barcode",
+            ),
+            ("stock_moves", "SELECT * FROM stock_moves ORDER BY id"),
+            ("customers", "SELECT * FROM customers ORDER BY id"),
+            ("sales", "SELECT * FROM sales ORDER BY id"),
+            ("sale_items", "SELECT * FROM sale_items ORDER BY id"),
+            ("payments", "SELECT * FROM payments ORDER BY id"),
+            ("cash_sessions", "SELECT * FROM cash_sessions ORDER BY id"),
+            ("cash_moves", "SELECT * FROM cash_moves ORDER BY id"),
+            ("expenses", "SELECT * FROM expenses ORDER BY id"),
+        ] {
+            state.insert(name.to_string(), Value::Array(dump_table(&self.conn, sql)?));
+        }
+        let json = serde_json::to_string(&state)?;
+        let mut hasher = Sha256::new();
+        hasher.update(json.as_bytes());
+        Ok(hex::encode(hasher.finalize()))
+    }
+
+    /// Borra las proyecciones y las reconstruye desde el log.
+    /// Sirve para comprobar que el log basta para recuperar todo.
+    pub fn rebuild(&mut self) -> Result<()> {
+        let events = self.all_events()?;
+        let tx = self.conn.transaction()?;
+        for table in [
+            "stock_moves",
+            "sale_items",
+            "sales",
+            "payments",
+            "product_barcodes",
+            "products",
+            "customers",
+            "cash_moves",
+            "cash_sessions",
+            "expenses",
+        ] {
+            tx.execute(&format!("DELETE FROM {table}"), [])?;
+        }
+        tx.execute("UPDATE events SET applied = 0", [])?;
+        for event in &events {
+            projections::apply(&tx, event)?;
+            tx.execute(
+                "UPDATE events SET applied = 1 WHERE id = ?1",
+                params![event.id],
+            )?;
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
+    pub fn meta(&self, key: &str) -> Result<Option<String>> {
+        meta_get(&self.conn, key)
+    }
+
+    fn last_hash(&self) -> Result<String> {
+        let value = self
+            .conn
+            .query_row(
+                "SELECT hash FROM events WHERE device_id = ?1 ORDER BY seq DESC LIMIT 1",
+                params![self.device_id],
+                |row| row.get::<_, String>(0),
+            )
+            .optional()?;
+        Ok(value.unwrap_or_default())
+    }
+}
+
+fn hash_event(prev: &str, device: &str, seq: i64, kind: &str, payload: &str) -> String {
+    let mut hasher = Sha256::new();
+    hasher.update(prev.as_bytes());
+    hasher.update(b"|");
+    hasher.update(device.as_bytes());
+    hasher.update(b"|");
+    hasher.update(seq.to_string().as_bytes());
+    hasher.update(b"|");
+    hasher.update(kind.as_bytes());
+    hasher.update(b"|");
+    hasher.update(payload.as_bytes());
+    hex::encode(hasher.finalize())
+}
+
+fn meta_get(conn: &Connection, key: &str) -> Result<Option<String>> {
+    let value = conn
+        .query_row("SELECT value FROM meta WHERE key = ?1", params![key], |row| {
+            row.get::<_, String>(0)
+        })
+        .optional()?;
+    Ok(value)
+}
+
+fn meta_set(conn: &Connection, key: &str, value: &str) -> Result<()> {
+    conn.execute(
+        "INSERT INTO meta (key, value) VALUES (?1, ?2)
+         ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+        params![key, value],
+    )?;
+    Ok(())
+}
+
+fn row_to_event(row: &rusqlite::Row<'_>) -> rusqlite::Result<Event> {
+    let payload_json: String = row.get(6)?;
+    Ok(Event {
+        id: row.get(0)?,
+        device_id: row.get(1)?,
+        seq: row.get(2)?,
+        hlc: row.get(3)?,
+        kind: row.get(4)?,
+        schema_ver: row.get(5)?,
+        payload: serde_json::from_str(&payload_json).unwrap_or(Value::Null),
+        prev_hash: row.get(7)?,
+        hash: row.get(8)?,
+        created_at: row.get(9)?,
+    })
+}
+
+fn dump_table(conn: &Connection, sql: &str) -> Result<Vec<Value>> {
+    use rusqlite::types::ValueRef;
+
+    let mut stmt = conn.prepare(sql)?;
+    let columns: Vec<String> = stmt.column_names().map(|c| c.to_string()).collect();
+    let mut rows = stmt.query([])?;
+    let mut out = Vec::new();
+    while let Some(row) = rows.next()? {
+        let mut object = serde_json::Map::new();
+        for (index, name) in columns.iter().enumerate() {
+            let value = match row.get_ref(index)? {
+                ValueRef::Null => Value::Null,
+                ValueRef::Integer(v) => Value::from(v),
+                ValueRef::Real(v) => Value::from(v),
+                ValueRef::Text(v) => Value::from(String::from_utf8_lossy(v).to_string()),
+                ValueRef::Blob(_) => Value::Null,
+            };
+            object.insert(name.clone(), value);
+        }
+        out.push(Value::Object(object));
+    }
+    Ok(out)
+}
+
+impl From<Error> for String {
+    fn from(value: Error) -> Self {
+        value.to_string()
+    }
+}

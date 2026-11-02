@@ -1,0 +1,226 @@
+import { useCallback, useEffect, useState } from "react";
+import {
+  AlertTriangle,
+  BarChart3,
+  Package,
+  RefreshCw,
+  Settings as SettingsIcon,
+  ShoppingCart,
+  Users,
+  Wallet,
+  WifiOff,
+} from "lucide-react";
+import { api } from "./api";
+import type { Bootstrap } from "./types";
+import { ToastProvider, Badge, Button, Spinner, cn } from "./components/ui";
+import { ActivityToasts } from "./components/Activity";
+import { LinkBar } from "./components/LinkBar";
+import { listen } from "@tauri-apps/api/event";
+import { Sell } from "./screens/Sell";
+import { Inventory } from "./screens/Inventory";
+import { Customers } from "./screens/Customers";
+import { Cash } from "./screens/Cash";
+import { Reports } from "./screens/Reports";
+import { Settings } from "./screens/Settings";
+
+type Tab = "vender" | "inventario" | "clientes" | "caja" | "reportes" | "ajustes";
+
+const NAV: { id: Tab; label: string; short: string; icon: typeof ShoppingCart }[] = [
+  { id: "vender", label: "Vender", short: "Vender", icon: ShoppingCart },
+  { id: "inventario", label: "Inventario", short: "Stock", icon: Package },
+  { id: "clientes", label: "Clientes", short: "Clientes", icon: Users },
+  { id: "caja", label: "Caja", short: "Caja", icon: Wallet },
+  { id: "reportes", label: "Reportes", short: "Reportes", icon: BarChart3 },
+  { id: "ajustes", label: "Ajustes", short: "Ajustes", icon: SettingsIcon },
+];
+
+export default function App() {
+  const [tab, setTab] = useState<Tab>("vender");
+  const [data, setData] = useState<Bootstrap | null>(null);
+  const [error, setError] = useState("");
+  const [loading, setLoading] = useState(true);
+
+  const load = useCallback(async () => {
+    try {
+      const next = await api.bootstrap();
+      setData(next);
+      setError("");
+    } catch (reason) {
+      setError(String(reason));
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  // Cuando llegan cambios de otro equipo, la pantalla se recarga sola.
+  useEffect(() => {
+    const unlisten = listen("data-changed", () => {
+      void load();
+    });
+    return () => {
+      void unlisten.then((stop) => stop());
+    };
+  }, [load]);
+
+  if (loading) {
+    return (
+      <div className="grid h-full place-items-center bg-ink text-paper">
+        <div className="flex flex-col items-center gap-3">
+          <div className="grid h-12 w-12 place-items-center rounded-2xl border border-lime/30 bg-lime/5 text-lime">
+            <ShoppingCart size={22} />
+          </div>
+          <div className="flex items-center gap-2 text-sm text-muted">
+            <Spinner /> Abriendo caja…
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  if (error || !data) {
+    return (
+      <div className="grid h-full place-items-center bg-ink px-6 text-paper">
+        <div className="w-full max-w-md rounded-2xl border border-line bg-surface p-6 text-center">
+          <div className="mx-auto grid h-12 w-12 place-items-center rounded-2xl border border-danger/30 bg-danger/10 text-danger">
+            <AlertTriangle size={22} />
+          </div>
+          <h1 className="mt-3 text-base font-semibold">
+            No se pudo abrir la app
+          </h1>
+          <p className="mt-1 text-xs leading-relaxed text-muted">
+            {error ||
+              "El núcleo no respondió. Si estás en el navegador, abre la app de escritorio con pnpm tauri dev."}
+          </p>
+          <Button className="mt-4" onClick={() => void load()}>
+            <RefreshCw size={16} /> Reintentar
+          </Button>
+        </div>
+      </div>
+    );
+  }
+
+  const cashOpen = data.cash.open;
+  const debt = data.customers.reduce(
+    (sum, customer) => sum + Math.max(0, customer.balance_cents),
+    0,
+  );
+
+  return (
+    <ToastProvider>
+      <ActivityToasts />
+      <div className="flex h-full bg-ink text-paper">
+        {/* Navegación de escritorio */}
+        <aside className="hidden w-[220px] shrink-0 flex-col border-r border-line bg-surface md:flex">
+          <div className="flex items-center gap-2.5 px-5 py-5">
+            <div className="grid h-9 w-9 place-items-center rounded-xl bg-lime text-ink">
+              <ShoppingCart size={17} strokeWidth={2.5} />
+            </div>
+            <div>
+              <div className="text-sm font-bold tracking-[0.14em]">ZYRA</div>
+              <div className="text-[10px] uppercase tracking-wider text-muted">
+                Punto de venta
+              </div>
+            </div>
+          </div>
+
+          <nav className="flex-1 space-y-1 px-3">
+            {NAV.map(({ id, label, icon: Icon }) => (
+              <button
+                key={id}
+                onClick={() => setTab(id)}
+                className={cn(
+                  "flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-[13px] font-semibold transition-colors",
+                  tab === id
+                    ? "bg-lime/10 text-lime"
+                    : "text-muted hover:bg-card hover:text-paper",
+                )}
+              >
+                <Icon size={17} />
+                {label}
+                {id === "caja" && (
+                  <span
+                    className={cn(
+                      "ml-auto h-1.5 w-1.5 rounded-full",
+                      cashOpen ? "bg-lime" : "bg-muted/40",
+                    )}
+                  />
+                )}
+                {id === "clientes" && debt > 0 && (
+                  <span className="ml-auto text-[10px] tabular-nums text-warn">
+                    {Math.round(debt / 100)}
+                  </span>
+                )}
+              </button>
+            ))}
+          </nav>
+
+          <div className="border-t border-line px-4 py-4">
+            <div className="flex items-center justify-between">
+              <span className="text-[11px] font-semibold text-paper">
+                {data.device.name}
+              </span>
+              <Badge tone={cashOpen ? "lime" : "muted"}>
+                {cashOpen ? "caja abierta" : "caja cerrada"}
+              </Badge>
+            </div>
+            <div className="mt-1 flex items-center gap-1 text-[10px] text-muted">
+              <WifiOff size={11} />
+              local · {data.device.events} eventos
+            </div>
+            <div className="mt-0.5 font-mono text-[10px] text-muted/60">
+              {data.device.short_code} · {data.sync.ip || "sin red"}:{data.sync.port}
+            </div>
+          </div>
+        </aside>
+
+        {/* Contenido */}
+        <main className="safe-top flex min-w-0 flex-1 flex-col pb-[68px] md:pb-0">
+          <LinkBar onOpen={() => setTab("ajustes")} />
+          {tab === "vender" && (
+            <Sell
+              products={data.products}
+              customers={data.customers}
+              reload={load}
+            />
+          )}
+          {tab === "inventario" && (
+            <Inventory products={data.products} reload={load} />
+          )}
+          {tab === "clientes" && (
+            <Customers customers={data.customers} reload={load} />
+          )}
+          {tab === "caja" && (
+            <Cash cash={data.cash} customers={data.customers} reload={load} />
+          )}
+          {tab === "reportes" && (
+            <Reports customers={data.customers} reload={load} />
+          )}
+          {tab === "ajustes" && <Settings reload={load} />}
+        </main>
+
+        {/* Navegación móvil */}
+        <nav className="safe-bottom fixed inset-x-0 bottom-0 z-30 border-t border-line bg-surface/95 backdrop-blur md:hidden">
+          <div className="grid grid-cols-6">
+            {NAV.map(({ id, short, icon: Icon }) => (
+              <button
+                key={id}
+                onClick={() => setTab(id)}
+                className={cn(
+                  "flex flex-col items-center gap-1 pt-2.5 pb-0 text-[10px] font-semibold transition-colors",
+                  tab === id ? "text-lime" : "text-muted",
+                )}
+              >
+                <Icon size={19} />
+                {short}
+              </button>
+            ))}
+          </div>
+        </nav>
+      </div>
+    </ToastProvider>
+  );
+}
