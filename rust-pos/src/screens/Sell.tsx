@@ -156,8 +156,9 @@ export function Sell({
     const text = query.trim();
     if (!text) return;
     // Si la búsqueda ya devolvió un único resultado, ese se agrega.
-    if (results.length === 1) {
-      addToCart(results[0]);
+    const first = results[0];
+    if (results.length === 1 && first) {
+      addToCart(first);
       setQuery("");
       return;
     }
@@ -166,8 +167,8 @@ export function Sell({
       await submitCode(text);
       return;
     }
-    if (results.length > 0) {
-      addToCart(results[0]);
+    if (first) {
+      addToCart(first);
       setQuery("");
     }
   };
