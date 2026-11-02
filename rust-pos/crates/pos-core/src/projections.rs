@@ -86,7 +86,9 @@ fn apply_product(conn: &Connection, event: &Event) -> Result<()> {
             number(p, "price_cents")?,
             optional_number(p, "cost_cents"),
             p.get("unit").and_then(Value::as_str).unwrap_or("PIEZA"),
-            p.get("stock_min_milli").and_then(Value::as_i64).unwrap_or(5000),
+            p.get("stock_min_milli")
+                .and_then(Value::as_i64)
+                .unwrap_or(5000),
             p.get("active").and_then(Value::as_bool).unwrap_or(true) as i64,
             event.hlc,
         ],
@@ -245,7 +247,8 @@ fn apply_cancel(conn: &Connection, event: &Event) -> Result<()> {
     )?;
 
     // Devolver la mercancía al stock, también como movimientos.
-    let mut stmt = conn.prepare("SELECT id, product_id, qty_milli FROM sale_items WHERE sale_id = ?1")?;
+    let mut stmt =
+        conn.prepare("SELECT id, product_id, qty_milli FROM sale_items WHERE sale_id = ?1")?;
     let rows = stmt.query_map(params![sale_id], |row| {
         Ok((
             row.get::<_, String>(0)?,
@@ -309,7 +312,9 @@ fn apply_payment(conn: &Connection, event: &Event) -> Result<()> {
             text(p, "customer_id")?,
             optional_text(p, "sale_id"),
             number(p, "amount_cents")?,
-            p.get("method").and_then(Value::as_str).unwrap_or("efectivo"),
+            p.get("method")
+                .and_then(Value::as_str)
+                .unwrap_or("efectivo"),
             p.get("note").and_then(Value::as_str).unwrap_or(""),
             number(p, "created_at")?,
             text(p, "device_id")?,
@@ -421,7 +426,9 @@ fn apply_loan_payment(conn: &Connection, event: &Event) -> Result<()> {
             text(p, "id")?,
             text(p, "loan_id")?,
             number(p, "amount_cents")?,
-            p.get("method").and_then(Value::as_str).unwrap_or("efectivo"),
+            p.get("method")
+                .and_then(Value::as_str)
+                .unwrap_or("efectivo"),
             p.get("note").and_then(Value::as_str).unwrap_or(""),
             number(p, "created_at")?,
             text(p, "device_id")?,

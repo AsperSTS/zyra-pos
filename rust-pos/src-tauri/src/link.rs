@@ -89,7 +89,11 @@ pub struct Activity {
 /// Solo avisa en pantalla lo que afecta al negocio o es un error grave. Lo
 /// rutinario se ve en el semáforo y no genera popups.
 pub fn is_important(kind: &str, tone: &str) -> bool {
-    tone == "error" || matches!(kind, "sale" | "inventory" | "cash" | "payment" | "loan" | "batch")
+    tone == "error"
+        || matches!(
+            kind,
+            "sale" | "inventory" | "cash" | "payment" | "loan" | "batch"
+        )
 }
 
 pub fn notify(state: &AppState, kind: &'static str, tone: &'static str, title: &str, detail: &str) {
@@ -239,7 +243,10 @@ pub fn announce_applied(
         if !is_important(item.0, "info") {
             continue;
         }
-        match groups.iter_mut().find(|(device, _)| *device == event.device_id) {
+        match groups
+            .iter_mut()
+            .find(|(device, _)| *device == event.device_id)
+        {
             Some((_, items)) => items.push(item),
             None => groups.push((event.device_id.clone(), vec![item])),
         }

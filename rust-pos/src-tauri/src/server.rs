@@ -123,15 +123,28 @@ async fn pair(
     let address = format!("{}:{}", remote.ip(), request.port);
     {
         let store = state.store.lock().unwrap();
-        crate::upsert_peer(&store.conn, &request.device_id, &request.name, &address, &encode_key(&key), now)
-            .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+        crate::upsert_peer(
+            &store.conn,
+            &request.device_id,
+            &request.name,
+            &address,
+            &encode_key(&key),
+            now,
+        )
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
     }
     let _ = state.trigger.send(crate::SyncTrigger::Seen {
         device_id: request.device_id.clone(),
         address: address.clone(),
     });
     crate::link::set_link(&state, "searching", "Emparejado. Buscando el equipo");
-    crate::link::notify(&state, "sync", "ok", &format!("Emparejado con {}", request.name), "");
+    crate::link::notify(
+        &state,
+        "sync",
+        "ok",
+        &format!("Emparejado con {}", request.name),
+        "",
+    );
 
     Ok(Json(json!({
         "device_id": host_id,
@@ -205,11 +218,18 @@ fn open_request(
 /// Cifra la respuesta atada a la petición que contestó.
 fn seal_response(key: &[u8; 32], path: &str, request_nonce: &str, plain: &[u8]) -> Response {
     let ts = now_ms();
-    let sealed = seal(key, |nonce| response_aad(path, request_nonce, ts, nonce), plain);
+    let sealed = seal(
+        key,
+        |nonce| response_aad(path, request_nonce, ts, nonce),
+        plain,
+    );
     let mut headers = HeaderMap::new();
     headers.insert("x-zyra-ts", ts.to_string().parse().unwrap());
     headers.insert("x-zyra-nonce", sealed.nonce_b64.parse().unwrap());
-    headers.insert(header::CONTENT_TYPE, "application/octet-stream".parse().unwrap());
+    headers.insert(
+        header::CONTENT_TYPE,
+        "application/octet-stream".parse().unwrap(),
+    );
     (StatusCode::OK, headers, Body::from(sealed.ciphertext)).into_response()
 }
 
@@ -236,69 +256,109 @@ fn authed(
     }
 }
 
-async fn state_route(State(state): State<Arc<AppState>>, headers: HeaderMap, body: Bytes) -> Response {
-    authed(&state, "/v2/state", &headers, &body, |state, device, plain| {
-        // El otro equipo manda su nombre actual: se guarda para mostrarlo.
-        if let Ok(hello) = serde_json::from_slice::<Value>(plain) {
-            if let Some(name) = hello.get("name").and_then(Value::as_str) {
-                let store = state.store.lock().unwrap();
-                let _ = store.conn.execute(
-                    "UPDATE peers SET name = ?2 WHERE device_id = ?1",
-                    rusqlite::params![device, name],
-                );
+async fn state_route(
+    State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Response {
+    authed(
+        &state,
+        "/v2/state",
+        &headers,
+        &body,
+        |state, device, plain| {
+            // El otro equipo manda su nombre actual: se guarda para mostrarlo.
+            if let Ok(hello) = serde_json::from_slice::<Value>(plain) {
+                if let Some(name) = hello.get("name").and_then(Value::as_str) {
+                    let store = state.store.lock().unwrap();
+                    let _ = store.conn.execute(
+                        "UPDATE peers SET name = ?2 WHERE device_id = ?1",
+                        rusqlite::params![device, name],
+                    );
+                }
             }
-        }
-        let store = state.store.lock().unwrap();
-        let out = json!({
-            "device_id": store.device_id,
-            "name": store.device_name,
-            "heads": store.heads().map_err(|e| e.to_string())?,
-            "state_hash": store.state_hash().map_err(|e| e.to_string())?,
-        });
-        serde_json::to_vec(&out).map_err(|e| e.to_string())
-    })
+            let store = state.store.lock().unwrap();
+            let out = json!({
+                "device_id": store.device_id,
+                "name": store.device_name,
+                "heads": store.heads().map_err(|e| e.to_string())?,
+                "state_hash": store.state_hash().map_err(|e| e.to_string())?,
+            });
+            serde_json::to_vec(&out).map_err(|e| e.to_string())
+        },
+    )
 }
 
-async fn pull_events(State(state): State<Arc<AppState>>, headers: HeaderMap, body: Bytes) -> Response {
-    authed(&state, "/v2/events/pull", &headers, &body, |state, _device, plain| {
-        let request: PullRequest = serde_json::from_slice(plain).map_err(|e| e.to_string())?;
-        let limit = request.limit.unwrap_or(1000).clamp(1, 5000);
-        let store = state.store.lock().unwrap();
-        let events = store
-            .export_since(request.device.as_deref(), request.after.unwrap_or(0), limit)
-            .map_err(|e| e.to_string())?;
-        serde_json::to_vec(&events).map_err(|e| e.to_string())
-    })
+async fn pull_events(
+    State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Response {
+    authed(
+        &state,
+        "/v2/events/pull",
+        &headers,
+        &body,
+        |state, _device, plain| {
+            let request: PullRequest = serde_json::from_slice(plain).map_err(|e| e.to_string())?;
+            let limit = request.limit.unwrap_or(1000).clamp(1, 5000);
+            let store = state.store.lock().unwrap();
+            let events = store
+                .export_since(request.device.as_deref(), request.after.unwrap_or(0), limit)
+                .map_err(|e| e.to_string())?;
+            serde_json::to_vec(&events).map_err(|e| e.to_string())
+        },
+    )
 }
 
-async fn push_events(State(state): State<Arc<AppState>>, headers: HeaderMap, body: Bytes) -> Response {
-    authed(&state, "/v2/events/push", &headers, &body, |state, _device, plain| {
-        let events: Vec<Event> = serde_json::from_slice(plain).map_err(|e| e.to_string())?;
-        let mut store = state.store.lock().unwrap();
-        let applied = store.import_applied(&events).map_err(|e| e.to_string())?;
-        let (own_id, own_name) = (store.device_id.clone(), store.device_name.clone());
-        // Avisa a este equipo de lo que hizo el otro: así cada caja ve las
-        // ventas y cambios de las demás en cuanto llegan.
-        crate::link::announce_applied(state, &store.conn, &own_id, &own_name, &applied);
-        drop(store);
-        eprintln!("Zyra recibido: {} de {} eventos nuevos", applied.len(), events.len());
-        if !applied.is_empty() {
-            // Llegaron cambios de otro equipo: la pantalla tiene que recargarse.
-            crate::notify_data_changed(state);
-        }
-        serde_json::to_vec(&json!({ "accepted": applied.len() })).map_err(|e| e.to_string())
-    })
+async fn push_events(
+    State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Response {
+    authed(
+        &state,
+        "/v2/events/push",
+        &headers,
+        &body,
+        |state, _device, plain| {
+            let events: Vec<Event> = serde_json::from_slice(plain).map_err(|e| e.to_string())?;
+            let mut store = state.store.lock().unwrap();
+            let applied = store.import_applied(&events).map_err(|e| e.to_string())?;
+            let (own_id, own_name) = (store.device_id.clone(), store.device_name.clone());
+            // Avisa a este equipo de lo que hizo el otro: así cada caja ve las
+            // ventas y cambios de las demás en cuanto llegan.
+            crate::link::announce_applied(state, &store.conn, &own_id, &own_name, &applied);
+            drop(store);
+            eprintln!(
+                "Zyra recibido: {} de {} eventos nuevos",
+                applied.len(),
+                events.len()
+            );
+            if !applied.is_empty() {
+                // Llegaron cambios de otro equipo: la pantalla tiene que recargarse.
+                crate::notify_data_changed(state);
+            }
+            serde_json::to_vec(&json!({ "accepted": applied.len() })).map_err(|e| e.to_string())
+        },
+    )
 }
 
 /// Aviso de salida: el otro equipo pasó a segundo plano o se cerró. Se marca
 /// fuera de línea al instante, sin esperar a un intento de sincronización.
 async fn bye(State(state): State<Arc<AppState>>, headers: HeaderMap, body: Bytes) -> Response {
-    authed(&state, "/v2/bye", &headers, &body, |state, device, _plain| {
-        state.online.lock().unwrap().remove(device);
-        let name = crate::link::peer_name_of(state, device);
-        crate::link::set_link(state, "away", &format!("{name} está fuera de línea"));
-        serde_json::to_vec(&json!({ "ok": true })).map_err(|e| e.to_string())
-    })
+    authed(
+        &state,
+        "/v2/bye",
+        &headers,
+        &body,
+        |state, device, _plain| {
+            state.online.lock().unwrap().remove(device);
+            let name = crate::link::peer_name_of(state, device);
+            crate::link::set_link(state, "away", &format!("{name} está fuera de línea"));
+            serde_json::to_vec(&json!({ "ok": true })).map_err(|e| e.to_string())
+        },
+    )
 }
 
 /// Abre una ventana de emparejamiento con un token nuevo de un solo uso.

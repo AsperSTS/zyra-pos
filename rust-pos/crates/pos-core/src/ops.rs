@@ -132,7 +132,10 @@ pub fn upsert_product(store: &mut Store, input: ProductInput) -> Result<Value> {
         "active": input.active.unwrap_or(true),
     });
 
-    store.emit("product.upsert", json!({"product": product, "barcodes": barcodes}))?;
+    store.emit(
+        "product.upsert",
+        json!({"product": product, "barcodes": barcodes}),
+    )?;
 
     if initial > 0 {
         store.emit(
@@ -235,13 +238,16 @@ pub fn create_sale(store: &mut Store, input: SaleInput) -> Result<Value> {
         prepared.push((item, name, code, cost, gross, line_discount));
     }
 
-    let cart_discount = input.discount_cents.clamp(0, (gross_sum - line_discount_sum).max(0));
+    let cart_discount = input
+        .discount_cents
+        .clamp(0, (gross_sum - line_discount_sum).max(0));
     let weights: Vec<i64> = prepared.iter().map(|p| p.4).collect();
     let allocated = allocate(cart_discount, &weights);
 
     let mut total = 0i64;
     let mut items_payload = Vec::new();
-    for (index, (item, name, code, cost, gross, line_discount)) in prepared.into_iter().enumerate() {
+    for (index, (item, name, code, cost, gross, line_discount)) in prepared.into_iter().enumerate()
+    {
         let extra = allocated.get(index).copied().unwrap_or(0);
         let subtotal = (gross - line_discount - extra).max(0);
         total += subtotal;
@@ -293,7 +299,10 @@ pub fn create_sale(store: &mut Store, input: SaleInput) -> Result<Value> {
         "status": "cerrada",
     });
 
-    store.emit("sale.completed", json!({"sale": sale, "items": items_payload}))?;
+    store.emit(
+        "sale.completed",
+        json!({"sale": sale, "items": items_payload}),
+    )?;
 
     Ok(json!({
         "id": sale_id,
@@ -577,7 +586,11 @@ pub fn grant_loan(
         .optional()?
         .ok_or_else(|| Error::msg("El cliente no existe."))?;
     let session = if from_cash {
-        Some(open_session(store)?.ok_or_else(|| Error::msg("No hay caja abierta."))?.0)
+        Some(
+            open_session(store)?
+                .ok_or_else(|| Error::msg("No hay caja abierta."))?
+                .0,
+        )
     } else {
         None
     };
@@ -648,7 +661,11 @@ pub fn add_loan_payment(
         )));
     }
     let session = if to_cash {
-        Some(open_session(store)?.ok_or_else(|| Error::msg("No hay caja abierta."))?.0)
+        Some(
+            open_session(store)?
+                .ok_or_else(|| Error::msg("No hay caja abierta."))?
+                .0,
+        )
     } else {
         None
     };

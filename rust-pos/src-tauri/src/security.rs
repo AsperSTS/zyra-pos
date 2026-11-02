@@ -58,7 +58,8 @@ impl PendingPairing {
 }
 
 fn hmac(key: &[u8], message: &str) -> Vec<u8> {
-    let mut mac = <HmacSha256 as Mac>::new_from_slice(key).expect("HMAC acepta claves de cualquier tamaño");
+    let mut mac =
+        <HmacSha256 as Mac>::new_from_slice(key).expect("HMAC acepta claves de cualquier tamaño");
     mac.update(message.as_bytes());
     mac.finalize().into_bytes().to_vec()
 }
@@ -86,8 +87,11 @@ pub fn derive_session_key(token: &[u8], a: &str, b: &str) -> [u8; 32] {
     let (first, second) = if a <= b { (a, b) } else { (b, a) };
     let hk = Hkdf::<Sha256>::new(Some(b"zyra-pair-salt-v1"), token);
     let mut key = [0u8; 32];
-    hk.expand(format!("zyra-session-v1|{first}|{second}").as_bytes(), &mut key)
-        .expect("32 bytes es un tamaño válido para HKDF");
+    hk.expand(
+        format!("zyra-session-v1|{first}|{second}").as_bytes(),
+        &mut key,
+    )
+    .expect("32 bytes es un tamaño válido para HKDF");
     key
 }
 
@@ -166,7 +170,13 @@ pub struct ReplayGuard {
 
 impl ReplayGuard {
     /// Valida la hora y el nonce de una petición. Registra el nonce si es nuevo.
-    pub fn check(&mut self, device: &str, nonce_b64: &str, ts: i64, now: i64) -> Result<(), String> {
+    pub fn check(
+        &mut self,
+        device: &str,
+        nonce_b64: &str,
+        ts: i64,
+        now: i64,
+    ) -> Result<(), String> {
         if (now - ts).abs() > CLOCK_SKEW_MS {
             return Err("reloj fuera de rango".to_string());
         }
@@ -233,7 +243,11 @@ mod tests {
     #[test]
     fn tampered_ciphertext_is_rejected() {
         let key = random_bytes::<32>();
-        let mut sealed = seal(&key, |n| request_aad("/v2/state", "dev", 1000, n), b"venta 100");
+        let mut sealed = seal(
+            &key,
+            |n| request_aad("/v2/state", "dev", 1000, n),
+            b"venta 100",
+        );
         sealed.ciphertext[0] ^= 0x01;
         let result = open(
             &key,
@@ -259,7 +273,11 @@ mod tests {
 
     #[test]
     fn wrong_key_is_rejected() {
-        let sealed = seal(&random_bytes::<32>(), |n| request_aad("/p", "d", 1, n), b"x");
+        let sealed = seal(
+            &random_bytes::<32>(),
+            |n| request_aad("/p", "d", 1, n),
+            b"x",
+        );
         let result = open(
             &random_bytes::<32>(),
             &sealed.nonce_b64,
@@ -275,18 +293,31 @@ mod tests {
         let now = 10_000_000;
         assert!(guard.check("dev", "nonce-1", now, now).is_ok());
         assert!(guard.check("dev", "nonce-1", now, now).is_err());
-        assert!(guard.check("dev", "nonce-2", now - CLOCK_SKEW_MS - 1, now).is_err());
-        assert!(guard.check("dev", "nonce-3", now + CLOCK_SKEW_MS + 1, now).is_err());
+        assert!(guard
+            .check("dev", "nonce-2", now - CLOCK_SKEW_MS - 1, now)
+            .is_err());
+        assert!(guard
+            .check("dev", "nonce-3", now + CLOCK_SKEW_MS + 1, now)
+            .is_err());
     }
 
     #[test]
     fn pair_proofs_need_the_same_token() {
         let token = random_bytes::<32>();
         let proof = pair_request_proof(&token, "phone", "mac");
-        assert!(verify_hex_proof(&proof, &pair_request_proof(&token, "phone", "mac")));
+        assert!(verify_hex_proof(
+            &proof,
+            &pair_request_proof(&token, "phone", "mac")
+        ));
         let other = random_bytes::<32>();
-        assert!(!verify_hex_proof(&proof, &pair_request_proof(&other, "phone", "mac")));
-        assert!(!verify_hex_proof(&proof, &pair_request_proof(&token, "intruder", "mac")));
+        assert!(!verify_hex_proof(
+            &proof,
+            &pair_request_proof(&other, "phone", "mac")
+        ));
+        assert!(!verify_hex_proof(
+            &proof,
+            &pair_request_proof(&token, "intruder", "mac")
+        ));
     }
 
     #[test]

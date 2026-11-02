@@ -49,7 +49,10 @@ pub fn idle_link(state: &AppState) -> (&'static str, String) {
 /// Recalcula el semáforo solo si está en reposo; no interrumpe una sincronización.
 pub fn refresh_idle_link(state: &AppState) {
     let current = link::current(state).state;
-    if matches!(current, "offline" | "unpaired" | "searching" | "away" | "new_device") {
+    if matches!(
+        current,
+        "offline" | "unpaired" | "searching" | "away" | "new_device"
+    ) {
         let (next, detail) = idle_link(state);
         link::set_link(state, next, &detail);
     }
@@ -149,10 +152,7 @@ fn find_product(state: State<'_, Arc<AppState>>, code: String) -> Result<Value, 
 }
 
 #[tauri::command]
-fn save_product(
-    state: State<'_, Arc<AppState>>,
-    input: ProductInput,
-) -> Result<Value, String> {
+fn save_product(state: State<'_, Arc<AppState>>, input: ProductInput) -> Result<Value, String> {
     let mut store = state.store.lock().map_err(|e| e.to_string())?;
     Ok(ops::upsert_product(&mut store, input)?)
 }
@@ -209,10 +209,7 @@ fn list_customers(state: State<'_, Arc<AppState>>, query: String) -> Result<Valu
 }
 
 #[tauri::command]
-fn save_customer(
-    state: State<'_, Arc<AppState>>,
-    input: CustomerInput,
-) -> Result<Value, String> {
+fn save_customer(state: State<'_, Arc<AppState>>, input: CustomerInput) -> Result<Value, String> {
     let mut store = state.store.lock().map_err(|e| e.to_string())?;
     Ok(ops::upsert_customer(&mut store, input)?)
 }
@@ -238,7 +235,11 @@ fn cash_status(state: State<'_, Arc<AppState>>) -> Result<Value, String> {
 #[tauri::command]
 fn open_cash(state: State<'_, Arc<AppState>>, input: CashOpenInput) -> Result<Value, String> {
     let mut store = state.store.lock().map_err(|e| e.to_string())?;
-    Ok(ops::open_cash(&mut store, input.opening_cents, &input.note)?)
+    Ok(ops::open_cash(
+        &mut store,
+        input.opening_cents,
+        &input.note,
+    )?)
 }
 
 #[tauri::command]
@@ -300,9 +301,16 @@ struct LoanPaymentInput {
 }
 
 #[tauri::command]
-fn list_loans(state: State<'_, Arc<AppState>>, customer_id: Option<String>) -> Result<Value, String> {
+fn list_loans(
+    state: State<'_, Arc<AppState>>,
+    customer_id: Option<String>,
+) -> Result<Value, String> {
     let store = state.store.lock().map_err(|e| e.to_string())?;
-    Ok(json!(dto::list_loans(&store.conn, customer_id.as_deref(), now_ms())?))
+    Ok(json!(dto::list_loans(
+        &store.conn,
+        customer_id.as_deref(),
+        now_ms()
+    )?))
 }
 
 #[tauri::command]
@@ -331,7 +339,10 @@ fn grant_loan(state: State<'_, Arc<AppState>>, input: LoanInput) -> Result<Value
 }
 
 #[tauri::command]
-fn add_loan_payment(state: State<'_, Arc<AppState>>, input: LoanPaymentInput) -> Result<Value, String> {
+fn add_loan_payment(
+    state: State<'_, Arc<AppState>>,
+    input: LoanPaymentInput,
+) -> Result<Value, String> {
     let mut store = state.store.lock().map_err(|e| e.to_string())?;
     Ok(ops::add_loan_payment(
         &mut store,
@@ -455,7 +466,9 @@ fn pair_blocking(state: &AppState, text: &str) -> Result<Value, String> {
             "proof": proof,
         }))
         .send()
-        .map_err(|e| format!("No se pudo conectar con {address}. ¿Están en la misma WiFi? ({e})"))?;
+        .map_err(|e| {
+            format!("No se pudo conectar con {address}. ¿Están en la misma WiFi? ({e})")
+        })?;
     if response.status() == reqwest::StatusCode::FORBIDDEN {
         return Err(
             "El código venció o ya se usó. Genera uno nuevo en el otro equipo.".to_string(),
@@ -475,7 +488,10 @@ fn pair_blocking(state: &AppState, text: &str) -> Result<Value, String> {
     if host_id != code.id {
         return Err("El equipo que respondió no es el del código.".to_string());
     }
-    let ack = response.get("proof").and_then(Value::as_str).unwrap_or_default();
+    let ack = response
+        .get("proof")
+        .and_then(Value::as_str)
+        .unwrap_or_default();
     if !security::verify_hex_proof(&security::pair_ack_proof(&token, &our_id, &host_id), ack) {
         return Err("La respuesta no se pudo verificar. Vuelve a generar el código.".to_string());
     }
@@ -525,10 +541,16 @@ fn add_secret_column(conn: &Connection) -> rusqlite::Result<()> {
         .filter_map(Result::ok)
         .collect();
     if !columns.iter().any(|name| name == "secret") {
-        conn.execute("ALTER TABLE peers ADD COLUMN secret TEXT NOT NULL DEFAULT ''", [])?;
+        conn.execute(
+            "ALTER TABLE peers ADD COLUMN secret TEXT NOT NULL DEFAULT ''",
+            [],
+        )?;
     }
     if !columns.iter().any(|name| name == "acked_seq") {
-        conn.execute("ALTER TABLE peers ADD COLUMN acked_seq INTEGER NOT NULL DEFAULT 0", [])?;
+        conn.execute(
+            "ALTER TABLE peers ADD COLUMN acked_seq INTEGER NOT NULL DEFAULT 0",
+            [],
+        )?;
     }
     Ok(())
 }
@@ -588,7 +610,11 @@ fn secure_call(
 ) -> Result<Value, CallError> {
     let plain = serde_json::to_vec(body).map_err(|e| e.to_string())?;
     let ts = now_ms();
-    let sealed = security::seal(key, |nonce| security::request_aad(path, our_id, ts, nonce), &plain);
+    let sealed = security::seal(
+        key,
+        |nonce| security::request_aad(path, our_id, ts, nonce),
+        &plain,
+    );
     let response = client
         .post(format!("{base}{path}"))
         .header("x-zyra-device", our_id)
@@ -669,8 +695,18 @@ fn run_sync(state: &AppState, device_id: &str) -> Result<Value, String> {
                 link::set_link(state, "offline", "Sin WiFi. Los cambios se guardan aquí");
             } else if state.online.lock().unwrap().contains(device_id) {
                 // El equipo se anuncia en la red pero la conexión falla: eso sí es un error.
-                link::set_link(state, "conn_error", &format!("{name} está en la red pero no responde"));
-                link::notify(state, "error", "error", &format!("Error de conexión con {name}"), &pending_text);
+                link::set_link(
+                    state,
+                    "conn_error",
+                    &format!("{name} está en la red pero no responde"),
+                );
+                link::notify(
+                    state,
+                    "error",
+                    "error",
+                    &format!("Error de conexión con {name}"),
+                    &pending_text,
+                );
             } else {
                 // No aparece en la red: apagado o lejos. No es un error.
                 link::set_link(state, "away", &format!("{name} está fuera de línea"));
@@ -690,7 +726,11 @@ fn run_sync(state: &AppState, device_id: &str) -> Result<Value, String> {
         }
         Err(CallError::Failed(error)) => {
             eprintln!("Zyra sync {name}: {error}");
-            link::set_link(state, "sync_error", &format!("Error al sincronizar con {name}"));
+            link::set_link(
+                state,
+                "sync_error",
+                &format!("Error al sincronizar con {name}"),
+            );
             link::notify(
                 state,
                 "error",
@@ -790,8 +830,7 @@ fn sync_peer_blocking(state: &AppState, device_id: &str) -> Result<Value, CallEr
                 &our_id,
                 &json!({"device": device, "after": local_seq, "limit": 5000}),
             )?;
-            let events: Vec<Event> =
-                serde_json::from_value(response).map_err(|e| e.to_string())?;
+            let events: Vec<Event> = serde_json::from_value(response).map_err(|e| e.to_string())?;
             let mut store = state.store.lock().map_err(|e| e.to_string())?;
             let applied = store.import_applied(&events).map_err(|e| e.to_string())?;
             link::announce_applied(state, &store.conn, &our_id, &our_name, &applied);
@@ -809,7 +848,10 @@ fn sync_peer_blocking(state: &AppState, device_id: &str) -> Result<Value, CallEr
         let events = store
             .export_since(Some(&our_id), peer_seq, 5000)
             .map_err(|e| e.to_string())?;
-        (events, store.max_seq_for(&our_id).map_err(|e| e.to_string())?)
+        (
+            events,
+            store.max_seq_for(&our_id).map_err(|e| e.to_string())?,
+        )
     };
 
     let mut sent = 0i64;
@@ -822,7 +864,10 @@ fn sync_peer_blocking(state: &AppState, device_id: &str) -> Result<Value, CallEr
             &our_id,
             &serde_json::to_value(&events).map_err(|e| e.to_string())?,
         )?;
-        sent = response.get("accepted").and_then(Value::as_i64).unwrap_or(0);
+        sent = response
+            .get("accepted")
+            .and_then(Value::as_i64)
+            .unwrap_or(0);
     }
 
     let summary = format!("recibidos {received}, enviados {sent}");
@@ -989,7 +1034,10 @@ fn export_backup(state: State<'_, Arc<AppState>>) -> Result<Value, String> {
     let store = state.store.lock().map_err(|e| e.to_string())?;
     store
         .conn
-        .execute("VACUUM INTO ?1", params![path.to_string_lossy().to_string()])
+        .execute(
+            "VACUUM INTO ?1",
+            params![path.to_string_lossy().to_string()],
+        )
         .map_err(|e| e.to_string())?;
     Ok(json!({"path": path.to_string_lossy()}))
 }
@@ -1026,7 +1074,9 @@ fn current_link(state: State<'_, Arc<AppState>>) -> Result<link::LinkInfo, Strin
 #[tauri::command]
 fn rename_device(state: State<'_, Arc<AppState>>, name: String) -> Result<Value, String> {
     let mut store = state.store.lock().map_err(|e| e.to_string())?;
-    store.set_device_name(name.trim()).map_err(|e| e.to_string())?;
+    store
+        .set_device_name(name.trim())
+        .map_err(|e| e.to_string())?;
     let renamed = store.device_name.clone();
     drop(store);
     // El nombre viaja en cada sincronización: avisar para que llegue ya.
@@ -1295,7 +1345,11 @@ mod e2e {
             .lock()
             .unwrap()
             .conn
-            .query_row("SELECT secret FROM peers WHERE device_id = ?1", [other], |r| r.get(0))
+            .query_row(
+                "SELECT secret FROM peers WHERE device_id = ?1",
+                [other],
+                |r| r.get(0),
+            )
             .unwrap()
     }
 
@@ -1353,14 +1407,23 @@ mod e2e {
         assert_eq!(again["sent"], 0);
 
         // 4b. Un renombrado en el teléfono llega a la Mac en la siguiente sincronización.
-        phone.store.lock().unwrap().set_device_name("iPhone de Caja").unwrap();
+        phone
+            .store
+            .lock()
+            .unwrap()
+            .set_device_name("iPhone de Caja")
+            .unwrap();
         sync_peer_blocking(&phone, &mac_id).unwrap();
         let seen_by_mac: String = mac
             .store
             .lock()
             .unwrap()
             .conn
-            .query_row("SELECT name FROM peers WHERE device_id = ?1", [&phone_id], |r| r.get(0))
+            .query_row(
+                "SELECT name FROM peers WHERE device_id = ?1",
+                [&phone_id],
+                |r| r.get(0),
+            )
             .unwrap();
         assert_eq!(seen_by_mac, "iPhone de Caja");
 

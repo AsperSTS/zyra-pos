@@ -1,0 +1,6 @@
+minimumReleaseAge: 10080
+trustPolicy: no-downgrade
+onlyBuiltDependencies:
+  - esbuild
+minimumReleaseAgeExclude:
+  - lucide-react@1.64.0

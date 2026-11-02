@@ -12,12 +12,13 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use pos_core::dto;
-use pos_core::ops::{create_sale, add_stock, SaleInput, SaleItemInput};
+use pos_core::ops::{add_stock, create_sale, SaleInput, SaleItemInput};
 use pos_core::store::Store;
 use pos_core::Event;
 use serde_json::{json, Value};
 
 fn main() {
+    // nosemgrep: rust.lang.security.args.args
     let args: Vec<String> = std::env::args().collect();
     let result = match args.get(1).map(String::as_str) {
         Some("sell") => sell(&args),

@@ -286,7 +286,10 @@ fn los_folios_no_chocan_entre_dispositivos() {
     exchange(&mut a, &mut b);
 
     let folios: Vec<String> = {
-        let mut stmt = a.conn.prepare("SELECT folio FROM sales ORDER BY folio").unwrap();
+        let mut stmt = a
+            .conn
+            .prepare("SELECT folio FROM sales ORDER BY folio")
+            .unwrap();
         let rows = stmt
             .query_map([], |row| row.get::<_, String>(0))
             .unwrap()

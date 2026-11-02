@@ -431,7 +431,12 @@ pub fn bootstrap(conn: &Connection, device_id: &str) -> Result<Value> {
 
 /// Estado de un préstamo, calculado a partir del saldo y la fecha de vencimiento.
 /// `liquidado` si no queda saldo; `vencido` si pasó la fecha y sigue debiendo.
-pub fn loan_status(amount_cents: i64, paid_cents: i64, due_at: Option<i64>, now: i64) -> &'static str {
+pub fn loan_status(
+    amount_cents: i64,
+    paid_cents: i64,
+    due_at: Option<i64>,
+    now: i64,
+) -> &'static str {
     if amount_cents - paid_cents <= 0 {
         "liquidado"
     } else if due_at.is_some_and(|due| due < now) {

@@ -15,8 +15,8 @@ use crate::db;
 use crate::error::{Error, Result};
 use crate::hlc::Hlc;
 use crate::model::{Event, Head};
-use crate::projections;
 use crate::now_ms;
+use crate::projections;
 
 pub struct Store {
     pub conn: Connection,
@@ -196,12 +196,7 @@ impl Store {
         Ok(applied)
     }
 
-    pub fn export_since(
-        &self,
-        device: Option<&str>,
-        after: i64,
-        limit: i64,
-    ) -> Result<Vec<Event>> {
+    pub fn export_since(&self, device: Option<&str>, after: i64, limit: i64) -> Result<Vec<Event>> {
         let mut stmt = self.conn.prepare(
             "SELECT id, device_id, seq, hlc, kind, schema_ver, payload,
                     prev_hash, hash, created_at
@@ -358,9 +353,11 @@ fn hash_event(prev: &str, device: &str, seq: i64, kind: &str, payload: &str) -> 
 
 fn meta_get(conn: &Connection, key: &str) -> Result<Option<String>> {
     let value = conn
-        .query_row("SELECT value FROM meta WHERE key = ?1", params![key], |row| {
-            row.get::<_, String>(0)
-        })
+        .query_row(
+            "SELECT value FROM meta WHERE key = ?1",
+            params![key],
+            |row| row.get::<_, String>(0),
+        )
         .optional()?;
     Ok(value)
 }

@@ -1,9 +1,9 @@
 //! Préstamos: saldo, abonos, vencimiento, caja y convergencia entre equipos.
 
 use pos_core::dto::{list_loans, loan_detail, loan_status, loan_totals};
+use pos_core::now_ms;
 use pos_core::ops::{add_loan_payment, grant_loan, open_cash, upsert_customer, CustomerInput};
 use pos_core::store::Store;
-use pos_core::now_ms;
 
 fn customer(store: &mut Store, name: &str) -> String {
     let value = upsert_customer(
@@ -32,7 +32,9 @@ fn balance_goes_down_with_payments_until_settled() {
     let loan_id = loan["id"].as_str().unwrap().to_string();
 
     add_loan_payment(&mut store, &loan_id, 20_000, "efectivo", "", false).unwrap();
-    let detail = loan_detail(&store.conn, &loan_id, now_ms()).unwrap().unwrap();
+    let detail = loan_detail(&store.conn, &loan_id, now_ms())
+        .unwrap()
+        .unwrap();
     assert_eq!(detail["balance_cents"], 30_000);
     assert_eq!(detail["progress_pct"], 40);
     assert_eq!(detail["status"], "vigente");
@@ -41,7 +43,9 @@ fn balance_goes_down_with_payments_until_settled() {
     assert!(add_loan_payment(&mut store, &loan_id, 40_000, "efectivo", "", false).is_err());
 
     add_loan_payment(&mut store, &loan_id, 30_000, "efectivo", "", false).unwrap();
-    let settled = loan_detail(&store.conn, &loan_id, now_ms()).unwrap().unwrap();
+    let settled = loan_detail(&store.conn, &loan_id, now_ms())
+        .unwrap()
+        .unwrap();
     assert_eq!(settled["status"], "liquidado");
     assert_eq!(settled["payments"].as_array().unwrap().len(), 2);
     // Un préstamo liquidado ya no acepta abonos.
@@ -52,7 +56,10 @@ fn balance_goes_down_with_payments_until_settled() {
 fn overdue_only_when_due_date_passed_and_balance_left() {
     let now = now_ms();
     assert_eq!(loan_status(10_000, 0, Some(now - 1), now), "vencido");
-    assert_eq!(loan_status(10_000, 0, Some(now + 86_400_000), now), "vigente");
+    assert_eq!(
+        loan_status(10_000, 0, Some(now + 86_400_000), now),
+        "vigente"
+    );
     assert_eq!(loan_status(10_000, 10_000, Some(now - 1), now), "liquidado");
     assert_eq!(loan_status(10_000, 0, None, now), "vigente");
 
