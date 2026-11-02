@@ -441,6 +441,7 @@ pub fn loan_status(amount_cents: i64, paid_cents: i64, due_at: Option<i64>, now:
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn loan_json(
     id: String,
     customer_id: String,

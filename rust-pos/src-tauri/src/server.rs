@@ -140,6 +140,14 @@ async fn pair(
     })))
 }
 
+struct OpenedRequest {
+    device: String,
+    key: [u8; 32],
+    nonce: String,
+    _ts: i64,
+    plain: Vec<u8>,
+}
+
 /// Abre una petición cifrada: confirma el equipo, descifra y revisa la hora y
 /// el nonce. Devuelve el texto claro y la clave para cifrar la respuesta.
 fn open_request(
@@ -147,7 +155,7 @@ fn open_request(
     path: &str,
     headers: &HeaderMap,
     body: &[u8],
-) -> Result<(String, [u8; 32], String, i64, Vec<u8>), StatusCode> {
+) -> Result<OpenedRequest, StatusCode> {
     let header_value = |name: &str| {
         headers
             .get(name)
@@ -185,7 +193,13 @@ fn open_request(
         .check(&device, &nonce, ts, now_ms())
         .map_err(|_| StatusCode::UNAUTHORIZED)?;
 
-    Ok((device, key, nonce, ts, plain))
+    Ok(OpenedRequest {
+        device,
+        key,
+        nonce,
+        _ts: ts,
+        plain,
+    })
 }
 
 /// Cifra la respuesta atada a la petición que contestó.
@@ -206,7 +220,13 @@ fn authed(
     body: &[u8],
     handle: impl FnOnce(&AppState, &str, &[u8]) -> Result<Vec<u8>, String>,
 ) -> Response {
-    let (device, key, nonce, _ts, plain) = match open_request(state, path, headers, body) {
+    let OpenedRequest {
+        device,
+        key,
+        nonce,
+        plain,
+        ..
+    } = match open_request(state, path, headers, body) {
         Ok(opened) => opened,
         Err(status) => return status.into_response(),
     };
