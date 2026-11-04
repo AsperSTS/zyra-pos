@@ -86,6 +86,7 @@ fn test_prod(id: Option<String>, c: u8, name: String, p: i64, s: i64) -> Product
         active: Some(true),
         barcodes: None,
         initial_stock_milli: if s > 0 { Some(s) } else { None },
+        ..Default::default()
     }
 }
 

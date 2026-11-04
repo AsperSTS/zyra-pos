@@ -11,7 +11,7 @@ pub mod sales;
 pub mod users;
 
 pub use cash::cash_status;
-pub use catalog::{find_product, get_product, list_products};
+pub use catalog::{find_product, get_product, list_code_conflicts, list_products, matches_by_code};
 pub use customers::list_customers;
 pub use loans::{list_loans, loan_detail, loan_status, loan_totals};
 pub use reports::{bootstrap, report};

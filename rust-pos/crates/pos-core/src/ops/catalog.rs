@@ -11,7 +11,7 @@ use crate::events::NewEvent;
 use crate::store::Store;
 use crate::text;
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Clone, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct BarcodeInput {
     pub barcode: String,
@@ -19,7 +19,7 @@ pub struct BarcodeInput {
     pub label: String,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Clone, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ProductInput {
     pub id: Option<String>,
@@ -34,6 +34,8 @@ pub struct ProductInput {
     pub active: Option<bool>,
     pub barcodes: Option<Vec<BarcodeInput>>,
     pub initial_stock_milli: Option<i64>,
+    pub sat_key: Option<String>,
+    pub sat_unit: Option<String>,
 }
 
 pub fn upsert_product(actor: &Actor, store: &mut Store, input: ProductInput) -> Result<Value> {
@@ -107,6 +109,8 @@ pub fn upsert_product(actor: &Actor, store: &mut Store, input: ProductInput) -> 
         "unit": input.unit.unwrap_or_else(|| "PIEZA".to_string()),
         "stock_min_milli": input.stock_min_milli.unwrap_or(5000),
         "active": input.active.unwrap_or(true),
+        "sat_key": input.sat_key,
+        "sat_unit": input.sat_unit,
     });
 
     let mut events = vec![NewEvent {
@@ -166,5 +170,90 @@ pub fn add_stock(
         }],
     )?;
 
+    Ok(json!({"ok": true}))
+}
+
+pub fn add_barcode(
+    actor: &Actor,
+    store: &mut Store,
+    product_id: &str,
+    barcode: &str,
+    label: &str,
+) -> Result<Value> {
+    auth::require(actor, Permission::EditarProducto)?;
+    let norm = text::normalize_barcode(barcode);
+    if norm.is_empty() {
+        return Err(CoreError::msg("El código de barras no puede estar vacío."));
+    }
+
+    let (main_code, already_in_barcodes): (String, bool) = store
+        .conn
+        .query_row(
+            "SELECT barcode, EXISTS(SELECT 1 FROM product_barcodes WHERE product_id = ?1 AND barcode = ?2)
+             FROM products WHERE id = ?1",
+            params![product_id, norm],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .map_err(|_| CoreError::msg("El producto no existe."))?;
+
+    if main_code == norm {
+        return Err(CoreError::msg(
+            "El código ya es el código principal del producto.",
+        ));
+    }
+    if already_in_barcodes {
+        return Err(CoreError::msg(
+            "El código ya está en la lista de códigos alternos.",
+        ));
+    }
+
+    let new_ev = NewEvent::new(
+        "product.barcode_added",
+        json!({
+            "product_id": product_id,
+            "barcode": norm,
+            "label": label,
+        }),
+    );
+    store.emit_batch(Some(&actor.user_id), vec![new_ev])?;
+    Ok(json!({"ok": true}))
+}
+
+pub fn remove_barcode(
+    actor: &Actor,
+    store: &mut Store,
+    product_id: &str,
+    barcode: &str,
+) -> Result<Value> {
+    auth::require(actor, Permission::EditarProducto)?;
+    let norm = text::normalize_barcode(barcode);
+    let new_ev = NewEvent::new(
+        "product.barcode_removed",
+        json!({
+            "product_id": product_id,
+            "barcode": norm,
+        }),
+    );
+    store.emit_batch(Some(&actor.user_id), vec![new_ev])?;
+    Ok(json!({"ok": true}))
+}
+
+pub fn resolve_code_conflict(
+    actor: &Actor,
+    store: &mut Store,
+    barcode: &str,
+    chosen_product_id: &str,
+) -> Result<Value> {
+    auth::require(actor, Permission::EditarProducto)?;
+    let norm = text::normalize_barcode(barcode);
+    let new_ev = NewEvent::new(
+        "code_conflict.resolved",
+        json!({
+            "barcode": norm,
+            "chosen_product_id": chosen_product_id,
+            "resolved_by": actor.user_id,
+        }),
+    );
+    store.emit_batch(Some(&actor.user_id), vec![new_ev])?;
     Ok(json!({"ok": true}))
 }

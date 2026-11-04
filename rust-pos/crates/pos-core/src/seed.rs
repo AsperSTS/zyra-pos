@@ -251,6 +251,8 @@ pub fn seed_demo(store: &mut Store) -> Result<usize> {
                 active: Some(true),
                 barcodes: Some(extras),
                 initial_stock_milli: Some(product.stock * 1000),
+                sat_key: None,
+                sat_unit: None,
             },
         )?;
     }

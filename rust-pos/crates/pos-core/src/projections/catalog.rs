@@ -268,3 +268,29 @@ pub fn apply_barcode_removed(conn: &Connection, event: &Event) -> Result<()> {
     }
     Ok(())
 }
+
+pub fn apply_code_conflict_resolved(conn: &Connection, event: &Event) -> Result<()> {
+    let p = &event.payload;
+    let barcode = p.get("barcode").and_then(Value::as_str).unwrap_or("");
+    let chosen_id = p
+        .get("chosen_product_id")
+        .and_then(Value::as_str)
+        .unwrap_or("");
+
+    if !barcode.is_empty() && !chosen_id.is_empty() {
+        // Quitar el código de barras alterno de todos los demás productos
+        conn.execute(
+            "DELETE FROM product_barcodes WHERE product_id != ?1 AND barcode = ?2",
+            params![chosen_id, barcode],
+        )?;
+
+        // Si otro producto lo tenía como código principal, sustituirlo por su internal_code
+        conn.execute(
+            "UPDATE products
+             SET barcode = COALESCE(internal_code, '')
+             WHERE id != ?1 AND barcode = ?2",
+            params![chosen_id, barcode],
+        )?;
+    }
+    Ok(())
+}

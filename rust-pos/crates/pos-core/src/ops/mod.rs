@@ -11,7 +11,10 @@ pub mod sales;
 pub mod users;
 
 pub use cash::{add_cash_move, add_expense, close_cash, open_cash, open_session};
-pub use catalog::{add_stock, upsert_product, BarcodeInput, ProductInput};
+pub use catalog::{
+    add_barcode, add_stock, remove_barcode, resolve_code_conflict, upsert_product, BarcodeInput,
+    ProductInput,
+};
 pub use devices::{resolve_quarantine, revoke_device};
 pub use loans::{add_loan_payment, add_payment, grant_loan, upsert_customer, CustomerInput};
 pub use sales::{

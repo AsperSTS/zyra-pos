@@ -89,3 +89,42 @@ pub fn get_product(conn: &Connection, id: &str) -> Result<Option<Value>> {
         None => Ok(None),
     }
 }
+
+pub fn matches_by_code(conn: &Connection, code: &str) -> Result<Vec<Value>> {
+    let norm = code.trim();
+    if norm.is_empty() {
+        return Ok(Vec::new());
+    }
+    let sql = format!(
+        "SELECT {PRODUCT_COLUMNS}
+         FROM products p
+         WHERE p.active = 1
+           AND (p.barcode = ?1 OR p.internal_code = ?1
+                OR EXISTS (SELECT 1 FROM product_barcodes pb
+                           WHERE pb.product_id = p.id AND pb.barcode = ?1))
+         ORDER BY p.name COLLATE NOCASE"
+    );
+    let mut stmt = conn.prepare(&sql)?;
+    let rows = stmt.query_map(params![norm], product_row)?;
+    let mut out = Vec::new();
+    for row in rows {
+        out.push(row?);
+    }
+    Ok(out)
+}
+
+pub fn list_code_conflicts(conn: &Connection) -> Result<Vec<Value>> {
+    let mut stmt = conn
+        .prepare("SELECT barcode, product_count FROM code_conflicts ORDER BY product_count DESC")?;
+    let rows = stmt.query_map([], |r| {
+        Ok(json!({
+            "barcode": r.get::<_, String>(0)?,
+            "product_count": r.get::<_, i64>(1)?,
+        }))
+    })?;
+    let mut out = Vec::new();
+    for row in rows {
+        out.push(row?);
+    }
+    Ok(out)
+}

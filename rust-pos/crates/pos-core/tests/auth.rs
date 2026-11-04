@@ -55,6 +55,7 @@ fn dueno_que_cancela_tras_reautenticarse_tiene_exito() {
             active: Some(true),
             barcodes: None,
             initial_stock_milli: Some(10_000),
+            ..Default::default()
         },
     )
     .unwrap();
@@ -251,6 +252,7 @@ fn cajero_puede_hacer_alta_rapida_pero_no_editar_producto() {
             active: Some(true),
             barcodes: None,
             initial_stock_milli: None,
+            ..Default::default()
         },
     );
     assert!(prod.is_ok(), "El cajero debe poder hacer alta rápida");
@@ -272,6 +274,7 @@ fn cajero_puede_hacer_alta_rapida_pero_no_editar_producto() {
             active: Some(true),
             barcodes: None,
             initial_stock_milli: None,
+            ..Default::default()
         },
     );
     assert!(

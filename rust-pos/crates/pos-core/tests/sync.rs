@@ -29,6 +29,7 @@ fn product(store: &mut Store, name: &str, barcode: &str, price: i64, stock: i64)
             active: Some(true),
             barcodes: Some(Vec::<BarcodeInput>::new()),
             initial_stock_milli: Some(stock * 1000),
+            ..Default::default()
         },
     )
     .unwrap();
@@ -197,6 +198,7 @@ fn el_ultimo_precio_gana_y_ambos_quedan_iguales() {
             active: Some(true),
             barcodes: None,
             initial_stock_milli: None,
+            ..Default::default()
         },
     )
     .unwrap();
@@ -219,6 +221,7 @@ fn el_ultimo_precio_gana_y_ambos_quedan_iguales() {
             active: Some(true),
             barcodes: None,
             initial_stock_milli: None,
+            ..Default::default()
         },
     )
     .unwrap();

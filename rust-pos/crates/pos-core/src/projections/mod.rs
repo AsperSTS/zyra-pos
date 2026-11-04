@@ -61,6 +61,7 @@ pub fn apply(conn: &Connection, event: &Event) -> Result<()> {
         }
         "product.barcode_removed" => catalog::apply_barcode_removed(conn, event),
         "product.upsert" => catalog::apply_legacy_product_upsert(conn, event),
+        "code_conflict.resolved" => catalog::apply_code_conflict_resolved(conn, event),
 
         // Inventario
         "stock.received" | "stock.adjusted" | "stock.counted" | "stock.loss" => {

@@ -29,6 +29,7 @@ fn create_test_product(store: &mut Store, price_cents: i64) -> String {
             active: Some(true),
             barcodes: Some(Vec::<BarcodeInput>::new()),
             initial_stock_milli: Some(10_000),
+            ..Default::default()
         },
     )
     .unwrap();

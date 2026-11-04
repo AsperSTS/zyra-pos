@@ -92,10 +92,14 @@ CREATE TABLE IF NOT EXISTS units (
     allow_fractional INTEGER NOT NULL DEFAULT 0
 );
 
--- Vista para auditar conflictos de códigos duplicados concurrentes
+-- Vista para auditar conflictos de códigos duplicados concurrentes (R57)
 CREATE VIEW IF NOT EXISTS code_conflicts AS
 SELECT barcode, COUNT(DISTINCT product_id) as product_count
-FROM product_barcodes
+FROM (
+    SELECT id AS product_id, barcode FROM products WHERE barcode != '' AND barcode IS NOT NULL AND active = 1
+    UNION ALL
+    SELECT product_id, barcode FROM product_barcodes
+)
 GROUP BY barcode
 HAVING product_count > 1;
 

@@ -31,6 +31,7 @@ fn sample_product(name: &str, barcode: &str) -> ProductInput {
         active: Some(true),
         barcodes: None,
         initial_stock_milli: Some(10000),
+        ..Default::default()
     }
 }
 
