@@ -14,7 +14,10 @@ use std::time::Duration;
 
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
 use pos_core::now_ms;
-use pos_core::ops::{self, CustomerInput, ProductInput, SaleInput};
+use pos_core::ops::{
+    self, AdjustStockInput, CustomerInput, LossStockInput, ProductInput, ReceiveStockInput,
+    SaleInput,
+};
 use pos_core::{dto, seed, Actor, Store};
 use rusqlite::{params, Connection};
 use security::{PendingPairing, ReplayGuard};
@@ -176,6 +179,87 @@ fn add_stock(state: State<'_, Arc<AppState>>, input: StockInput) -> Result<Value
         &input.reason,
         &input.note,
     )?)
+}
+
+#[tauri::command]
+fn receive_stock(
+    state: State<'_, Arc<AppState>>,
+    input: ReceiveStockInput,
+) -> Result<Value, String> {
+    let mut store = state.store.lock().map_err(|e| e.to_string())?;
+    Ok(ops::receive_stock(&current_actor(), &mut store, input)?)
+}
+
+#[tauri::command]
+fn loss_stock(state: State<'_, Arc<AppState>>, input: LossStockInput) -> Result<Value, String> {
+    let mut store = state.store.lock().map_err(|e| e.to_string())?;
+    Ok(ops::loss_stock(&current_actor(), &mut store, input)?)
+}
+
+#[tauri::command]
+fn adjust_stock(state: State<'_, Arc<AppState>>, input: AdjustStockInput) -> Result<Value, String> {
+    let mut store = state.store.lock().map_err(|e| e.to_string())?;
+    Ok(ops::adjust_stock(&current_actor(), &mut store, input)?)
+}
+
+#[tauri::command]
+fn change_price(
+    state: State<'_, Arc<AppState>>,
+    product_id: String,
+    price_cents: i64,
+    strategy: String,
+    reason: String,
+) -> Result<Value, String> {
+    let mut store = state.store.lock().map_err(|e| e.to_string())?;
+    Ok(ops::change_price(
+        &current_actor(),
+        &mut store,
+        &product_id,
+        price_cents,
+        &strategy,
+        &reason,
+    )?)
+}
+
+#[tauri::command]
+fn cancel_pending_price(
+    state: State<'_, Arc<AppState>>,
+    product_id: String,
+) -> Result<Value, String> {
+    let mut store = state.store.lock().map_err(|e| e.to_string())?;
+    Ok(ops::cancel_pending_price(
+        &current_actor(),
+        &mut store,
+        &product_id,
+    )?)
+}
+
+#[tauri::command]
+fn list_stock_moves(
+    state: State<'_, Arc<AppState>>,
+    product_id: Option<String>,
+    limit: i64,
+) -> Result<Value, String> {
+    let store = state.store.lock().map_err(|e| e.to_string())?;
+    Ok(json!(pos_core::queries::list_stock_moves(
+        &store.conn,
+        product_id.as_deref(),
+        limit
+    )?))
+}
+
+#[tauri::command]
+fn list_price_changes(
+    state: State<'_, Arc<AppState>>,
+    product_id: Option<String>,
+    limit: i64,
+) -> Result<Value, String> {
+    let store = state.store.lock().map_err(|e| e.to_string())?;
+    Ok(json!(pos_core::queries::list_price_changes(
+        &store.conn,
+        product_id.as_deref(),
+        limit
+    )?))
 }
 
 #[tauri::command]
@@ -914,6 +998,13 @@ pub fn run() {
             find_product,
             save_product,
             add_stock,
+            receive_stock,
+            loss_stock,
+            adjust_stock,
+            change_price,
+            cancel_pending_price,
+            list_stock_moves,
+            list_price_changes,
             create_sale,
             cancel_sale,
             list_sales,

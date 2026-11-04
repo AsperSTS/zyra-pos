@@ -56,9 +56,22 @@ pub fn list_products(
     )?;
     let mut out = Vec::new();
     for row in rows {
-        out.push(row?);
+        let p = enrich_price_info(conn, row?);
+        out.push(p);
     }
     Ok(out)
+}
+
+fn enrich_price_info(conn: &Connection, mut prod: Value) -> Value {
+    if let Some(id) = prod.get("id").and_then(Value::as_str) {
+        if let Ok(info) = crate::queries::stock::get_price_info(conn, id) {
+            prod["price_cents"] = info["current_price_cents"].clone();
+            prod["has_pending_price"] = info["has_pending_price"].clone();
+            prod["next_price_cents"] = info["next_price_cents"].clone();
+            prod["next_price_at_stock_milli"] = info["next_price_at_stock_milli"].clone();
+        }
+    }
+    prod
 }
 
 pub fn find_product(conn: &Connection, code: &str) -> Result<Option<Value>> {
@@ -75,7 +88,7 @@ pub fn find_product(conn: &Connection, code: &str) -> Result<Option<Value>> {
     let mut stmt = conn.prepare(&sql)?;
     let mut rows = stmt.query_map(params![code.trim()], product_row)?;
     match rows.next() {
-        Some(row) => Ok(Some(row?)),
+        Some(row) => Ok(Some(enrich_price_info(conn, row?))),
         None => Ok(None),
     }
 }
@@ -85,7 +98,7 @@ pub fn get_product(conn: &Connection, id: &str) -> Result<Option<Value>> {
     let mut stmt = conn.prepare(&sql)?;
     let mut rows = stmt.query_map(params![id], product_row)?;
     match rows.next() {
-        Some(row) => Ok(Some(row?)),
+        Some(row) => Ok(Some(enrich_price_info(conn, row?))),
         None => Ok(None),
     }
 }
@@ -108,7 +121,7 @@ pub fn matches_by_code(conn: &Connection, code: &str) -> Result<Vec<Value>> {
     let rows = stmt.query_map(params![norm], product_row)?;
     let mut out = Vec::new();
     for row in rows {
-        out.push(row?);
+        out.push(enrich_price_info(conn, row?));
     }
     Ok(out)
 }

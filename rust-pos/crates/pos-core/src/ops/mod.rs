@@ -8,6 +8,7 @@ pub mod catalog;
 pub mod devices;
 pub mod loans;
 pub mod sales;
+pub mod stock;
 pub mod users;
 
 pub use cash::{add_cash_move, add_expense, close_cash, open_cash, open_session};
@@ -20,5 +21,9 @@ pub use loans::{add_loan_payment, add_payment, grant_loan, upsert_customer, Cust
 pub use sales::{
     cancel_sale, create_sale, SaleInput, SaleItemInput, PAYMENT_CARD, PAYMENT_CASH, PAYMENT_CREDIT,
     PAYMENT_TRANSFER,
+};
+pub use stock::{
+    adjust_stock, cancel_pending_price, change_price, loss_stock, receive_stock, AdjustStockInput,
+    LossStockInput, ReceiveStockInput,
 };
 pub use users::{change_pin, create_user, login, set_user_active, setup_initial_owner, step_up};

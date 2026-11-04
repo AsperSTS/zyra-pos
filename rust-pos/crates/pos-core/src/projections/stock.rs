@@ -1,10 +1,11 @@
-//! Proyección de movimientos de inventario (`stock_moves`).
+//! Proyección de movimientos de inventario (`stock_moves`) y precios (R13, R14, R17).
 
 use rusqlite::{params, Connection};
 use serde_json::Value;
 
 use crate::error::{Error, Result};
 use crate::model::Event;
+use crate::projections::catalog::apply_field_lww;
 
 pub fn apply_stock_move(conn: &Connection, event: &Event) -> Result<()> {
     let p = &event.payload;
@@ -13,15 +14,30 @@ pub fn apply_stock_move(conn: &Connection, event: &Event) -> Result<()> {
         .and_then(Value::as_str)
         .ok_or_else(|| Error::msg("falta product_id en movimiento de stock"))?;
 
-    let delta_milli = if let Some(delta) = p.get("delta_milli").and_then(Value::as_i64) {
-        delta
-    } else if let Some(loss) = p.get("qty_milli").and_then(Value::as_i64) {
-        -loss.abs()
-    } else if let Some(counted) = p.get("counted_milli").and_then(Value::as_i64) {
-        let prev = p.get("previous_milli").and_then(Value::as_i64).unwrap_or(0);
-        counted - prev
-    } else {
-        return Err(Error::msg("falta delta_milli, qty_milli o counted_milli"));
+    let delta_milli = match event.kind.as_str() {
+        "stock.received" => p
+            .get("qty_milli")
+            .or_else(|| p.get("delta_milli"))
+            .and_then(Value::as_i64)
+            .unwrap_or(0)
+            .abs(),
+        "stock.loss" => {
+            let loss = p
+                .get("qty_milli")
+                .or_else(|| p.get("delta_milli"))
+                .and_then(Value::as_i64)
+                .unwrap_or(0);
+            -loss.abs()
+        }
+        "stock.counted" => {
+            let counted = p.get("counted_milli").and_then(Value::as_i64).unwrap_or(0);
+            let prev = p.get("previous_milli").and_then(Value::as_i64).unwrap_or(0);
+            counted - prev
+        }
+        _ => p
+            .get("delta_milli")
+            .and_then(Value::as_i64)
+            .ok_or_else(|| Error::msg("falta delta_milli en ajuste de stock"))?,
     };
 
     let reason = p
@@ -58,5 +74,124 @@ pub fn apply_stock_move(conn: &Connection, event: &Event) -> Result<()> {
         ],
     )?;
 
+    // Si la entrada incluye costo unitario, actualizar el costo del producto con LWW (R13)
+    if event.kind == "stock.received" {
+        if let Some(cost) = p.get("unit_cost_cents").and_then(Value::as_i64) {
+            apply_field_lww(
+                conn,
+                product_id,
+                "cost_cents",
+                &event.hlc,
+                cost,
+                "cost_cents",
+            )?;
+        }
+    }
+
+    Ok(())
+}
+
+pub fn apply_price_changed(conn: &Connection, event: &Event) -> Result<()> {
+    let p = &event.payload;
+    let product_id = p
+        .get("product_id")
+        .and_then(Value::as_str)
+        .ok_or_else(|| Error::msg("falta product_id en price.changed"))?;
+    let price_cents = p.get("price_cents").and_then(Value::as_i64).unwrap_or(0);
+    let old_price_cents = p
+        .get("old_price_cents")
+        .and_then(Value::as_i64)
+        .unwrap_or(0);
+    let strategy = p.get("strategy").and_then(Value::as_str).unwrap_or("ALL");
+    let reason = p.get("reason").and_then(Value::as_str).unwrap_or("");
+
+    conn.execute(
+        "INSERT OR IGNORE INTO price_changes
+            (id, product_id, price_cents, old_price_cents, strategy, reason, created_at, device_id)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+        params![
+            event.id,
+            product_id,
+            price_cents,
+            old_price_cents,
+            strategy,
+            reason,
+            event.created_at,
+            event.device_id,
+        ],
+    )?;
+
+    // Actualizar precio de catálogo con LWW
+    apply_field_lww(
+        conn,
+        product_id,
+        "price_cents",
+        &event.hlc,
+        price_cents,
+        "price_cents",
+    )?;
+
+    Ok(())
+}
+
+pub fn apply_price_scheduled(conn: &Connection, event: &Event) -> Result<()> {
+    let p = &event.payload;
+    let schedule_id = p
+        .get("schedule_id")
+        .and_then(Value::as_str)
+        .unwrap_or(&event.id);
+    let product_id = p
+        .get("product_id")
+        .and_then(Value::as_str)
+        .ok_or_else(|| Error::msg("falta product_id en price.scheduled"))?;
+    let scheduled_price_cents = p
+        .get("scheduled_price_cents")
+        .and_then(Value::as_i64)
+        .unwrap_or(0);
+    let effective_at = p
+        .get("effective_at")
+        .or_else(|| p.get("threshold_stock_milli"))
+        .and_then(Value::as_i64)
+        .unwrap_or(0);
+    let apply_mode = p
+        .get("apply_mode")
+        .and_then(Value::as_str)
+        .unwrap_or("NEW_ONLY");
+    let reason = p.get("reason").and_then(Value::as_str).unwrap_or("");
+
+    conn.execute(
+        "INSERT OR IGNORE INTO price_schedules
+            (schedule_id, product_id, scheduled_price_cents, effective_at, apply_mode, reason, created_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+        params![
+            schedule_id,
+            product_id,
+            scheduled_price_cents,
+            effective_at,
+            apply_mode,
+            reason,
+            event.created_at,
+        ],
+    )?;
+
+    Ok(())
+}
+
+pub fn apply_price_schedule_cancelled(conn: &Connection, event: &Event) -> Result<()> {
+    let p = &event.payload;
+    let schedule_id = p.get("schedule_id").and_then(Value::as_str);
+    let product_id = p.get("product_id").and_then(Value::as_str);
+
+    if let Some(sid) = schedule_id {
+        conn.execute(
+            "UPDATE price_schedules SET cancelled = 1 WHERE schedule_id = ?1",
+            params![sid],
+        )?;
+    } else if let Some(pid) = product_id {
+        conn.execute(
+            "UPDATE price_schedules SET cancelled = 1 WHERE product_id = ?1",
+            params![pid],
+        )?;
+    }
     Ok(())
 }

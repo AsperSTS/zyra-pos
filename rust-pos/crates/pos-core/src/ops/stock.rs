@@ -1,0 +1,281 @@
+//! Reglas de inventario, entradas de mercancía, mermas, ajustes y estrategias de precio (R13–R17).
+
+use rusqlite::params;
+use serde::Deserialize;
+use serde_json::{json, Value};
+
+use crate::auth::{self, Actor, Permission};
+use crate::error::{Error as CoreError, Result};
+use crate::queries::stock::{get_current_stock, get_price_info};
+use crate::store::Store;
+use crate::NewEvent;
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ReceiveStockInput {
+    pub product_id: String,
+    pub qty_milli: i64,
+    pub unit_cost_cents: Option<i64>,
+    pub price_strategy: Option<String>,
+    pub new_price_cents: Option<i64>,
+    pub supplier: Option<String>,
+    pub reference: Option<String>,
+    pub note: Option<String>,
+    pub reason: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LossStockInput {
+    pub product_id: String,
+    pub qty_milli: i64,
+    pub reason: Option<String>,
+    pub note: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AdjustStockInput {
+    pub product_id: String,
+    pub counted_milli: i64,
+    pub note: Option<String>,
+    pub reason: Option<String>,
+}
+
+fn check_product_exists(store: &Store, product_id: &str) -> Result<String> {
+    let name: String = store
+        .conn
+        .query_row(
+            "SELECT name FROM products WHERE id = ?1",
+            params![product_id],
+            |r| r.get(0),
+        )
+        .map_err(|_| CoreError::msg("El producto ya no existe."))?;
+    Ok(name)
+}
+
+// R13, R14, R17
+pub fn receive_stock(actor: &Actor, store: &mut Store, input: ReceiveStockInput) -> Result<Value> {
+    auth::require(actor, Permission::EntradaStock)?;
+    check_product_exists(store, &input.product_id)?;
+
+    if input.qty_milli <= 0 {
+        return Err(CoreError::msg(
+            "Una compra o devolución no puede tener cantidad negativa o cero.",
+        ));
+    }
+    if let Some(cost) = input.unit_cost_cents {
+        if cost < 0 {
+            return Err(CoreError::msg("El costo debe ser mayor o igual a cero."));
+        }
+    }
+
+    let strategy = input
+        .price_strategy
+        .as_deref()
+        .unwrap_or("KEEP")
+        .to_uppercase();
+
+    if strategy != "KEEP" {
+        auth::require(actor, Permission::CambiarPrecio)?;
+        match input.new_price_cents {
+            Some(p) if p > 0 => {}
+            _ => return Err(CoreError::msg("Falta el precio de venta nuevo.")),
+        }
+    }
+
+    let price_info = get_price_info(&store.conn, &input.product_id)?;
+    let current_price = price_info["current_price_cents"].as_i64().unwrap_or(0);
+    let stock_before = get_current_stock(&store.conn, &input.product_id)?;
+    let stock_after = stock_before + input.qty_milli;
+
+    let move_id = format!("sm_{}", uuid::Uuid::now_v7());
+    let mut batch = vec![NewEvent::new(
+        "stock.received",
+        json!({
+            "move_id": move_id,
+            "product_id": input.product_id,
+            "qty_milli": input.qty_milli,
+            "unit_cost_cents": input.unit_cost_cents,
+            "supplier": input.supplier,
+            "reference": input.reference,
+            "note": input.note,
+            "reason": input.reason.unwrap_or_else(|| "compra".into()),
+        }),
+    )];
+
+    if strategy == "ALL" {
+        let new_price = input.new_price_cents.unwrap_or(current_price);
+        batch.push(NewEvent::new(
+            "price.changed",
+            json!({
+                "product_id": input.product_id,
+                "price_cents": new_price,
+                "old_price_cents": current_price,
+                "strategy": "ALL",
+                "reason": input.note.clone().unwrap_or_default(),
+            }),
+        ));
+    } else if strategy == "NEW_ONLY" {
+        let new_price = input.new_price_cents.unwrap_or(current_price);
+        batch.push(NewEvent::new(
+            "price.scheduled",
+            json!({
+                "schedule_id": format!("ps_{}", uuid::Uuid::now_v7()),
+                "product_id": input.product_id,
+                "scheduled_price_cents": new_price,
+                "effective_at": stock_before,
+                "threshold_stock_milli": stock_before,
+                "apply_mode": "NEW_ONLY",
+                "reason": input.note.clone().unwrap_or_default(),
+            }),
+        ));
+    }
+
+    store.emit_batch(Some(&actor.user_id), batch)?;
+
+    Ok(json!({
+        "product_id": input.product_id,
+        "stock_before_milli": stock_before,
+        "stock_after_milli": stock_after,
+        "qty_milli": input.qty_milli,
+    }))
+}
+
+// R16
+pub fn loss_stock(actor: &Actor, store: &mut Store, input: LossStockInput) -> Result<Value> {
+    auth::require(actor, Permission::EntradaStock)?;
+    check_product_exists(store, &input.product_id)?;
+
+    if input.qty_milli <= 0 {
+        return Err(CoreError::msg(
+            "La cantidad de merma debe ser mayor a cero.",
+        ));
+    }
+
+    let current_stock = get_current_stock(&store.conn, &input.product_id)?;
+    if current_stock < input.qty_milli {
+        return Err(CoreError::msg(format!(
+            "No se puede dejar stock negativo: sólo hay {} en inventario.",
+            current_stock / 1000
+        )));
+    }
+
+    let reason = input.reason.as_deref().unwrap_or("caducado");
+    let allowed_reasons = ["caducado", "roto", "robo", "muestra", "otro"];
+    if !allowed_reasons.contains(&reason) {
+        return Err(CoreError::msg(
+            "El motivo no corresponde a este tipo de movimiento.",
+        ));
+    }
+
+    let ev = NewEvent::new(
+        "stock.loss",
+        json!({
+            "move_id": format!("sm_{}", uuid::Uuid::now_v7()),
+            "product_id": input.product_id,
+            "qty_milli": input.qty_milli,
+            "reason": reason,
+            "note": input.note,
+        }),
+    );
+    store.emit_batch(Some(&actor.user_id), vec![ev])?;
+
+    Ok(json!({
+        "product_id": input.product_id,
+        "stock_before_milli": current_stock,
+        "stock_after_milli": current_stock - input.qty_milli,
+    }))
+}
+
+// R14, R16
+pub fn adjust_stock(actor: &Actor, store: &mut Store, input: AdjustStockInput) -> Result<Value> {
+    auth::require(actor, Permission::EntradaStock)?;
+    check_product_exists(store, &input.product_id)?;
+
+    if input.counted_milli < 0 {
+        return Err(CoreError::msg("El conteo físico no puede ser negativo."));
+    }
+
+    let current_stock = get_current_stock(&store.conn, &input.product_id)?;
+    if input.counted_milli == current_stock {
+        return Err(CoreError::msg(
+            "El conteo coincide con el sistema: no hay nada que ajustar.",
+        ));
+    }
+
+    let ev = NewEvent::new(
+        "stock.counted",
+        json!({
+            "move_id": format!("sm_{}", uuid::Uuid::now_v7()),
+            "product_id": input.product_id,
+            "counted_milli": input.counted_milli,
+            "previous_milli": current_stock,
+            "reason": input.reason.unwrap_or_else(|| "conteo_fisico".into()),
+            "note": input.note.unwrap_or_else(|| format!("Conteo físico: {}", input.counted_milli / 1000)),
+        }),
+    );
+    store.emit_batch(Some(&actor.user_id), vec![ev])?;
+
+    Ok(json!({
+        "product_id": input.product_id,
+        "stock_before_milli": current_stock,
+        "stock_after_milli": input.counted_milli,
+        "delta_milli": input.counted_milli - current_stock,
+    }))
+}
+
+// R17
+pub fn change_price(
+    actor: &Actor,
+    store: &mut Store,
+    product_id: &str,
+    new_price_cents: i64,
+    strategy: &str,
+    reason: &str,
+) -> Result<Value> {
+    auth::require(actor, Permission::CambiarPrecio)?;
+    check_product_exists(store, product_id)?;
+
+    if new_price_cents <= 0 {
+        return Err(CoreError::msg("El nuevo precio debe ser mayor a cero."));
+    }
+
+    let price_info = get_price_info(&store.conn, product_id)?;
+    let old_price = price_info["current_price_cents"].as_i64().unwrap_or(0);
+
+    let ev = NewEvent::new(
+        "price.changed",
+        json!({
+            "product_id": product_id,
+            "price_cents": new_price_cents,
+            "old_price_cents": old_price,
+            "strategy": strategy,
+            "reason": reason,
+        }),
+    );
+    store.emit_batch(Some(&actor.user_id), vec![ev])?;
+
+    Ok(json!({
+        "product_id": product_id,
+        "old_price_cents": old_price,
+        "new_price_cents": new_price_cents,
+    }))
+}
+
+// R13
+pub fn cancel_pending_price(actor: &Actor, store: &mut Store, product_id: &str) -> Result<Value> {
+    auth::require(actor, Permission::CambiarPrecio)?;
+    check_product_exists(store, product_id)?;
+
+    let ev = NewEvent::new(
+        "price.schedule_cancelled",
+        json!({
+            "product_id": product_id,
+            "reason": "cancelado por usuario",
+        }),
+    );
+    store.emit_batch(Some(&actor.user_id), vec![ev])?;
+
+    Ok(json!({"ok": true}))
+}

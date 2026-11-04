@@ -63,10 +63,13 @@ pub fn apply(conn: &Connection, event: &Event) -> Result<()> {
         "product.upsert" => catalog::apply_legacy_product_upsert(conn, event),
         "code_conflict.resolved" => catalog::apply_code_conflict_resolved(conn, event),
 
-        // Inventario
+        // Inventario y precios (R13, R14, R17)
         "stock.received" | "stock.adjusted" | "stock.counted" | "stock.loss" => {
             stock::apply_stock_move(conn, event)
         }
+        "price.changed" => stock::apply_price_changed(conn, event),
+        "price.scheduled" => stock::apply_price_scheduled(conn, event),
+        "price.schedule_cancelled" => stock::apply_price_schedule_cancelled(conn, event),
 
         // Ventas
         "sale.completed" => sales::apply_sale_completed(conn, event),
