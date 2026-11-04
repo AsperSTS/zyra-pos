@@ -1,14 +1,14 @@
 //! Operaciones de negocio. Cada una termina en uno o más eventos.
 
-use rusqlite::{params, Connection, OptionalExtension};
+use rusqlite::{params, OptionalExtension};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use uuid::Uuid;
 
 use crate::error::{Error, Result};
-use crate::normalize;
 use crate::now_ms;
 use crate::store::Store;
+use crate::text;
 
 pub const PAYMENT_CASH: &str = "efectivo";
 pub const PAYMENT_CARD: &str = "tarjeta";
@@ -99,13 +99,15 @@ pub fn upsert_product(store: &mut Store, input: ProductInput) -> Result<Value> {
     let id = input.id.unwrap_or_else(|| Uuid::now_v7().to_string());
     let internal_code = input
         .internal_code
-        .filter(|c| !c.trim().is_empty())
+        .map(|c| c.trim().to_string())
+        .filter(|c| !c.is_empty())
         .or(existing)
-        .or_else(|| next_internal_code(&store.conn).ok());
+        .or_else(|| text::next_internal_code(&store.conn, &mut rand::rng()).ok());
 
-    let barcode = input
+    let raw_barcode = input
         .barcode
-        .filter(|b| !b.trim().is_empty())
+        .map(|b| text::normalize_barcode(&b))
+        .filter(|b| !b.is_empty())
         .or_else(|| internal_code.clone())
         .unwrap_or_default();
 
@@ -113,18 +115,24 @@ pub fn upsert_product(store: &mut Store, input: ProductInput) -> Result<Value> {
         .barcodes
         .unwrap_or_default()
         .into_iter()
-        .filter(|b| !b.barcode.trim().is_empty())
-        .map(|b| json!({"barcode": b.barcode.trim(), "label": b.label}))
+        .map(|b| {
+            let norm = text::normalize_barcode(&b.barcode);
+            json!({"barcode": norm, "label": b.label})
+        })
+        .filter(|b| !b["barcode"].as_str().unwrap_or("").is_empty())
         .collect();
+
+    let clean_name = text::upper(&input.name);
+    let s_name = text::search_key(&input.name);
 
     let initial = input.initial_stock_milli.unwrap_or(0);
     let product = json!({
         "id": id,
-        "barcode": barcode,
+        "barcode": raw_barcode,
         "internal_code": internal_code,
-        "name": input.name.trim(),
-        "search_name": normalize(input.name.trim()),
-        "category": input.category.unwrap_or_default(),
+        "name": clean_name,
+        "search_name": s_name,
+        "category": input.category.map(|c| text::upper(&c)).unwrap_or_default(),
         "price_cents": input.price_cents,
         "cost_cents": input.cost_cents,
         "unit": input.unit.unwrap_or_else(|| "PIEZA".to_string()),
@@ -526,21 +534,6 @@ fn open_session(store: &Store) -> Result<Option<(String, i64, i64)>> {
         )
         .optional()?;
     Ok(open)
-}
-
-fn next_internal_code(conn: &Connection) -> Result<String> {
-    for n in 1..10_000 {
-        let code = format!("{n:04}");
-        let exists: i64 = conn.query_row(
-            "SELECT COUNT(*) FROM products WHERE internal_code = ?1",
-            params![code],
-            |row| row.get(0),
-        )?;
-        if exists == 0 {
-            return Ok(code);
-        }
-    }
-    Err(Error::msg("No hay códigos internos libres."))
 }
 
 /// Reparte un descuento de carrito proporcionalmente al importe de cada línea.

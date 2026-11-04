@@ -16,6 +16,7 @@ pub mod projections;
 pub mod queries;
 pub mod seed;
 pub mod store;
+pub mod text;
 
 pub use clock::{Clock, FixedClock, SystemClock};
 pub use error::{Error, Result};
@@ -23,6 +24,7 @@ pub use events::{EventEnvelope, EventKind, NewEvent};
 pub use model::Event;
 pub use money::{allocate, line_total, percent_off, split_installments, Cents, Milli};
 pub use store::Store;
+pub use text::{clean, normalize_barcode, search_key, similar, strip_accents, title, upper};
 
 /// Milisegundos desde la época. Se usa en todo el sistema para fechas.
 pub fn now_ms() -> i64 {
@@ -34,21 +36,6 @@ pub fn now_ms() -> i64 {
 }
 
 /// Normaliza un texto para buscar: minúsculas, sin acentos, sin espacios extra.
-pub fn normalize(text: &str) -> String {
-    let mut out = String::with_capacity(text.len());
-    for ch in text.chars() {
-        let mapped = match ch {
-            'á' | 'à' | 'ä' | 'â' | 'Á' | 'À' | 'Ä' | 'Â' => 'a',
-            'é' | 'è' | 'ë' | 'ê' | 'É' | 'È' | 'Ë' | 'Ê' => 'e',
-            'í' | 'ì' | 'ï' | 'î' | 'Í' | 'Ì' | 'Ï' | 'Î' => 'i',
-            'ó' | 'ò' | 'ö' | 'ô' | 'Ó' | 'Ò' | 'Ö' | 'Ô' => 'o',
-            'ú' | 'ù' | 'ü' | 'û' | 'Ú' | 'Ù' | 'Ü' | 'Û' => 'u',
-            'ñ' | 'Ñ' => 'n',
-            _ => ch,
-        };
-        for lower in mapped.to_lowercase() {
-            out.push(lower);
-        }
-    }
-    out.split_whitespace().collect::<Vec<_>>().join(" ")
+pub fn normalize(input: &str) -> String {
+    text::search_key(input).to_lowercase()
 }
