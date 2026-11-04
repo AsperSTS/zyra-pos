@@ -194,23 +194,39 @@ fn insert_sale_items_and_stock(conn: &Connection, event: &Event, sale_id: &str) 
 
 fn insert_sale_payments(conn: &Connection, p: &Value, sale_id: &str) -> Result<()> {
     if let Some(payments) = p.get("payments").and_then(Value::as_array) {
-        for (idx, pay) in payments.iter().enumerate() {
-            let method = str_or(pay, "method", "efectivo");
-            let amount = i64_or(pay, "amount", i64_or(pay, "amount_cents", 0));
-            let reference = str_or(pay, "reference", "");
-            conn.execute(
-                "INSERT OR IGNORE INTO sale_payments (id, sale_id, method, amount_cents, reference)
-                 VALUES (?1, ?2, ?3, ?4, ?5)",
-                params![
-                    format!("{}:pay:{}", sale_id, idx),
-                    sale_id,
-                    method,
-                    amount,
-                    reference
-                ],
-            )?;
+        if !payments.is_empty() {
+            for (idx, pay) in payments.iter().enumerate() {
+                let method = str_or(pay, "method", "efectivo");
+                let amount = i64_or(pay, "amount", i64_or(pay, "amount_cents", 0));
+                let reference = str_or(pay, "reference", "");
+                conn.execute(
+                    "INSERT OR IGNORE INTO sale_payments (id, sale_id, method, amount_cents, reference)
+                     VALUES (?1, ?2, ?3, ?4, ?5)",
+                    params![
+                        format!("{}:pay:{}", sale_id, idx),
+                        sale_id,
+                        method,
+                        amount,
+                        reference
+                    ],
+                )?;
+            }
+            return Ok(());
         }
     }
+
+    let s = p.get("sale").unwrap_or(p);
+    let method = str_or(s, "payment_method", "efectivo");
+    let amount = i64_or(
+        s,
+        "paid_cents",
+        i64_or(s, "total_cents", i64_or(s, "total", 0)),
+    );
+    conn.execute(
+        "INSERT OR IGNORE INTO sale_payments (id, sale_id, method, amount_cents, reference)
+         VALUES (?1, ?2, ?3, ?4, '')",
+        params![format!("{}:pay:0", sale_id), sale_id, method, amount],
+    )?;
     Ok(())
 }
 

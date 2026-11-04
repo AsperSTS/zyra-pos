@@ -110,6 +110,22 @@ pub fn get_sale(conn: &Connection, id: &str) -> Result<Option<Value>> {
     }
     if let Some(object) = sale.as_object_mut() {
         object.insert("items".to_string(), Value::Array(items));
+
+        let mut pay_stmt = conn.prepare(
+            "SELECT method, amount_cents, reference FROM sale_payments WHERE sale_id = ?1 ORDER BY rowid",
+        )?;
+        let pay_rows = pay_stmt.query_map(params![id], |r| {
+            Ok(json!({
+                "method": r.get::<_, String>(0)?,
+                "amount_cents": r.get::<_, i64>(1)?,
+                "reference": r.get::<_, Option<String>>(2)?,
+            }))
+        })?;
+        let mut payments = Vec::new();
+        for p in pay_rows {
+            payments.push(p?);
+        }
+        object.insert("payments".to_string(), Value::Array(payments));
     }
     Ok(Some(sale))
 }

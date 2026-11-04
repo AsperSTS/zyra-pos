@@ -88,6 +88,7 @@ fn sell(args: &[String]) -> Result<Value, String> {
             }],
             payment_method: "efectivo".to_string(),
             paid_cents: price * count,
+            payments: None,
             customer_id: None,
             discount_cents: 0,
             note: "venta de la sonda".to_string(),

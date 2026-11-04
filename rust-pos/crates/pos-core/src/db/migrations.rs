@@ -373,6 +373,14 @@ CREATE TABLE IF NOT EXISTS login_attempts (
 );
 CREATE INDEX IF NOT EXISTS ix_login_attempts_user ON login_attempts(username, attempt_at);
 
+-- Cuatro carritos pendientes locales por equipo (R27, no es evento, no se sincroniza)
+CREATE TABLE IF NOT EXISTS pending_carts (
+    cart_index INTEGER PRIMARY KEY,
+    name       TEXT NOT NULL DEFAULT '',
+    cart_json  TEXT NOT NULL,
+    updated_at INTEGER NOT NULL
+);
+
 -- Seguridad y aislamiento de dispositivos
 CREATE TABLE IF NOT EXISTS device_revocations (
     device_id  TEXT PRIMARY KEY,

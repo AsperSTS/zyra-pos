@@ -1,0 +1,213 @@
+//! Cotización de carritos, cálculo de descuentos y carritos pendientes locales (R3, R21, R22, R27, R58).
+
+use rusqlite::{params, Connection};
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+
+use crate::error::{CoreError, Result};
+use crate::money::{allocate, line_total, Cents, Milli};
+use crate::now_ms;
+use crate::queries::stock::get_effective_price;
+
+#[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct QuoteDiscountInput {
+    pub percent: Option<f64>,
+    pub amount_cents: Option<i64>,
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct QuoteItemInput {
+    pub product_id: Option<String>,
+    pub code: Option<String>,
+    pub name: Option<String>,
+    pub qty_milli: i64,
+    pub price_override_cents: Option<i64>,
+    pub discount: Option<QuoteDiscountInput>,
+    pub unit: Option<String>,
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct QuoteCartInput {
+    pub items: Vec<QuoteItemInput>,
+    pub cart_discount: Option<QuoteDiscountInput>,
+}
+
+pub fn calculate_discount(base: i64, d: &QuoteDiscountInput) -> Result<i64> {
+    if let Some(pct) = d.percent {
+        if pct <= 0.0 || pct >= 100.0 {
+            return Err(CoreError::msg(
+                "El porcentaje de descuento debe ser mayor a 0 y menor a 100.",
+            ));
+        }
+        let product = (base as f64 * pct * 10.0).round() as i64;
+        let cents = (product + 500) / 1000;
+        Ok(cents)
+    } else if let Some(amt) = d.amount_cents {
+        if amt <= 0 {
+            return Err(CoreError::msg(
+                "El monto de descuento debe ser mayor que cero.",
+            ));
+        }
+        Ok(amt)
+    } else {
+        Ok(0)
+    }
+}
+
+// R3, R21, R22, R58
+pub fn quote_cart(conn: &Connection, input: &QuoteCartInput) -> Result<Value> {
+    if input.items.is_empty() {
+        return Err(CoreError::msg("El carrito está vacío."));
+    }
+
+    let mut lines = Vec::new();
+    let mut line_subtotals = Vec::new();
+    let mut gross_sum: i64 = 0;
+    let mut line_disc_sum: i64 = 0;
+
+    for item in &input.items {
+        let (gross, line_disc, subtotal, line_val) = process_quote_item(conn, item)?;
+        gross_sum += gross;
+        line_disc_sum += line_disc;
+        line_subtotals.push(subtotal);
+        lines.push(line_val);
+    }
+
+    let cart_subtotal = gross_sum - line_disc_sum;
+    let cart_disc = match &input.cart_discount {
+        Some(d) => calculate_discount(cart_subtotal, d)?,
+        None => 0,
+    };
+
+    if cart_disc >= cart_subtotal {
+        return Err(CoreError::msg(
+            "El descuento no puede superar el total del carrito.",
+        ));
+    }
+
+    let allocated: Vec<i64> = if cart_disc > 0 {
+        let bases: Vec<Cents> = line_subtotals.iter().map(|&s| Cents(s)).collect();
+        let alloc_cents = allocate(Cents(cart_disc), &bases)?;
+        alloc_cents.into_iter().map(|c| c.0).collect()
+    } else {
+        vec![0; line_subtotals.len()]
+    };
+
+    let mut net_total: i64 = 0;
+    for (idx, line) in lines.iter_mut().enumerate() {
+        let net = line_subtotals[idx] - allocated[idx];
+        net_total += net;
+        line["cartDiscountAllocatedCents"] = json!(allocated[idx]);
+        line["netCents"] = json!(net);
+    }
+
+    Ok(json!({
+        "lines": lines,
+        "grossCents": gross_sum,
+        "lineDiscountCents": line_disc_sum,
+        "cartDiscountCents": cart_disc,
+        "totalDiscountCents": line_disc_sum + cart_disc,
+        "subtotalCents": cart_subtotal,
+        "totalCents": net_total,
+    }))
+}
+
+fn process_quote_item(conn: &Connection, item: &QuoteItemInput) -> Result<(i64, i64, i64, Value)> {
+    if item.qty_milli <= 0 {
+        return Err(CoreError::msg("La cantidad debe ser mayor que cero."));
+    }
+    let unit = item.unit.as_deref().unwrap_or("PIEZA").to_uppercase();
+    if (unit == "PIEZA" || unit == "PZA") && item.qty_milli % 1000 != 0 {
+        return Err(CoreError::msg("La unidad PIEZA no acepta decimales."));
+    }
+
+    let unit_price = match &item.product_id {
+        Some(pid) => match item.price_override_cents {
+            Some(ov) => ov,
+            None => get_effective_price(conn, pid)?,
+        },
+        None => item
+            .price_override_cents
+            .ok_or_else(|| CoreError::msg("Falta el precio del artículo."))?,
+    };
+
+    if unit_price <= 0 {
+        return Err(CoreError::msg(
+            "El precio unitario debe ser mayor que cero.",
+        ));
+    }
+
+    let gross = line_total(Milli(item.qty_milli), Cents(unit_price))?.0;
+    let line_disc = match &item.discount {
+        Some(d) => calculate_discount(gross, d)?,
+        None => 0,
+    };
+
+    if gross - line_disc <= 0 {
+        return Err(CoreError::msg(
+            "Un descuento no puede dejar una línea en cero o menos.",
+        ));
+    }
+
+    let subtotal = gross - line_disc;
+    let line_val = json!({
+        "productId": item.product_id,
+        "code": item.code,
+        "name": item.name,
+        "unit": unit,
+        "qtyMilli": item.qty_milli,
+        "unitPriceCents": unit_price,
+        "grossCents": gross,
+        "discountCents": line_disc,
+        "subtotalCents": subtotal,
+    });
+
+    Ok((gross, line_disc, subtotal, line_val))
+}
+
+// R27: Carritos pendientes locales
+pub fn save_pending_cart(
+    conn: &Connection,
+    cart_index: i64,
+    name: &str,
+    cart_json: &str,
+) -> Result<()> {
+    if !(0..=3).contains(&cart_index) {
+        return Err(CoreError::msg(
+            "Índice de carrito inválido (debe ser 0 a 3).",
+        ));
+    }
+    conn.execute(
+        "INSERT INTO pending_carts (cart_index, name, cart_json, updated_at)
+         VALUES (?1, ?2, ?3, ?4)
+         ON CONFLICT(cart_index) DO UPDATE SET
+             name = excluded.name,
+             cart_json = excluded.cart_json,
+             updated_at = excluded.updated_at",
+        params![cart_index, name, cart_json, now_ms()],
+    )?;
+    Ok(())
+}
+
+pub fn get_pending_cart(conn: &Connection, cart_index: i64) -> Result<Option<Value>> {
+    let mut stmt = conn.prepare(
+        "SELECT cart_index, name, cart_json, updated_at FROM pending_carts WHERE cart_index = ?1",
+    )?;
+    let mut rows = stmt.query_map(params![cart_index], |r| {
+        let c_json: String = r.get(2)?;
+        let parsed = serde_json::from_str::<Value>(&c_json).unwrap_or(json!({}));
+        Ok(json!({
+            "cartIndex": r.get::<_, i64>(0)?,
+            "name": r.get::<_, String>(1)?,
+            "cart": parsed,
+            "updatedAt": r.get::<_, i64>(3)?,
+        }))
+    })?;
+    match rows.next() {
+        Some(r) => Ok(Some(r?)),
+        None => Ok(None),
+    }
+}

@@ -75,6 +75,7 @@ fn dueno_que_cancela_tras_reautenticarse_tiene_exito() {
             }],
             payment_method: "efectivo".to_string(),
             paid_cents: 2000,
+            payments: None,
             customer_id: None,
             discount_cents: 0,
             note: String::new(),

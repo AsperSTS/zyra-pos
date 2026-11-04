@@ -57,6 +57,7 @@ fn sell(store: &mut Store, product_id: &str, qty: i64, method: &str, paid: i64) 
             }],
             payment_method: method.to_string(),
             paid_cents: paid,
+            payments: None,
             customer_id: None,
             discount_cents: 0,
             note: String::new(),

@@ -1,23 +1,34 @@
-//! Operaciones de venta y cancelación (R18–R30).
+//! Operaciones de venta, pagos mixtos y cancelación (R18–R30).
 
-use rusqlite::{params, OptionalExtension};
-use serde::Deserialize;
+use rusqlite::{params, Connection, OptionalExtension};
+use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use uuid::Uuid;
 
 use crate::auth::{self, Actor, Permission};
 use crate::error::{CoreError, Result};
 use crate::events::NewEvent;
-use crate::money::allocate;
+use crate::money::{allocate, line_total, Cents, Milli};
 use crate::now_ms;
 use crate::store::Store;
+
+pub use super::cart::*;
 
 pub const PAYMENT_CASH: &str = "efectivo";
 pub const PAYMENT_CARD: &str = "tarjeta";
 pub const PAYMENT_TRANSFER: &str = "transferencia";
 pub const PAYMENT_CREDIT: &str = "fiado";
+pub const PAYMENT_DEPOSIT: &str = "anticipo";
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PaymentPartInput {
+    pub method: String,
+    pub amount_cents: i64,
+    pub reference: Option<String>,
+}
+
+#[derive(Debug, Clone, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SaleItemInput {
     pub product_id: Option<String>,
@@ -28,13 +39,14 @@ pub struct SaleItemInput {
     pub discount_cents: Option<i64>,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SaleInput {
     pub items: Vec<SaleItemInput>,
     pub payment_method: String,
     #[serde(default)]
     pub paid_cents: i64,
+    pub payments: Option<Vec<PaymentPartInput>>,
     pub customer_id: Option<String>,
     #[serde(default)]
     pub discount_cents: i64,
@@ -42,10 +54,67 @@ pub struct SaleInput {
     pub note: String,
 }
 
+// R18–R28
 pub fn create_sale(actor: &Actor, store: &mut Store, input: SaleInput) -> Result<Value> {
     auth::require(actor, Permission::Vender)?;
+    check_device_not_revoked(store)?;
 
-    // R62: Un equipo revocado deja de vender al enterarse
+    if input.items.is_empty() {
+        return Err(CoreError::msg("El carrito está vacío. Agregue artículos."));
+    }
+
+    let cash_session_id = check_open_register_requirement(store)?;
+    let (items_payload, gross_sum, line_disc_sum) = prepare_sale_items(store, &input.items)?;
+
+    let subtotal_after_lines = gross_sum - line_disc_sum;
+    let cart_disc = input.discount_cents;
+    if cart_disc < 0 || cart_disc >= subtotal_after_lines {
+        return Err(CoreError::msg(
+            "El descuento no puede superar el total del carrito.",
+        ));
+    }
+    let total = subtotal_after_lines - cart_disc;
+
+    let items_with_cart_disc = apply_cart_discount(items_payload, cart_disc, subtotal_after_lines)?;
+    let (raw_payments, cash_sum, non_cash_sum, fiado_amount) = parse_payments(&input, total)?;
+
+    let needed_cash = total - non_cash_sum;
+    let change = cash_sum - needed_cash;
+    let total_paid = cash_sum + non_cash_sum;
+
+    let now = now_ms();
+    let sale_id = Uuid::now_v7().to_string();
+    let folio = format!("{}-{:04}", store.short_code, store.peek_next_seq());
+
+    let batch = build_sale_batch(
+        &sale_id,
+        &folio,
+        store.device_id.clone(),
+        cash_session_id,
+        now,
+        gross_sum,
+        line_disc_sum,
+        cart_disc,
+        total,
+        total_paid,
+        change,
+        &input,
+        items_with_cart_disc,
+        raw_payments,
+        fiado_amount,
+    );
+    store.emit_batch(Some(&actor.user_id), batch)?;
+
+    Ok(json!({
+        "id": sale_id,
+        "folio": folio,
+        "total_cents": total,
+        "paid_cents": total_paid,
+        "change_cents": change,
+    }))
+}
+
+fn check_device_not_revoked(store: &Store) -> Result<()> {
     let is_revoked: bool = store
         .conn
         .query_row(
@@ -59,20 +128,10 @@ pub fn create_sale(actor: &Actor, store: &mut Store, input: SaleInput) -> Result
             "Este equipo fue dado de baja y no puede realizar ventas.",
         ));
     }
+    Ok(())
+}
 
-    if input.items.is_empty() {
-        return Err(CoreError::msg("El carrito está vacío."));
-    }
-    match input.payment_method.as_str() {
-        PAYMENT_CASH | PAYMENT_CARD | PAYMENT_TRANSFER | PAYMENT_CREDIT => {}
-        other => {
-            return Err(CoreError::msg(format!(
-                "Forma de pago desconocida: {other}"
-            )))
-        }
-    }
-
-    // R28: Si require_open_register está activo, bloquear si no hay caja abierta
+fn check_open_register_requirement(store: &Store) -> Result<Option<String>> {
     let req_open: bool = store
         .conn
         .query_row(
@@ -88,164 +147,230 @@ pub fn create_sale(actor: &Actor, store: &mut Store, input: SaleInput) -> Result
             "No hay una caja abierta. Abra la caja con el fondo inicial antes de empezar a vender.",
         ));
     }
-    let cash_session_id = open_sess.map(|(sid, _, _)| sid);
+    Ok(open_sess.map(|(sid, _, _)| sid))
+}
 
+struct PreparedItem {
+    item: SaleItemInput,
+    name: String,
+    code: String,
+    cost: Option<i64>,
+    gross: i64,
+    line_disc: i64,
+    subtotal: i64,
+}
+
+fn prepare_sale_items(
+    store: &Store,
+    items: &[SaleItemInput],
+) -> Result<(Vec<PreparedItem>, i64, i64)> {
     let mut prepared = Vec::new();
     let mut gross_sum: i64 = 0;
-    let mut line_discount_sum: i64 = 0;
+    let mut line_disc_sum: i64 = 0;
 
-    for item in &input.items {
+    for item in items {
         if item.qty_milli <= 0 {
             return Err(CoreError::msg("La cantidad debe ser mayor que cero."));
         }
-        if item.unit_price_cents < 0 {
-            return Err(CoreError::msg("El precio no puede ser negativo."));
+        if item.unit_price_cents <= 0 {
+            return Err(CoreError::msg("El precio no puede ser negativo o cero."));
         }
 
-        let (name, code, cost) = match item.product_id.as_deref() {
-            Some(product_id) => {
-                let found = store
-                    .conn
-                    .query_row(
-                        "SELECT name, barcode, cost_cents FROM products WHERE id = ?1",
-                        params![product_id],
-                        |row| {
-                            Ok((
-                                row.get::<_, String>(0)?,
-                                row.get::<_, String>(1)?,
-                                row.get::<_, Option<i64>>(2)?,
-                            ))
-                        },
-                    )
-                    .optional()?;
-                match found {
-                    Some((name, code, cost)) => (name, code, cost),
-                    None => return Err(CoreError::msg("Uno de los productos ya no existe.")),
-                }
-            }
-            None => (
-                item.name.clone().unwrap_or_else(|| "Producto".to_string()),
-                item.code.clone().unwrap_or_default(),
-                None,
-            ),
-        };
+        let (name, code, cost) = fetch_product_data(&store.conn, item)?;
+        let gross = line_total(Milli(item.qty_milli), Cents(item.unit_price_cents))?.0;
+        let line_disc = item.discount_cents.unwrap_or(0);
+        if line_disc < 0 || (gross - line_disc) <= 0 {
+            return Err(CoreError::msg(
+                "Un descuento no puede dejar una línea en cero o menos.",
+            ));
+        }
 
-        let gross = (item.qty_milli * item.unit_price_cents + 500) / 1000;
-        let line_discount = item.discount_cents.unwrap_or(0).clamp(0, gross);
         gross_sum += gross;
-        line_discount_sum += line_discount;
-        prepared.push((item, name, code, cost, gross, line_discount));
+        line_disc_sum += line_disc;
+        let subtotal = gross - line_disc;
+        prepared.push(PreparedItem {
+            item: item.clone(),
+            name,
+            code,
+            cost,
+            gross,
+            line_disc,
+            subtotal,
+        });
     }
+    Ok((prepared, gross_sum, line_disc_sum))
+}
 
-    let cart_discount = input
-        .discount_cents
-        .clamp(0, (gross_sum - line_discount_sum).max(0));
-    let weights: Vec<crate::money::Cents> =
-        prepared.iter().map(|p| crate::money::Cents(p.4)).collect();
-    let allocated = if cart_discount > 0 && !weights.is_empty() {
-        allocate(crate::money::Cents(cart_discount), &weights)?
+fn fetch_product_data(
+    conn: &Connection,
+    item: &SaleItemInput,
+) -> Result<(String, String, Option<i64>)> {
+    match item.product_id.as_deref() {
+        Some(product_id) => {
+            let found = conn
+                .query_row(
+                    "SELECT name, barcode, cost_cents FROM products WHERE id = ?1",
+                    params![product_id],
+                    |row| {
+                        Ok((
+                            row.get::<_, String>(0)?,
+                            row.get::<_, String>(1)?,
+                            row.get::<_, Option<i64>>(2)?,
+                        ))
+                    },
+                )
+                .optional()?;
+            match found {
+                Some((name, code, cost)) => Ok((name, code, cost)),
+                None => Err(CoreError::msg("Uno de los productos ya no existe.")),
+            }
+        }
+        None => Ok((
+            item.name.clone().unwrap_or_else(|| "Producto".to_string()),
+            item.code.clone().unwrap_or_default(),
+            None,
+        )),
+    }
+}
+
+fn apply_cart_discount(
+    prepared: Vec<PreparedItem>,
+    cart_discount: i64,
+    _subtotal: i64,
+) -> Result<Vec<Value>> {
+    let line_subtotals: Vec<i64> = prepared.iter().map(|p| p.subtotal).collect();
+    let distributed: Vec<i64> = if cart_discount > 0 {
+        let bases: Vec<Cents> = line_subtotals.iter().map(|&s| Cents(s)).collect();
+        let alloc_cents = allocate(Cents(cart_discount), &bases)?;
+        alloc_cents.into_iter().map(|c| c.0).collect()
     } else {
-        vec![crate::money::Cents(0); prepared.len()]
+        vec![0; prepared.len()]
     };
 
-    let mut total = 0i64;
-    let mut items_payload = Vec::new();
-    for (index, (item, name, code, cost, gross, line_discount)) in prepared.into_iter().enumerate()
-    {
-        let extra = allocated.get(index).map(|c| c.0).unwrap_or(0);
-        let subtotal = (gross - line_discount - extra).max(0);
-        total += subtotal;
-        items_payload.push(json!({
+    let mut out = Vec::new();
+    for (i, p) in prepared.into_iter().enumerate() {
+        let extra = distributed[i];
+        out.push(json!({
             "id": Uuid::now_v7().to_string(),
-            "product_id": item.product_id,
-            "code": code,
-            "name": name,
-            "qty_milli": item.qty_milli,
-            "unit_price_cents": item.unit_price_cents,
-            "unit_cost_cents": cost,
-            "discount_cents": line_discount + extra,
-            "subtotal_cents": subtotal,
+            "product_id": p.item.product_id,
+            "code": p.code,
+            "name": p.name,
+            "qty_milli": p.item.qty_milli,
+            "unit_price_cents": p.item.unit_price_cents,
+            "unit_cost_cents": p.cost,
+            "discount_cents": p.line_disc + extra,
+            "subtotal_cents": p.gross - (p.line_disc + extra),
         }));
     }
+    Ok(out)
+}
 
-    let (paid, change) = match input.payment_method.as_str() {
-        PAYMENT_CREDIT => {
-            if input.customer_id.as_deref().unwrap_or("").is_empty() {
-                return Err(CoreError::msg("Un fiado necesita cliente."));
-            }
-            (0, 0)
+fn parse_payments(input: &SaleInput, total: i64) -> Result<(Vec<PaymentPartInput>, i64, i64, i64)> {
+    let raw = match &input.payments {
+        Some(p) if !p.is_empty() => p.clone(),
+        _ => {
+            let amount = if input.payment_method == PAYMENT_CASH || input.paid_cents > 0 {
+                input.paid_cents
+            } else {
+                total
+            };
+            vec![PaymentPartInput {
+                method: input.payment_method.clone(),
+                amount_cents: amount,
+                reference: None,
+            }]
         }
-        PAYMENT_CASH => {
-            if input.paid_cents < total {
-                return Err(CoreError::msg("El efectivo recibido no alcanza."));
-            }
-            (input.paid_cents, input.paid_cents - total)
-        }
-        _ => (total, 0),
     };
 
-    let now = now_ms();
-    let sale_id = Uuid::now_v7().to_string();
-    let folio = format!("{}-{:04}", store.short_code, store.peek_next_seq());
-    let sale = json!({
-        "id": sale_id,
-        "folio": folio,
-        "device_id": store.device_id,
-        "cash_session_id": cash_session_id,
-        "created_at": now,
-        "subtotal_cents": gross_sum - line_discount_sum,
-        "discount_cents": cart_discount,
-        "total_cents": total,
-        "paid_cents": paid,
-        "change_cents": change,
-        "payment_method": input.payment_method,
-        "customer_id": input.customer_id,
-        "note": input.note,
-        "status": "cerrada",
-    });
+    let mut non_cash = 0;
+    let mut cash = 0;
+    let mut fiado = 0;
 
-    store.emit_batch(
-        Some(&actor.user_id),
-        vec![NewEvent {
-            kind: "sale.completed".into(),
-            payload: json!({"sale": sale, "items": items_payload}),
-        }],
-    )?;
-
-    Ok(json!({
-        "id": sale_id,
-        "folio": folio,
-        "total_cents": total,
-        "paid_cents": paid,
-        "change_cents": change,
-    }))
-}
-
-pub fn cancel_sale(actor: &Actor, store: &mut Store, sale_id: &str, reason: &str) -> Result<Value> {
-    // R29, R60: Cancelar requiere permiso y reautenticación (step-up)
-    auth::require(actor, Permission::CancelarVenta)?;
-
-    let status = store
-        .conn
-        .query_row(
-            "SELECT CASE WHEN EXISTS (SELECT 1 FROM sale_cancellations WHERE sale_id = ?1) THEN 'cancelada' ELSE status END FROM sales WHERE id = ?1",
-            params![sale_id],
-            |row| row.get::<_, String>(0),
-        )
-        .optional()?;
-    match status.as_deref() {
-        None => return Err(CoreError::msg("La venta no existe.")),
-        Some("cancelada") => return Err(CoreError::msg("La venta ya está cancelada.")),
-        _ => {}
+    for p in &raw {
+        match p.method.as_str() {
+            PAYMENT_CASH => cash += p.amount_cents,
+            PAYMENT_CREDIT => {
+                fiado += p.amount_cents;
+                non_cash += p.amount_cents;
+            }
+            PAYMENT_CARD | PAYMENT_TRANSFER | PAYMENT_DEPOSIT => non_cash += p.amount_cents,
+            other => {
+                return Err(CoreError::msg(format!(
+                    "Forma de pago desconocida: {other}"
+                )))
+            }
+        }
     }
 
-    store.emit_batch(
-        Some(&actor.user_id),
-        vec![NewEvent {
-            kind: "sale.cancelled".into(),
-            payload: json!({"sale_id": sale_id, "reason": reason}),
-        }],
-    )?;
+    if non_cash > total {
+        return Err(CoreError::msg(
+            "Los pagos que no son en efectivo no pueden superar el total.",
+        ));
+    }
+    let needed = total - non_cash;
+    if cash < needed {
+        return Err(CoreError::msg(
+            "El pago es menor al total: el efectivo recibido no alcanza.",
+        ));
+    }
+    if fiado > 0 && input.customer_id.as_deref().unwrap_or("").trim().is_empty() {
+        return Err(CoreError::msg(
+            "Indique el nombre del cliente para registrar la venta a fiado.",
+        ));
+    }
 
-    Ok(json!({"ok": true}))
+    Ok((raw, cash, non_cash, fiado))
 }
+
+#[allow(clippy::too_many_arguments)]
+fn build_sale_batch(
+    sale_id: &str,
+    folio: &str,
+    dev_id: String,
+    sess_id: Option<String>,
+    now: i64,
+    gross: i64,
+    line_disc: i64,
+    cart_disc: i64,
+    total: i64,
+    paid: i64,
+    change: i64,
+    input: &SaleInput,
+    items: Vec<Value>,
+    payments: Vec<PaymentPartInput>,
+    fiado: i64,
+) -> Vec<NewEvent> {
+    let payments_payload: Vec<Value> = payments
+        .into_iter()
+        .map(|p| json!({"method": p.method, "amount_cents": p.amount_cents, "reference": p.reference}))
+        .collect();
+
+    let sale = json!({
+        "id": sale_id, "folio": folio, "device_id": dev_id, "cash_session_id": sess_id,
+        "created_at": now, "subtotal_cents": gross - line_disc, "discount_cents": cart_disc,
+        "total_cents": total, "paid_cents": paid, "change_cents": change,
+        "payment_method": input.payment_method, "customer_id": input.customer_id,
+        "note": input.note, "status": "cerrada",
+    });
+
+    let mut batch = vec![NewEvent {
+        kind: "sale.completed".into(),
+        payload: json!({"sale": sale, "items": items, "payments": payments_payload}),
+    }];
+
+    if fiado > 0 {
+        batch.push(NewEvent {
+            kind: "credit.opened".into(),
+            payload: json!({
+                "credit_id": format!("ln_{}", Uuid::now_v7()),
+                "customer_id": input.customer_id.as_deref().unwrap(),
+                "principal_cents": fiado,
+                "notes": format!("Venta folio {}", folio),
+                "sale_id": sale_id,
+            }),
+        });
+    }
+    batch
+}
+
+pub use super::sale_cancel::cancel_sale;

@@ -59,6 +59,7 @@ fn sell_units(store: &mut Store, actor: &Actor, prod_id: &str, units: i64, unit_
             payment_method: PAYMENT_CASH.to_string(),
             paid_cents: total,
             customer_id: None,
+            payments: None,
             note: String::new(),
             discount_cents: 0,
         },

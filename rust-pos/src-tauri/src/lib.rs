@@ -284,6 +284,33 @@ fn cancel_sale(
 }
 
 #[tauri::command]
+fn quote_cart(
+    state: State<'_, Arc<AppState>>,
+    input: ops::QuoteCartInput,
+) -> Result<Value, String> {
+    let store = state.store.lock().map_err(|e| e.to_string())?;
+    Ok(json!(ops::quote_cart(&store.conn, &input)?))
+}
+
+#[tauri::command]
+fn save_pending_cart(
+    state: State<'_, Arc<AppState>>,
+    slot: i64,
+    name: String,
+    cart_json: String,
+) -> Result<Value, String> {
+    let store = state.store.lock().map_err(|e| e.to_string())?;
+    ops::save_pending_cart(&store.conn, slot, &name, &cart_json)?;
+    Ok(json!({"ok": true}))
+}
+
+#[tauri::command]
+fn get_pending_cart(state: State<'_, Arc<AppState>>, slot: i64) -> Result<Value, String> {
+    let store = state.store.lock().map_err(|e| e.to_string())?;
+    Ok(json!(ops::get_pending_cart(&store.conn, slot)?))
+}
+
+#[tauri::command]
 fn list_sales(
     state: State<'_, Arc<AppState>>,
     from: i64,
@@ -1007,6 +1034,9 @@ pub fn run() {
             list_price_changes,
             create_sale,
             cancel_sale,
+            quote_cart,
+            save_pending_cart,
+            get_pending_cart,
             list_sales,
             get_sale,
             list_customers,

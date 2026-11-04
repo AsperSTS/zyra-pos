@@ -153,6 +153,7 @@ fn exec_sale_op(tracker: &mut DevTracker, store: &mut Store, op: &Op) {
                 }],
                 payment_method: method.into(),
                 paid_cents: total,
+                payments: None,
                 customer_id: None,
                 discount_cents: 0,
                 note: "Venta caos".into(),

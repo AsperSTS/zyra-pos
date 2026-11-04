@@ -3,14 +3,20 @@
 //! Toda operación recibe `&Actor` como primer parámetro (o crea la sesión en `login`),
 //! verifica los permisos en el núcleo (R48), y emite eventos inmutables que llevan `actor_id` (R49).
 
+pub mod cart;
 pub mod cash;
 pub mod catalog;
 pub mod devices;
 pub mod loans;
+pub mod sale_cancel;
 pub mod sales;
 pub mod stock;
 pub mod users;
 
+pub use cart::{
+    get_pending_cart, quote_cart, save_pending_cart, QuoteCartInput, QuoteDiscountInput,
+    QuoteItemInput,
+};
 pub use cash::{add_cash_move, add_expense, close_cash, open_cash, open_session};
 pub use catalog::{
     add_barcode, add_stock, remove_barcode, resolve_code_conflict, upsert_product, BarcodeInput,
@@ -19,8 +25,8 @@ pub use catalog::{
 pub use devices::{resolve_quarantine, revoke_device};
 pub use loans::{add_loan_payment, add_payment, grant_loan, upsert_customer, CustomerInput};
 pub use sales::{
-    cancel_sale, create_sale, SaleInput, SaleItemInput, PAYMENT_CARD, PAYMENT_CASH, PAYMENT_CREDIT,
-    PAYMENT_TRANSFER,
+    cancel_sale, create_sale, PaymentPartInput, SaleInput, SaleItemInput, PAYMENT_CARD,
+    PAYMENT_CASH, PAYMENT_CREDIT, PAYMENT_DEPOSIT, PAYMENT_TRANSFER,
 };
 pub use stock::{
     adjust_stock, cancel_pending_price, change_price, loss_stock, receive_stock, AdjustStockInput,
