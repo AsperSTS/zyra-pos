@@ -217,21 +217,12 @@ pub fn apply_legacy_product_upsert(conn: &Connection, event: &Event) -> Result<(
         ],
     )?;
 
-    apply_field_lww(conn, id, "name", &event.hlc, name, "name")?;
-    apply_field_lww(conn, id, "barcode", &event.hlc, barcode, "barcode")?;
-    apply_field_lww(
-        conn,
-        id,
-        "price_cents",
-        &event.hlc,
-        price_cents,
-        "price_cents",
-    )?;
-    if let Some(cost) = p.get("cost_cents").and_then(Value::as_i64) {
-        apply_field_lww(conn, id, "cost_cents", &event.hlc, cost, "cost_cents")?;
-    }
-    if let Some(cat) = p.get("category").and_then(Value::as_str) {
-        apply_field_lww(conn, id, "category", &event.hlc, cat, "category")?;
+    if let Some(map) = p.as_object() {
+        for (field, val) in map {
+            if field != "id" && field != "product_id" {
+                apply_single_field(conn, id, field, &event.hlc, val)?;
+            }
+        }
     }
 
     if let Some(barcodes) = event.payload.get("barcodes").and_then(Value::as_array) {
