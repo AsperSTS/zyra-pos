@@ -184,6 +184,19 @@ fn open_request(
 
     let key = {
         let store = state.store.lock().unwrap();
+        // R62: Rechazar conexiones de un equipo revocado
+        let is_revoked: bool = store
+            .conn
+            .query_row(
+                "SELECT 1 FROM device_revocations WHERE device_id = ?1",
+                [&device],
+                |_| Ok(true),
+            )
+            .unwrap_or(false);
+        if is_revoked {
+            return Err(StatusCode::UNAUTHORIZED);
+        }
+
         let secret: Option<String> = store
             .conn
             .query_row(

@@ -27,6 +27,7 @@ pub struct ImportReport {
     pub applied: usize,
     pub duplicates: usize,
     pub conflicts: usize,
+    pub quarantined: usize,
 }
 
 pub struct Store {
@@ -330,11 +331,41 @@ impl Store {
         let mut applied = Vec::new();
         let mut duplicates = 0;
         let mut conflicts = 0;
+        let mut quarantined = 0;
         let now = self.clock.now_ms();
         let tx = self.conn.transaction()?;
 
         for event in &sorted {
             self.hlc.observe(&event.hlc, now);
+
+            // R62: Si el equipo está revocado y no es el evento de revocación ni ha sido aceptado previamente, a cuarentena
+            let is_accepted: bool = tx
+                .query_row(
+                    "SELECT 1 FROM quarantine WHERE quarantine_id = ?1 AND status = 'accepted'",
+                    params![event.id],
+                    |_| Ok(true),
+                )
+                .unwrap_or(false);
+
+            let is_revoked: bool = tx
+                .query_row(
+                    "SELECT 1 FROM device_revocations WHERE device_id = ?1",
+                    params![event.device_id],
+                    |_| Ok(true),
+                )
+                .unwrap_or(false);
+
+            if !is_accepted && is_revoked && event.kind != "device.revoked" {
+                let event_json = serde_json::to_string(event)?;
+                tx.execute(
+                    "INSERT OR IGNORE INTO quarantine
+                        (quarantine_id, device_id, reason, quarantined_at, status, resolution_note)
+                     VALUES (?1, ?2, 'device_revoked', ?3, 'quarantined', ?4)",
+                    params![event.id, event.device_id, now, event_json],
+                )?;
+                quarantined += 1;
+                continue;
+            }
 
             // 2. Detección de bifurcaciones y conflictos de secuencia (B11)
             let existing: Option<String> = tx
@@ -400,6 +431,7 @@ impl Store {
             applied: applied.len(),
             duplicates,
             conflicts,
+            quarantined,
         };
         Ok((report, applied))
     }

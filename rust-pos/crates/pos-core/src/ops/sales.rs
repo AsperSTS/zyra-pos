@@ -45,6 +45,21 @@ pub struct SaleInput {
 pub fn create_sale(actor: &Actor, store: &mut Store, input: SaleInput) -> Result<Value> {
     auth::require(actor, Permission::Vender)?;
 
+    // R62: Un equipo revocado deja de vender al enterarse
+    let is_revoked: bool = store
+        .conn
+        .query_row(
+            "SELECT 1 FROM device_revocations WHERE device_id = ?1",
+            params![store.device_id],
+            |_| Ok(true),
+        )
+        .unwrap_or(false);
+    if is_revoked {
+        return Err(CoreError::msg(
+            "Este equipo fue dado de baja y no puede realizar ventas.",
+        ));
+    }
+
     if input.items.is_empty() {
         return Err(CoreError::msg("El carrito está vacío."));
     }

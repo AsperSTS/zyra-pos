@@ -182,6 +182,19 @@ fn load_peer_info(
     device_id: &str,
 ) -> Result<(String, String, [u8; 32], String, String), CallError> {
     let store = state.store.lock().map_err(|e| e.to_string())?;
+    // R62: El cliente no intenta sincronizar con un equipo revocado
+    let is_revoked: bool = store
+        .conn
+        .query_row(
+            "SELECT 1 FROM device_revocations WHERE device_id = ?1",
+            params![device_id],
+            |_| Ok(true),
+        )
+        .unwrap_or(false);
+    if is_revoked {
+        return Err(CallError::Revoked);
+    }
+
     let (address, name, secret): (String, String, String) = store
         .conn
         .query_row(

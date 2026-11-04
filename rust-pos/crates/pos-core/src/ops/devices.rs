@@ -1,0 +1,92 @@
+//! Operaciones sobre dispositivos, revocación y cuarentena (R62).
+
+use rusqlite::params;
+use serde_json::json;
+
+use crate::auth::{self, Actor, Permission};
+use crate::error::{CoreError, Error, Result};
+use crate::events::NewEvent;
+use crate::store::Store;
+use crate::Event;
+
+/// Revoca un dispositivo. Solo el dueño puede realizar esta acción (R62).
+pub fn revoke_device(
+    actor: &Actor,
+    store: &mut Store,
+    target_device_id: &str,
+    reason: &str,
+) -> Result<Event> {
+    if !actor.is_admin() {
+        return Err(CoreError::Permission(
+            "Solo el dueño puede revocar equipos.".to_string(),
+        ));
+    }
+    auth::require(actor, Permission::Configuracion)?;
+
+    let now = store.clock.now_ms();
+    let payload = json!({
+        "device_id": target_device_id,
+        "reason": reason,
+        "revoked_by": actor.user_id,
+        "revoked_at": now,
+    });
+
+    let new_ev = NewEvent::new("device.revoked", payload);
+    let mut emitted = store.emit_batch(Some(&actor.user_id), vec![new_ev])?;
+    emitted
+        .pop()
+        .ok_or_else(|| Error::msg("no se emitió el evento de revocación"))
+}
+
+/// Resuelve un evento en cuarentena: si se acepta, se incorpora al log; si se descarta, se marca rechazado (R62).
+pub fn resolve_quarantine(
+    actor: &Actor,
+    store: &mut Store,
+    quarantine_id: &str,
+    accept: bool,
+    note: &str,
+) -> Result<Option<Event>> {
+    if !actor.is_admin() {
+        return Err(CoreError::Permission(
+            "Solo el dueño puede resolver eventos en cuarentena.".to_string(),
+        ));
+    }
+    auth::require(actor, Permission::Configuracion)?;
+
+    let (event_json, device_id): (String, String) = store
+        .conn
+        .query_row(
+            "SELECT resolution_note, device_id FROM quarantine WHERE quarantine_id = ?1 AND status = 'quarantined'",
+            params![quarantine_id],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .map_err(|_| Error::msg("El evento no se encuentra en cuarentena"))?;
+
+    let now = store.clock.now_ms();
+    let new_status = if accept { "accepted" } else { "rejected" };
+
+    store.conn.execute(
+        "UPDATE quarantine SET status = ?1, quarantined_at = ?2 WHERE quarantine_id = ?3",
+        params![new_status, now, quarantine_id],
+    )?;
+
+    let mut accepted_event = None;
+    if accept {
+        let event: Event = serde_json::from_str(&event_json)?;
+        store.import_applied(std::slice::from_ref(&event))?;
+        accepted_event = Some(event);
+    }
+
+    let payload = json!({
+        "quarantine_id": quarantine_id,
+        "device_id": device_id,
+        "accepted": accept,
+        "note": note,
+        "resolved_by": actor.user_id,
+        "resolved_at": now,
+    });
+    let new_ev = NewEvent::new("device.quarantine_resolved", payload);
+    store.emit_batch(Some(&actor.user_id), vec![new_ev])?;
+
+    Ok(accepted_event)
+}

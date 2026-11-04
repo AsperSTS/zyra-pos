@@ -5,12 +5,14 @@
 
 pub mod cash;
 pub mod catalog;
+pub mod devices;
 pub mod loans;
 pub mod sales;
 pub mod users;
 
 pub use cash::{add_cash_move, add_expense, close_cash, open_cash, open_session};
 pub use catalog::{add_stock, upsert_product, BarcodeInput, ProductInput};
+pub use devices::{resolve_quarantine, revoke_device};
 pub use loans::{add_loan_payment, add_payment, grant_loan, upsert_customer, CustomerInput};
 pub use sales::{
     cancel_sale, create_sale, SaleInput, SaleItemInput, PAYMENT_CARD, PAYMENT_CASH, PAYMENT_CREDIT,
