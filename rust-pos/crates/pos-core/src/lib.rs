@@ -3,18 +3,22 @@
 //! No depende de Tauri ni de ninguna UI. La fuente de verdad es un log de
 //! eventos inmutable; el estado (stock, saldos, ventas) se deriva de él.
 
+pub mod clock;
 pub mod db;
 pub mod dto;
 pub mod error;
 pub mod hlc;
 pub mod model;
+pub mod money;
 pub mod ops;
 pub mod projections;
 pub mod seed;
 pub mod store;
 
+pub use clock::{Clock, FixedClock, SystemClock};
 pub use error::{Error, Result};
 pub use model::Event;
+pub use money::{allocate, line_total, percent_off, split_installments, Cents, Milli};
 pub use store::Store;
 
 /// Milisegundos desde la época. Se usa en todo el sistema para fechas.
