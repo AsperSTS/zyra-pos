@@ -4,6 +4,8 @@ mod discovery;
 mod link;
 mod security;
 mod server;
+pub mod sync;
+pub use sync::*;
 
 use std::path::PathBuf;
 use std::sync::mpsc::{self, Receiver, Sender};
@@ -13,7 +15,7 @@ use std::time::Duration;
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
 use pos_core::now_ms;
 use pos_core::ops::{self, CustomerInput, ProductInput, SaleInput};
-use pos_core::{dto, seed, Actor, Event, Store};
+use pos_core::{dto, seed, Actor, Store};
 use rusqlite::{params, Connection};
 use security::{PendingPairing, ReplayGuard};
 use serde::Deserialize;
@@ -33,6 +35,8 @@ pub struct AppState {
     pub link: Mutex<link::LinkInfo>,
     /// Equipos emparejados que se están anunciando en la red ahora mismo.
     pub online: Mutex<std::collections::HashSet<String>>,
+    /// Contador de fallos consecutivos por equipo para modo apagón (R77).
+    pub sync_failures: Mutex<std::collections::HashMap<String, u32>>,
 }
 
 /// Idle state for the traffic light: no network, no pairs, or waiting to connect.
@@ -374,6 +378,10 @@ fn add_loan_payment(
 #[tauri::command]
 fn sync_status(state: State<'_, Arc<AppState>>) -> Result<Value, String> {
     let store = state.store.lock().map_err(|e| e.to_string())?;
+    let conflicts: i64 = store
+        .conn
+        .query_row("SELECT COUNT(*) FROM event_conflicts", [], |r| r.get(0))
+        .unwrap_or(0);
     Ok(json!({
         "device": {
             "id": store.device_id,
@@ -387,6 +395,7 @@ fn sync_status(state: State<'_, Arc<AppState>>) -> Result<Value, String> {
         "token": store.sync_token,
         "peers": peers_json(&store.conn).map_err(|e| e.to_string())?,
         "heads": store.heads().map_err(|e| e.to_string())?,
+        "conflicts": conflicts,
     }))
 }
 
@@ -599,326 +608,6 @@ async fn sync_now(state: State<'_, Arc<AppState>>, device_id: String) -> Result<
         .map_err(|e| e.to_string())?
 }
 
-/// Fallo de una llamada al otro equipo. Cada tipo tiene un aviso distinto.
-#[derive(Debug)]
-pub enum CallError {
-    /// No hubo respuesta: apagado, fuera de la red o dormido.
-    Unreachable(String),
-    /// El otro equipo ya no tiene esta clave: hay que volver a emparejar.
-    Revoked,
-    /// Respondió, pero con un error o con datos que no se pueden usar.
-    Failed(String),
-}
-
-impl From<String> for CallError {
-    fn from(value: String) -> Self {
-        CallError::Failed(value)
-    }
-}
-
-/// Una llamada cifrada y autenticada al otro equipo.
-fn secure_call(
-    client: &reqwest::blocking::Client,
-    base: &str,
-    path: &str,
-    key: &[u8; 32],
-    our_id: &str,
-    body: &Value,
-) -> Result<Value, CallError> {
-    let plain = serde_json::to_vec(body).map_err(|e| e.to_string())?;
-    let ts = now_ms();
-    let sealed = security::seal(
-        key,
-        |nonce| security::request_aad(path, our_id, ts, nonce),
-        &plain,
-    );
-    let response = client
-        .post(format!("{base}{path}"))
-        .header("x-zyra-device", our_id)
-        .header("x-zyra-ts", ts.to_string())
-        .header("x-zyra-nonce", sealed.nonce_b64.as_str())
-        .header(reqwest::header::CONTENT_TYPE, "application/octet-stream")
-        .body(sealed.ciphertext)
-        .send()
-        .map_err(|e| CallError::Unreachable(format!("{base}: {e}")))?;
-
-    if response.status() == reqwest::StatusCode::UNAUTHORIZED {
-        return Err(CallError::Revoked);
-    }
-    if !response.status().is_success() {
-        return Err(CallError::Failed(format!(
-            "respondió {}",
-            response.status()
-        )));
-    }
-    let headers = response.headers().clone();
-    let response_ts: i64 = headers
-        .get("x-zyra-ts")
-        .and_then(|value| value.to_str().ok())
-        .and_then(|value| value.parse().ok())
-        .ok_or("Respuesta sin firma.".to_string())?;
-    let response_nonce = headers
-        .get("x-zyra-nonce")
-        .and_then(|value| value.to_str().ok())
-        .ok_or("Respuesta sin firma.".to_string())?
-        .to_string();
-    let cipher = response.bytes().map_err(|e| e.to_string())?;
-    let aad = security::response_aad(path, &sealed.nonce_b64, response_ts, &response_nonce);
-    let plain = security::open(key, &response_nonce, &aad, &cipher)?;
-    Ok(serde_json::from_slice(&plain).map_err(|e| e.to_string())?)
-}
-
-fn peer_name(state: &AppState, device_id: &str) -> String {
-    let Ok(store) = state.store.lock() else {
-        return "el otro equipo".to_string();
-    };
-    store
-        .conn
-        .query_row(
-            "SELECT name FROM peers WHERE device_id = ?1",
-            [device_id],
-            |row| row.get::<_, String>(0),
-        )
-        .unwrap_or_else(|_| "el otro equipo".to_string())
-}
-
-/// Sincroniza con un equipo y actualiza el semáforo y los avisos según el resultado.
-/// Devuelve un mensaje legible si falla.
-fn run_sync(state: &AppState, device_id: &str) -> Result<Value, String> {
-    let name = peer_name(state, device_id);
-    link::set_link(state, "connecting", &format!("Conectando con {name}"));
-    match sync_peer_blocking(state, device_id) {
-        Ok(result) => {
-            // Si la conexión funcionó, el equipo está en línea.
-            state.online.lock().unwrap().insert(device_id.to_string());
-            eprintln!(
-                "Zyra sync {name}: recibidos {}, enviados {}",
-                result["received"], result["sent"]
-            );
-            notify_data_changed(state);
-            link::set_link(state, "connected", &format!("Conectado con {name}"));
-            Ok(result)
-        }
-        Err(CallError::Unreachable(error)) => {
-            eprintln!("Zyra sync {name}: sin respuesta ({error})");
-            let pending = pending_changes(state, device_id);
-            let pending_text = if pending > 0 {
-                format!("{pending} cambios guardados esperando envío")
-            } else {
-                "Sin cambios pendientes".to_string()
-            };
-            if local_ip_address::local_ip().is_err() {
-                // Sin WiFi no es un error: solo estamos fuera de línea.
-                link::set_link(state, "offline", "Sin WiFi. Los cambios se guardan aquí");
-            } else if state.online.lock().unwrap().contains(device_id) {
-                // El equipo se anuncia en la red pero la conexión falla: eso sí es un error.
-                link::set_link(
-                    state,
-                    "conn_error",
-                    &format!("{name} está en la red pero no responde"),
-                );
-                link::notify(
-                    state,
-                    "error",
-                    "error",
-                    &format!("Error de conexión con {name}"),
-                    &pending_text,
-                );
-            } else {
-                // No aparece en la red: apagado o lejos. No es un error.
-                link::set_link(state, "away", &format!("{name} está fuera de línea"));
-            }
-            Err(format!("No se pudo conectar con {name}."))
-        }
-        Err(CallError::Revoked) => {
-            link::set_link(state, "revoked", &format!("Vuelve a emparejar con {name}"));
-            link::notify(
-                state,
-                "error",
-                "error",
-                &format!("{name} ya no reconoce este equipo"),
-                "Empareja de nuevo desde Ajustes",
-            );
-            Err(format!("{name} ya no reconoce este emparejamiento."))
-        }
-        Err(CallError::Failed(error)) => {
-            eprintln!("Zyra sync {name}: {error}");
-            link::set_link(
-                state,
-                "sync_error",
-                &format!("Error al sincronizar con {name}"),
-            );
-            link::notify(
-                state,
-                "error",
-                "error",
-                &format!("Error de sincronización con {name}"),
-                &error,
-            );
-            Err(format!("Error de sincronización con {name}: {error}"))
-        }
-    }
-}
-
-fn pending_changes(state: &AppState, device_id: &str) -> i64 {
-    let Ok(store) = state.store.lock() else {
-        return 0;
-    };
-    let our_id = store.device_id.clone();
-    link::pending_for(&store.conn, device_id, &our_id)
-}
-
-fn sync_peer_blocking(state: &AppState, device_id: &str) -> Result<Value, CallError> {
-    let (address, name, key, our_id, our_name) = {
-        let store = state.store.lock().map_err(|e| e.to_string())?;
-        let (address, name, secret): (String, String, String) = store
-            .conn
-            .query_row(
-                "SELECT address, name, secret FROM peers WHERE device_id = ?1 AND secret != ''",
-                [device_id],
-                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
-            )
-            .map_err(|_| "Ese equipo ya no está emparejado.".to_string())?;
-        let key = security::decode_key(&secret)
-            .ok_or("La clave del equipo está dañada. Empareja de nuevo.".to_string())?;
-        (
-            address,
-            name,
-            key,
-            store.device_id.clone(),
-            store.device_name.clone(),
-        )
-    };
-    let base = format!("http://{address}");
-    let client = http_client()?;
-
-    // El nombre viaja en cada sincronización para que el otro equipo lo vea.
-    let remote = secure_call(
-        &client,
-        &base,
-        "/v2/state",
-        &key,
-        &our_id,
-        &json!({"name": our_name}),
-    )?;
-    let peer_name = remote
-        .get("name")
-        .and_then(Value::as_str)
-        .unwrap_or(&name)
-        .to_string();
-    if peer_name != name {
-        let store = state.store.lock().map_err(|e| e.to_string())?;
-        link::notify(
-            state,
-            "name",
-            "info",
-            &format!("{name} cambió su nombre a {peer_name}"),
-            "",
-        );
-        let _ = store.conn.execute(
-            "UPDATE peers SET name = ?2 WHERE device_id = ?1",
-            params![device_id, peer_name],
-        );
-    }
-    link::set_link(state, "syncing", &format!("Sincronizando con {peer_name}"));
-    let heads = remote
-        .get("heads")
-        .and_then(Value::as_array)
-        .cloned()
-        .unwrap_or_default();
-
-    let mut received = 0usize;
-    for head in &heads {
-        let device = match head.get("device_id").and_then(Value::as_str) {
-            Some(value) if !value.is_empty() => value.to_string(),
-            _ => continue,
-        };
-        let remote_seq = head.get("seq").and_then(Value::as_i64).unwrap_or(0);
-        let local_seq = {
-            let store = state.store.lock().map_err(|e| e.to_string())?;
-            store.max_seq_for(&device).map_err(|e| e.to_string())?
-        };
-        if remote_seq > local_seq {
-            let response = secure_call(
-                &client,
-                &base,
-                "/v2/events/pull",
-                &key,
-                &our_id,
-                &json!({"device": device, "after": local_seq, "limit": 5000}),
-            )?;
-            let events: Vec<Event> = serde_json::from_value(response).map_err(|e| e.to_string())?;
-            let mut store = state.store.lock().map_err(|e| e.to_string())?;
-            let applied = store.import_applied(&events).map_err(|e| e.to_string())?;
-            link::announce_applied(state, &store.conn, &our_id, &our_name, &applied);
-            received += applied.len();
-        }
-    }
-
-    let peer_seq = heads
-        .iter()
-        .find(|h| h.get("device_id").and_then(Value::as_str) == Some(our_id.as_str()))
-        .and_then(|h| h.get("seq").and_then(Value::as_i64))
-        .unwrap_or(0);
-    let (events, our_max) = {
-        let store = state.store.lock().map_err(|e| e.to_string())?;
-        let events = store
-            .export_since(Some(&our_id), peer_seq, 5000)
-            .map_err(|e| e.to_string())?;
-        (
-            events,
-            store.max_seq_for(&our_id).map_err(|e| e.to_string())?,
-        )
-    };
-
-    let mut sent = 0i64;
-    if !events.is_empty() {
-        let response = secure_call(
-            &client,
-            &base,
-            "/v2/events/push",
-            &key,
-            &our_id,
-            &serde_json::to_value(&events).map_err(|e| e.to_string())?,
-        )?;
-        sent = response
-            .get("accepted")
-            .and_then(Value::as_i64)
-            .unwrap_or(0);
-    }
-
-    let summary = format!("recibidos {received}, enviados {sent}");
-    {
-        let store = state.store.lock().map_err(|e| e.to_string())?;
-        store
-            .conn
-            .execute(
-                "UPDATE peers SET name = ?2, last_seen = ?3, last_result = ?4 WHERE device_id = ?1",
-                params![device_id, peer_name, now_ms(), summary],
-            )
-            .map_err(|e| e.to_string())?;
-        // Todo lo propio hasta aquí ya lo tiene el otro equipo.
-        link::mark_acked(&store.conn, device_id, our_max);
-    }
-    if received + sent as usize > 0 {
-        link::notify(
-            state,
-            "sync",
-            "ok",
-            &format!("Sincronización completa con {peer_name}"),
-            &format!("recibidos {received} · enviados {sent}"),
-        );
-    }
-
-    Ok(json!({
-        "device_id": device_id,
-        "name": peer_name,
-        "received": received,
-        "sent": sent,
-        "summary": summary,
-    }))
-}
-
 /// Motivos para revisar la sincronización. Se juntan y se procesan en lote.
 pub enum SyncTrigger {
     /// Este equipo guardó un hecho nuevo.
@@ -953,42 +642,6 @@ fn remember_address(state: &AppState, device_id: &str, address: &str) {
             params![device_id, address, now_ms()],
         );
     }
-}
-
-/// Avisa a cada equipo emparejado que este se va. Una sola vez por transición,
-/// sin latidos. El receptor avisa cuando terminan los envíos.
-fn say_goodbye(state: &AppState) -> Result<Receiver<()>, String> {
-    let (done_tx, done_rx) = mpsc::channel::<()>();
-    let (our_id, targets) = {
-        let store = state.store.lock().map_err(|e| e.to_string())?;
-        let mut stmt = store
-            .conn
-            .prepare("SELECT address, secret FROM peers WHERE secret != ''")
-            .map_err(|e| e.to_string())?;
-        let rows: Vec<(String, String)> = stmt
-            .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))
-            .map_err(|e| e.to_string())?
-            .flatten()
-            .collect();
-        let targets: Vec<(String, [u8; 32])> = rows
-            .into_iter()
-            .filter_map(|(address, secret)| {
-                security::decode_key(&secret).map(|key| (format!("http://{address}"), key))
-            })
-            .collect();
-        (store.device_id.clone(), targets)
-    };
-    let client = reqwest::blocking::Client::builder()
-        .timeout(Duration::from_millis(1500))
-        .build()
-        .map_err(|e| e.to_string())?;
-    std::thread::spawn(move || {
-        for (base, key) in targets {
-            let _ = secure_call(&client, &base, "/v2/bye", &key, &our_id, &json!({}));
-        }
-        let _ = done_tx.send(());
-    });
-    Ok(done_rx)
 }
 
 /// Un único hilo que sincroniza cuando hay cambios o aparece un equipo.
@@ -1101,13 +754,6 @@ fn rename_device(state: State<'_, Arc<AppState>>, name: String) -> Result<Value,
     Ok(json!({"name": renamed}))
 }
 
-fn http_client() -> Result<reqwest::blocking::Client, String> {
-    reqwest::blocking::Client::builder()
-        .timeout(Duration::from_secs(8))
-        .build()
-        .map_err(|e| e.to_string())
-}
-
 fn peers_json(conn: &Connection) -> rusqlite::Result<Vec<Value>> {
     let mut stmt = conn.prepare(
         "SELECT device_id, name, address, last_seen, last_result FROM peers
@@ -1199,6 +845,7 @@ pub fn run() {
                     detail: String::new(),
                 }),
                 online: Mutex::new(Default::default()),
+                sync_failures: Mutex::new(Default::default()),
             });
             let _ = state.app.set(app.handle().clone());
             app.manage(state.clone());
@@ -1330,6 +977,7 @@ mod e2e {
                 detail: String::new(),
             }),
             online: Mutex::new(Default::default()),
+            sync_failures: Mutex::new(Default::default()),
         });
         let served = state.clone();
         std::thread::spawn(move || {
@@ -1489,5 +1137,78 @@ mod e2e {
             .to_string(),
         );
         assert!(pair_blocking(&tablet, &stale).is_err());
+    }
+
+    // R76
+    #[test]
+    fn sincronizacion_completa_12000_eventos() {
+        let mac = make_state("Mac12k", 48105, false);
+        let phone = make_state("iPhone12k", 48106, false);
+        wait_for(48105);
+        wait_for(48106);
+        let mac_id = device_id(&mac);
+
+        let code = pair_code_for(&mac, "127.0.0.1").unwrap();
+        pair_blocking(&phone, code["code"].as_str().unwrap()).unwrap();
+
+        let events: Vec<_> = (0..12_000)
+            .map(|i| pos_core::NewEvent::new("device.renamed", json!({"name": format!("Mac-{i}")})))
+            .collect();
+        mac.store.lock().unwrap().emit_batch(None, events).unwrap();
+        assert_eq!(mac.store.lock().unwrap().event_count().unwrap(), 12000);
+
+        let start = std::time::Instant::now();
+        let result = sync_peer_blocking(&phone, &mac_id).unwrap();
+        let duration = start.elapsed();
+        println!("12 000 eventos sincronizados en {:?}", duration);
+
+        assert_eq!(result["received"], 12000);
+        assert_eq!(state_hash(&phone), state_hash(&mac));
+    }
+
+    // R76, R77
+    #[test]
+    fn prueba_de_corte_a_mitad_de_12000_eventos_y_reintento() {
+        let mac = make_state("MacCut", 48107, false);
+        let phone = make_state("PhoneCut", 48108, false);
+        wait_for(48107);
+        wait_for(48108);
+        let (mac_id, phone_id) = (device_id(&mac), device_id(&phone));
+
+        let code = pair_code_for(&mac, "127.0.0.1").unwrap();
+        pair_blocking(&phone, code["code"].as_str().unwrap()).unwrap();
+
+        let events: Vec<_> = (0..12_000)
+            .map(|i| {
+                pos_core::NewEvent::new("device.renamed", json!({"name": format!("Corte-{i}")}))
+            })
+            .collect();
+        mac.store.lock().unwrap().emit_batch(None, events).unwrap();
+
+        let client = http_client().unwrap();
+        let key = security::decode_key(&secret_for(&phone, &mac_id)).unwrap();
+        for _ in 0..6 {
+            let local_seq = phone.store.lock().unwrap().max_seq_for(&mac_id).unwrap();
+            let resp = secure_call(
+                &client,
+                "http://127.0.0.1:48107",
+                "/v2/events/pull",
+                &key,
+                &phone_id,
+                &json!({"device": mac_id, "after": local_seq, "limit": 1000}),
+            )
+            .unwrap();
+            let batch: Vec<pos_core::Event> = serde_json::from_value(resp).unwrap();
+            phone.store.lock().unwrap().import_applied(&batch).unwrap();
+        }
+        assert_eq!(
+            phone.store.lock().unwrap().max_seq_for(&mac_id).unwrap(),
+            6000
+        );
+
+        let result = sync_peer_blocking(&phone, &mac_id).unwrap();
+        assert_eq!(result["received"], 6000);
+        assert_eq!(phone.store.lock().unwrap().event_count().unwrap(), 12000);
+        assert_eq!(state_hash(&phone), state_hash(&mac));
     }
 }

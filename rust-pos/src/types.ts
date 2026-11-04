@@ -129,6 +129,7 @@ export type SyncStatus = {
   token: string;
   peers: Peer[];
   heads: { device_id: string; seq: number; hash: string }[];
+  conflicts?: number;
 };
 
 export type Report = {

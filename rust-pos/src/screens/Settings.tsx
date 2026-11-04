@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import {
+  AlertTriangle,
   Check,
   Copy,
   Database,
@@ -174,6 +175,17 @@ export function Settings({ reload }: { reload: () => Promise<void> }) {
           </div>
         ) : !status ? null : (
           <div className="mx-auto max-w-3xl space-y-4">
+            {status.conflicts && status.conflicts > 0 ? (
+              <div className="flex items-center gap-3 rounded-lg border border-red-500/30 bg-red-500/10 p-3 text-red-400">
+                <AlertTriangle size={18} className="shrink-0" />
+                <div className="text-xs">
+                  <span className="font-semibold">
+                    {status.conflicts} conflicto{status.conflicts > 1 ? "s" : ""} de eventos detectado{status.conflicts > 1 ? "s" : ""}.
+                  </span>{" "}
+                  Se aplicaron las reglas de convergencia automática. Revisa el historial si observas inconsistencias.
+                </div>
+              </div>
+            ) : null}
             <Card className="px-4 py-4">
               <div className="flex items-start justify-between gap-3">
                 <div className="flex items-center gap-3">

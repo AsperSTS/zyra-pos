@@ -321,8 +321,17 @@ async fn push_events(
         "/v2/events/push",
         &headers,
         &body,
-        |state, _device, plain| {
+        |state, device, plain| {
             let events: Vec<Event> = serde_json::from_slice(plain).map_err(|e| e.to_string())?;
+            // T1.11 paso 4: rechazar eventos cuyo device_id no sea el del equipo autenticado
+            for ev in &events {
+                if ev.device_id != device {
+                    return Err(format!(
+                        "evento rechazado: device_id '{}' no coincide con el autenticado '{}'",
+                        ev.device_id, device
+                    ));
+                }
+            }
             let mut store = state.store.lock().unwrap();
             let applied = store.import_applied(&events).map_err(|e| e.to_string())?;
             let (own_id, own_name) = (store.device_id.clone(), store.device_name.clone());
