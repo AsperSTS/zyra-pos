@@ -1,0 +1,536 @@
+//! Sistema de migraciones versionadas de SQLite usando `PRAGMA user_version`.
+//!
+//! Cada migración se ejecuta dentro de su propia transacción.
+//! Si falla, la transacción revierte y la versión no se incrementa.
+
+use rusqlite::Connection;
+
+pub const MIGRATIONS: &[(&str, &str)] = &[("M001_esquema_v2", SCHEMA_V2)];
+
+const SCHEMA_V2: &str = r#"
+-- Metadatos del almacén local
+CREATE TABLE IF NOT EXISTS meta (
+    key   TEXT PRIMARY KEY,
+    value TEXT NOT NULL
+);
+
+-- Registro inmutable de hechos (Event Sourcing)
+CREATE TABLE IF NOT EXISTS events (
+    id          TEXT PRIMARY KEY,
+    device_id   TEXT NOT NULL,
+    store_id    TEXT NOT NULL DEFAULT '',
+    seq         INTEGER NOT NULL,
+    hlc         TEXT NOT NULL,
+    kind        TEXT NOT NULL,
+    schema_ver  INTEGER NOT NULL DEFAULT 2,
+    actor_id    TEXT NOT NULL DEFAULT '',
+    payload     TEXT NOT NULL,
+    prev_hash   TEXT NOT NULL DEFAULT '',
+    hash        TEXT NOT NULL,
+    created_at  INTEGER NOT NULL,
+    applied     INTEGER NOT NULL DEFAULT 0,
+    UNIQUE(device_id, seq)
+);
+CREATE INDEX IF NOT EXISTS ix_events_hlc   ON events(hlc);
+CREATE INDEX IF NOT EXISTS ix_events_kind  ON events(kind);
+CREATE INDEX IF NOT EXISTS ix_events_store ON events(store_id);
+
+-- Detección de bifurcaciones en secuencias de eventos
+CREATE TABLE IF NOT EXISTS event_conflicts (
+    id          TEXT PRIMARY KEY,
+    device_id   TEXT NOT NULL,
+    seq         INTEGER NOT NULL,
+    existing_id TEXT NOT NULL,
+    incoming_id TEXT NOT NULL,
+    detected_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS ix_event_conflicts_device ON event_conflicts(device_id, seq);
+
+-- Catálogo de productos
+CREATE TABLE IF NOT EXISTS products (
+    id              TEXT PRIMARY KEY,
+    barcode         TEXT NOT NULL DEFAULT '',
+    internal_code   TEXT,
+    name            TEXT NOT NULL,
+    search_name     TEXT NOT NULL DEFAULT '',
+    category        TEXT NOT NULL DEFAULT '',
+    price_cents     INTEGER NOT NULL,
+    cost_cents      INTEGER,
+    unit            TEXT NOT NULL DEFAULT 'PIEZA',
+    stock_min_milli INTEGER NOT NULL DEFAULT 5000,
+    active          INTEGER NOT NULL DEFAULT 1,
+    sat_key         TEXT,
+    sat_unit        TEXT,
+    updated_hlc     TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS ix_products_barcode  ON products(barcode);
+CREATE INDEX IF NOT EXISTS ix_products_search   ON products(search_name);
+CREATE INDEX IF NOT EXISTS ix_products_internal ON products(internal_code);
+
+-- Códigos de barras asociados
+CREATE TABLE IF NOT EXISTS product_barcodes (
+    product_id TEXT NOT NULL,
+    barcode    TEXT NOT NULL,
+    label      TEXT NOT NULL DEFAULT '',
+    PRIMARY KEY (product_id, barcode)
+);
+CREATE INDEX IF NOT EXISTS ix_pb_barcode ON product_barcodes(barcode);
+
+-- Relojes lógicos por campo para resolución LWW determinista
+CREATE TABLE IF NOT EXISTS product_fields_hlc (
+    product_id  TEXT NOT NULL,
+    field_name  TEXT NOT NULL,
+    hlc         TEXT NOT NULL,
+    PRIMARY KEY (product_id, field_name)
+);
+
+-- Unidades de medida
+CREATE TABLE IF NOT EXISTS units (
+    id               TEXT PRIMARY KEY,
+    name             TEXT NOT NULL,
+    symbol           TEXT NOT NULL,
+    allow_fractional INTEGER NOT NULL DEFAULT 0
+);
+
+-- Vista para auditar conflictos de códigos duplicados concurrentes
+CREATE VIEW IF NOT EXISTS code_conflicts AS
+SELECT barcode, COUNT(DISTINCT product_id) as product_count
+FROM product_barcodes
+GROUP BY barcode
+HAVING product_count > 1;
+
+-- Historial y programación de precios
+CREATE TABLE IF NOT EXISTS price_changes (
+    id              TEXT PRIMARY KEY,
+    product_id      TEXT NOT NULL,
+    price_cents     INTEGER NOT NULL,
+    old_price_cents INTEGER NOT NULL,
+    strategy        TEXT NOT NULL,
+    reason          TEXT NOT NULL DEFAULT '',
+    created_at      INTEGER NOT NULL,
+    device_id       TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS ix_price_changes_product ON price_changes(product_id);
+
+CREATE TABLE IF NOT EXISTS price_schedules (
+    schedule_id           TEXT PRIMARY KEY,
+    product_id            TEXT NOT NULL,
+    scheduled_price_cents INTEGER NOT NULL,
+    effective_at          INTEGER NOT NULL,
+    apply_mode            TEXT NOT NULL,
+    reason                TEXT NOT NULL DEFAULT '',
+    cancelled             INTEGER NOT NULL DEFAULT 0,
+    created_at            INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS ix_price_schedules_product ON price_schedules(product_id);
+
+-- Movimientos de stock
+CREATE TABLE IF NOT EXISTS stock_moves (
+    id          TEXT PRIMARY KEY,
+    product_id  TEXT NOT NULL,
+    delta_milli INTEGER NOT NULL,
+    reason      TEXT NOT NULL,
+    ref_id      TEXT,
+    note        TEXT NOT NULL DEFAULT '',
+    created_at  INTEGER NOT NULL,
+    device_id   TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS ix_stock_product ON stock_moves(product_id);
+
+-- Clientes
+CREATE TABLE IF NOT EXISTS customers (
+    id                 TEXT PRIMARY KEY,
+    name               TEXT NOT NULL,
+    phone              TEXT NOT NULL DEFAULT '',
+    credit_limit_cents INTEGER NOT NULL DEFAULT 0,
+    has_credit         INTEGER NOT NULL DEFAULT 0,
+    tax_id             TEXT,
+    tax_name           TEXT,
+    tax_zip            TEXT,
+    tax_regime         TEXT,
+    note               TEXT NOT NULL DEFAULT '',
+    updated_hlc        TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS ix_customers_name ON customers(name);
+
+-- Ventas
+CREATE TABLE IF NOT EXISTS sales (
+    id              TEXT PRIMARY KEY,
+    folio           TEXT NOT NULL,
+    sale_number     INTEGER NOT NULL DEFAULT 0,
+    device_id       TEXT NOT NULL,
+    cash_session_id TEXT,
+    customer_id     TEXT,
+    order_id        TEXT,
+    created_at      INTEGER NOT NULL,
+    subtotal_cents  INTEGER NOT NULL,
+    discount_cents  INTEGER NOT NULL DEFAULT 0,
+    total_cents     INTEGER NOT NULL,
+    paid_cents      INTEGER NOT NULL DEFAULT 0,
+    change_cents    INTEGER NOT NULL DEFAULT 0,
+    payment_method  TEXT NOT NULL DEFAULT 'efectivo',
+    status          TEXT NOT NULL DEFAULT 'cerrada',
+    note            TEXT NOT NULL DEFAULT '',
+    cancel_reason   TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS ix_sales_date    ON sales(created_at);
+CREATE INDEX IF NOT EXISTS ix_sales_device  ON sales(device_id);
+CREATE INDEX IF NOT EXISTS ix_sales_session ON sales(cash_session_id);
+
+-- Partidas de venta
+CREATE TABLE IF NOT EXISTS sale_items (
+    id                    TEXT PRIMARY KEY,
+    sale_id               TEXT NOT NULL,
+    product_id            TEXT,
+    code                  TEXT NOT NULL DEFAULT '',
+    name                  TEXT NOT NULL,
+    unit                  TEXT NOT NULL DEFAULT 'PIEZA',
+    qty_milli             INTEGER NOT NULL,
+    list_price_cents      INTEGER NOT NULL DEFAULT 0,
+    unit_price_cents      INTEGER NOT NULL,
+    unit_cost_cents       INTEGER,
+    discount_cents        INTEGER NOT NULL DEFAULT 0,
+    subtotal_cents        INTEGER NOT NULL,
+    price_override_reason TEXT,
+    promo_id              TEXT,
+    tax_rate_bp           INTEGER
+);
+CREATE INDEX IF NOT EXISTS ix_sale_items_sale ON sale_items(sale_id);
+CREATE INDEX IF NOT EXISTS ix_sale_items_prod ON sale_items(product_id);
+
+-- Pagos por venta
+CREATE TABLE IF NOT EXISTS sale_payments (
+    id           TEXT PRIMARY KEY,
+    sale_id      TEXT NOT NULL,
+    method       TEXT NOT NULL,
+    amount_cents INTEGER NOT NULL,
+    reference    TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS ix_sale_payments_sale ON sale_payments(sale_id);
+
+-- Cancelaciones de venta
+CREATE TABLE IF NOT EXISTS sale_cancellations (
+    sale_id        TEXT PRIMARY KEY,
+    cancel_id      TEXT NOT NULL,
+    reason         TEXT NOT NULL,
+    restored_stock INTEGER NOT NULL DEFAULT 1,
+    created_at     INTEGER NOT NULL,
+    device_id      TEXT NOT NULL
+);
+
+-- Devoluciones y reembolsos
+CREATE TABLE IF NOT EXISTS sale_refunds (
+    refund_id    TEXT PRIMARY KEY,
+    sale_id      TEXT NOT NULL,
+    amount_cents INTEGER NOT NULL,
+    method       TEXT NOT NULL,
+    note         TEXT NOT NULL DEFAULT '',
+    created_at   INTEGER NOT NULL,
+    device_id    TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS ix_sale_refunds_sale ON sale_refunds(sale_id);
+
+CREATE TABLE IF NOT EXISTS sale_refund_lines (
+    id           TEXT PRIMARY KEY,
+    refund_id    TEXT NOT NULL,
+    product_id   TEXT,
+    qty_milli    INTEGER NOT NULL,
+    amount_cents INTEGER NOT NULL,
+    restocked    INTEGER NOT NULL DEFAULT 1
+);
+CREATE INDEX IF NOT EXISTS ix_sale_refund_lines_refund ON sale_refund_lines(refund_id);
+
+-- Créditos
+CREATE TABLE IF NOT EXISTS credits (
+    credit_id          TEXT PRIMARY KEY,
+    customer_id        TEXT NOT NULL,
+    sale_id            TEXT,
+    principal_cents    INTEGER NOT NULL,
+    installments_count INTEGER NOT NULL DEFAULT 1,
+    notes              TEXT NOT NULL DEFAULT '',
+    created_at         INTEGER NOT NULL,
+    device_id          TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS ix_credits_customer ON credits(customer_id);
+
+CREATE TABLE IF NOT EXISTS credit_installments (
+    id              TEXT PRIMARY KEY,
+    credit_id       TEXT NOT NULL,
+    installment_num INTEGER NOT NULL,
+    due_date        INTEGER,
+    amount_cents    INTEGER NOT NULL,
+    status          TEXT NOT NULL DEFAULT 'pending'
+);
+CREATE INDEX IF NOT EXISTS ix_credit_inst_credit ON credit_installments(credit_id);
+
+CREATE TABLE IF NOT EXISTS credit_payments (
+    payment_id      TEXT PRIMARY KEY,
+    credit_id       TEXT NOT NULL,
+    customer_id     TEXT NOT NULL,
+    amount_cents    INTEGER NOT NULL,
+    cash_session_id TEXT,
+    method          TEXT NOT NULL DEFAULT 'efectivo',
+    note            TEXT NOT NULL DEFAULT '',
+    created_at      INTEGER NOT NULL,
+    device_id       TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS ix_credit_payments_credit   ON credit_payments(credit_id);
+CREATE INDEX IF NOT EXISTS ix_credit_payments_customer ON credit_payments(customer_id);
+
+CREATE TABLE IF NOT EXISTS credit_adjustments (
+    adjustment_id TEXT PRIMARY KEY,
+    credit_id     TEXT NOT NULL,
+    customer_id   TEXT NOT NULL,
+    delta_cents   INTEGER NOT NULL,
+    reason        TEXT NOT NULL,
+    created_at    INTEGER NOT NULL,
+    device_id     TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS ix_credit_adj_credit ON credit_adjustments(credit_id);
+
+-- Sesiones y arqueos de caja
+CREATE TABLE IF NOT EXISTS cash_sessions (
+    id               TEXT PRIMARY KEY,
+    device_id        TEXT NOT NULL,
+    cashier_id       TEXT NOT NULL DEFAULT '',
+    opened_at        INTEGER NOT NULL,
+    opening_cents    INTEGER NOT NULL,
+    closed_at        INTEGER,
+    counted_cents    INTEGER,
+    expected_cents   INTEGER,
+    difference_cents INTEGER,
+    note             TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS ix_cash_device ON cash_sessions(device_id);
+
+CREATE TABLE IF NOT EXISTS cash_closes (
+    session_id       TEXT PRIMARY KEY,
+    closed_by        TEXT NOT NULL,
+    closed_at        INTEGER NOT NULL,
+    declared_cents   INTEGER NOT NULL,
+    expected_cents   INTEGER NOT NULL,
+    difference_cents INTEGER NOT NULL,
+    note             TEXT NOT NULL DEFAULT ''
+);
+
+CREATE TABLE IF NOT EXISTS cash_moves (
+    id            TEXT PRIMARY KEY,
+    session_id    TEXT NOT NULL,
+    kind          TEXT NOT NULL,
+    amount_cents  INTEGER NOT NULL,
+    reason        TEXT NOT NULL,
+    authorized_by TEXT,
+    created_at    INTEGER NOT NULL,
+    device_id     TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS ix_cash_moves_session ON cash_moves(session_id);
+
+-- Gastos
+CREATE TABLE IF NOT EXISTS expenses (
+    id           TEXT PRIMARY KEY,
+    session_id   TEXT,
+    category     TEXT NOT NULL,
+    amount_cents INTEGER NOT NULL,
+    description  TEXT NOT NULL DEFAULT '',
+    recipient    TEXT,
+    voided       INTEGER NOT NULL DEFAULT 0,
+    void_reason  TEXT NOT NULL DEFAULT '',
+    voided_by    TEXT,
+    created_at   INTEGER NOT NULL,
+    device_id    TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS ix_expenses_date ON expenses(created_at);
+
+-- Usuarios y auditoría
+CREATE TABLE IF NOT EXISTS users (
+    id         TEXT PRIMARY KEY,
+    name       TEXT NOT NULL,
+    username   TEXT NOT NULL UNIQUE,
+    role       TEXT NOT NULL,
+    pin_hash   TEXT NOT NULL,
+    active     INTEGER NOT NULL DEFAULT 1,
+    created_at INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS sessions_log (
+    session_id TEXT PRIMARY KEY,
+    user_id    TEXT NOT NULL,
+    device_id  TEXT NOT NULL,
+    started_at INTEGER NOT NULL,
+    ended_at   INTEGER
+);
+
+-- Seguridad y aislamiento de dispositivos
+CREATE TABLE IF NOT EXISTS device_revocations (
+    device_id  TEXT PRIMARY KEY,
+    revoked_by TEXT NOT NULL,
+    reason     TEXT NOT NULL,
+    revoked_at INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS quarantine (
+    quarantine_id   TEXT PRIMARY KEY,
+    device_id       TEXT NOT NULL,
+    reason          TEXT NOT NULL,
+    quarantined_at  INTEGER NOT NULL,
+    status          TEXT NOT NULL DEFAULT 'quarantined',
+    resolution_note TEXT NOT NULL DEFAULT ''
+);
+
+-- Ajustes de configuración del negocio
+CREATE TABLE IF NOT EXISTS settings (
+    key        TEXT PRIMARY KEY,
+    value      TEXT NOT NULL,
+    updated_at INTEGER NOT NULL
+);
+
+-- Compatibilidad: pagos, préstamos y pares sincronizados
+CREATE TABLE IF NOT EXISTS payments (
+    id           TEXT PRIMARY KEY,
+    customer_id  TEXT NOT NULL,
+    sale_id      TEXT,
+    amount_cents INTEGER NOT NULL,
+    method       TEXT NOT NULL DEFAULT 'efectivo',
+    note         TEXT NOT NULL DEFAULT '',
+    created_at   INTEGER NOT NULL,
+    device_id    TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS ix_payments_customer ON payments(customer_id);
+
+CREATE TABLE IF NOT EXISTS loans (
+    id           TEXT PRIMARY KEY,
+    customer_id  TEXT NOT NULL,
+    amount_cents INTEGER NOT NULL,
+    due_at       INTEGER,
+    note         TEXT NOT NULL DEFAULT '',
+    created_at   INTEGER NOT NULL,
+    device_id    TEXT NOT NULL,
+    from_cash    INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS ix_loans_customer ON loans(customer_id);
+
+CREATE TABLE IF NOT EXISTS loan_payments (
+    id           TEXT PRIMARY KEY,
+    loan_id      TEXT NOT NULL,
+    amount_cents INTEGER NOT NULL,
+    method       TEXT NOT NULL DEFAULT 'efectivo',
+    note         TEXT NOT NULL DEFAULT '',
+    created_at   INTEGER NOT NULL,
+    device_id    TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS ix_loan_payments_loan ON loan_payments(loan_id);
+
+CREATE TABLE IF NOT EXISTS peers (
+    device_id   TEXT PRIMARY KEY,
+    name        TEXT NOT NULL,
+    address     TEXT NOT NULL,
+    secret      TEXT NOT NULL DEFAULT '',
+    acked_seq   INTEGER NOT NULL DEFAULT 0,
+    last_seen   INTEGER,
+    last_result TEXT NOT NULL DEFAULT ''
+);
+"#;
+
+/// Ejecuta las migraciones pendientes en orden según `PRAGMA user_version`.
+pub fn migrate(conn: &Connection) -> rusqlite::Result<()> {
+    let current_version: u32 = conn.query_row("PRAGMA user_version", [], |row| row.get(0))?;
+
+    for (idx, (_name, sql)) in MIGRATIONS.iter().enumerate() {
+        let target_version = (idx + 1) as u32;
+        if target_version > current_version {
+            conn.execute_batch(sql)?;
+            conn.pragma_update(None, "user_version", target_version)?;
+        }
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn base_vacia_aplica_migraciones_y_deja_user_version_uno() {
+        let conn = Connection::open_in_memory().unwrap();
+        let initial: u32 = conn
+            .query_row("PRAGMA user_version", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(initial, 0);
+
+        migrate(&conn).unwrap();
+
+        let final_ver: u32 = conn
+            .query_row("PRAGMA user_version", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(final_ver, 1);
+    }
+
+    #[test]
+    fn aplicar_migraciones_dos_veces_es_idempotente() {
+        let conn = Connection::open_in_memory().unwrap();
+        migrate(&conn).unwrap();
+        let first_ver: u32 = conn
+            .query_row("PRAGMA user_version", [], |r| r.get(0))
+            .unwrap();
+
+        // Segunda llamada no debe fallar ni alterar versión
+        migrate(&conn).unwrap();
+        let second_ver: u32 = conn
+            .query_row("PRAGMA user_version", [], |r| r.get(0))
+            .unwrap();
+
+        assert_eq!(first_ver, 1);
+        assert_eq!(second_ver, 1);
+    }
+
+    #[test]
+    fn tablas_v2_fueron_creadas_correctamente() {
+        let conn = Connection::open_in_memory().unwrap();
+        migrate(&conn).unwrap();
+
+        let tables = [
+            "meta",
+            "events",
+            "event_conflicts",
+            "products",
+            "product_barcodes",
+            "product_fields_hlc",
+            "units",
+            "price_changes",
+            "price_schedules",
+            "stock_moves",
+            "customers",
+            "sales",
+            "sale_items",
+            "sale_payments",
+            "sale_cancellations",
+            "sale_refunds",
+            "sale_refund_lines",
+            "credits",
+            "credit_installments",
+            "credit_payments",
+            "credit_adjustments",
+            "cash_sessions",
+            "cash_closes",
+            "cash_moves",
+            "expenses",
+            "users",
+            "sessions_log",
+            "device_revocations",
+            "quarantine",
+            "settings",
+            "peers",
+        ];
+
+        for table in tables {
+            let count: i64 = conn
+                .query_row(
+                    "SELECT COUNT(*) FROM sqlite_master WHERE type IN ('table', 'view') AND name = ?1",
+                    [table],
+                    |r| r.get(0),
+                )
+                .unwrap();
+            assert_eq!(count, 1, "La tabla o vista {} debe existir", table);
+        }
+    }
+}
