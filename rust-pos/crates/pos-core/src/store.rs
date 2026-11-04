@@ -1,21 +1,23 @@
 //! El log y su estado.
 //!
-//! `emit` agrega un hecho local; `import` recibe hechos de otro dispositivo.
+//! `emit` y `emit_batch` agregan hechos locales atómicos; `import` recibe hechos de otro dispositivo.
 //! Ambos pasan por la misma proyección, así que el estado final no depende de
 //! quién llegó primero.
 
 use std::path::Path;
+use std::sync::Arc;
 
 use rusqlite::{params, Connection, OptionalExtension};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
+use crate::clock::{Clock, SystemClock};
 use crate::db;
 use crate::error::{Error, Result};
+use crate::events::NewEvent;
 use crate::hlc::Hlc;
 use crate::model::{Event, Head};
-use crate::now_ms;
 use crate::projections;
 
 pub struct Store {
@@ -23,7 +25,9 @@ pub struct Store {
     pub device_id: String,
     pub device_name: String,
     pub short_code: String,
+    pub store_id: String,
     pub sync_token: String,
+    pub clock: Arc<dyn Clock>,
     hlc: Hlc,
     seq: i64,
     on_change: Option<Box<dyn Fn() + Send>>,
@@ -31,20 +35,32 @@ pub struct Store {
 
 impl Store {
     pub fn open(path: impl AsRef<Path>, name: &str) -> Result<Self> {
+        Self::open_with_clock(path, name, Arc::new(SystemClock))
+    }
+
+    pub fn open_with_clock(
+        path: impl AsRef<Path>,
+        name: &str,
+        clock: Arc<dyn Clock>,
+    ) -> Result<Self> {
         let conn = Connection::open(path)?;
         db::configure(&conn)?;
         db::migrate(&conn)?;
-        Self::finish(conn, name)
+        Self::finish(conn, name, clock)
     }
 
     pub fn open_memory(name: &str) -> Result<Self> {
+        Self::open_memory_with_clock(name, Arc::new(SystemClock))
+    }
+
+    pub fn open_memory_with_clock(name: &str, clock: Arc<dyn Clock>) -> Result<Self> {
         let conn = Connection::open_in_memory()?;
         db::configure(&conn)?;
         db::migrate(&conn)?;
-        Self::finish(conn, name)
+        Self::finish(conn, name, clock)
     }
 
-    fn finish(conn: Connection, name: &str) -> Result<Self> {
+    fn finish(conn: Connection, name: &str, clock: Arc<dyn Clock>) -> Result<Self> {
         let device_id = match meta_get(&conn, "device_id")? {
             Some(id) => id,
             None => {
@@ -56,6 +72,15 @@ impl Store {
                 meta_set(&conn, "short_code", &short)?;
                 meta_set(&conn, "device_name", name)?;
                 meta_set(&conn, "sync_token", &token)?;
+                id
+            }
+        };
+
+        let store_id = match meta_get(&conn, "store_id")? {
+            Some(id) => id,
+            None => {
+                let id = Uuid::now_v7().to_string();
+                meta_set(&conn, "store_id", &id)?;
                 id
             }
         };
@@ -78,11 +103,18 @@ impl Store {
             device_id,
             device_name,
             short_code,
+            store_id,
             sync_token,
+            clock,
             hlc,
             seq,
             on_change: None,
         })
+    }
+
+    /// Asigna una implementación de reloj personalizada (útil para pruebas).
+    pub fn set_clock(&mut self, clock: Arc<dyn Clock>) {
+        self.clock = clock;
     }
 
     /// Avisa cada vez que se agrega un hecho local. Los hechos importados no avisan.
@@ -100,59 +132,143 @@ impl Store {
         Ok(())
     }
 
-    /// Agrega un hecho local y lo proyecta en la misma transacción.
-    pub fn emit(&mut self, kind: &str, payload: Value) -> Result<Event> {
-        let now = now_ms();
-        let seq = self.seq + 1;
-        let hlc = self.hlc.tick(now);
-        let prev_hash = self.last_hash()?;
-        let payload_json = serde_json::to_string(&payload)?;
-        let hash = hash_event(&prev_hash, &self.device_id, seq, kind, &payload_json);
+    /// Incrementa y devuelve el siguiente número de venta consecutivo y folio (R26).
+    pub fn next_sale_number(&self, conn: &Connection) -> Result<(i64, String)> {
+        Self::compute_next_sale_number(&self.short_code, conn)
+    }
 
-        let event = Event {
-            id: Uuid::now_v7().to_string(),
-            device_id: self.device_id.clone(),
-            seq,
-            hlc,
-            kind: kind.to_string(),
-            schema_ver: 1,
-            payload,
-            prev_hash,
-            hash,
-            created_at: now,
-        };
+    fn compute_next_sale_number(short_code: &str, conn: &Connection) -> Result<(i64, String)> {
+        let current: i64 = meta_get(conn, "sale_seq")?
+            .and_then(|v| v.parse().ok())
+            .unwrap_or(0);
+        let next = current + 1;
+        meta_set(conn, "sale_seq", &next.to_string())?;
+        let folio = format!("{}-{:05}", short_code, next);
+        Ok((next, folio))
+    }
+
+    /// Agrega un hecho local y lo proyecta en la misma transacción llamando a `emit_batch`.
+    pub fn emit(&mut self, kind: &str, payload: Value) -> Result<Event> {
+        let mut emitted = self.emit_batch(None, vec![NewEvent::new(kind, payload)])?;
+        emitted
+            .pop()
+            .ok_or_else(|| Error::msg("no se emitió el evento"))
+    }
+
+    /// Emite múltiples eventos en una sola transacción atómica (B3, B13).
+    /// Si cualquiera falla, ningún evento se persiste.
+    pub fn emit_batch(&mut self, actor: Option<&str>, events: Vec<NewEvent>) -> Result<Vec<Event>> {
+        if events.is_empty() {
+            return Ok(Vec::new());
+        }
+
+        let now = self.clock.now_ms();
+        let mut current_seq = self.seq;
+        let mut last_hash = self.last_hash()?;
+        let mut emitted = Vec::with_capacity(events.len());
+        let short_code = self.short_code.clone();
+        let store_id = self.store_id.clone();
+        let device_id = self.device_id.clone();
 
         let tx = self.conn.transaction()?;
-        tx.execute(
-            "INSERT INTO events
-                (id, device_id, seq, hlc, kind, schema_ver, payload, prev_hash, hash, created_at, applied)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, 1)",
-            params![
-                event.id,
-                event.device_id,
-                event.seq,
-                event.hlc,
-                event.kind,
-                event.schema_ver,
-                payload_json,
-                event.prev_hash,
-                event.hash,
-                event.created_at,
-            ],
-        )?;
-        projections::apply(&tx, &event)?;
-        meta_set(&tx, "last_seq", &seq.to_string())?;
-        meta_set(&tx, "last_hlc", &event.hlc)?;
+
+        for mut new_ev in events {
+            current_seq += 1;
+            let hlc = self.hlc.tick(now);
+            let prev_hash = last_hash;
+
+            // Si es venta, asegurar asignación correlativa de folio y número si no están presentes (R26)
+            if new_ev.kind == "sale.completed" {
+                let (next_n, folio) = Self::compute_next_sale_number(&short_code, &tx)?;
+                if let Value::Object(ref mut map) = new_ev.payload {
+                    if let Some(Value::Object(ref mut sale_map)) = map.get_mut("sale") {
+                        if !sale_map.contains_key("sale_number")
+                            || sale_map["sale_number"].as_i64().unwrap_or(0) == 0
+                        {
+                            sale_map.insert("sale_number".to_string(), Value::from(next_n));
+                        }
+                        if !sale_map.contains_key("folio")
+                            || sale_map["folio"].as_str().unwrap_or("").is_empty()
+                        {
+                            sale_map.insert("folio".to_string(), Value::from(folio.clone()));
+                        }
+                    }
+                    if !map.contains_key("sale_number")
+                        || map["sale_number"].as_i64().unwrap_or(0) == 0
+                    {
+                        map.insert("sale_number".to_string(), Value::from(next_n));
+                    }
+                    if !map.contains_key("folio") || map["folio"].as_str().unwrap_or("").is_empty()
+                    {
+                        map.insert("folio".to_string(), Value::from(folio));
+                    }
+                }
+            }
+
+            let payload_json = serde_json::to_string(&new_ev.payload)?;
+            let hash = hash_event(
+                &prev_hash,
+                &device_id,
+                current_seq,
+                &new_ev.kind,
+                &payload_json,
+            );
+
+            let event = Event {
+                id: Uuid::now_v7().to_string(),
+                device_id: device_id.clone(),
+                store_id: store_id.clone(),
+                seq: current_seq,
+                hlc,
+                kind: new_ev.kind,
+                schema_ver: 2,
+                actor_id: actor.unwrap_or("").to_string(),
+                payload: new_ev.payload,
+                prev_hash,
+                hash: hash.clone(),
+                created_at: now,
+            };
+
+            tx.execute(
+                "INSERT INTO events
+                    (id, device_id, store_id, seq, hlc, kind, schema_ver, actor_id, payload, prev_hash, hash, created_at, applied)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, 1)",
+                params![
+                    event.id,
+                    event.device_id,
+                    event.store_id,
+                    event.seq,
+                    event.hlc,
+                    event.kind,
+                    event.schema_ver,
+                    event.actor_id,
+                    payload_json,
+                    event.prev_hash,
+                    event.hash,
+                    event.created_at,
+                ],
+            )?;
+
+            projections::apply(&tx, &event)?;
+
+            last_hash = hash;
+            emitted.push(event);
+        }
+
+        if let Some(last_event) = emitted.last() {
+            meta_set(&tx, "last_seq", &last_event.seq.to_string())?;
+            meta_set(&tx, "last_hlc", &last_event.hlc)?;
+        }
         tx.commit()?;
 
-        self.seq = seq;
+        self.seq = current_seq;
         if let Some(notify) = &self.on_change {
             notify();
         }
-        Ok(event)
+
+        Ok(emitted)
     }
 
-    /// Importa eventos de otro dispositivo. Idempotente.
     /// Importa eventos de otro dispositivo. Idempotente.
     pub fn import(&mut self, events: &[Event]) -> Result<usize> {
         Ok(self.import_applied(events)?.len())
@@ -165,21 +281,24 @@ impl Store {
         sorted.sort_by(|a, b| a.hlc.cmp(&b.hlc).then_with(|| a.id.cmp(&b.id)));
 
         let mut applied = Vec::new();
+        let now = self.clock.now_ms();
         let tx = self.conn.transaction()?;
         for event in &sorted {
-            self.hlc.observe(&event.hlc, now_ms());
+            self.hlc.observe(&event.hlc, now);
             let payload_json = serde_json::to_string(&event.payload)?;
             let changed = tx.execute(
                 "INSERT OR IGNORE INTO events
-                    (id, device_id, seq, hlc, kind, schema_ver, payload, prev_hash, hash, created_at, applied)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, 1)",
+                    (id, device_id, store_id, seq, hlc, kind, schema_ver, actor_id, payload, prev_hash, hash, created_at, applied)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, 1)",
                 params![
                     event.id,
                     event.device_id,
+                    event.store_id,
                     event.seq,
                     event.hlc,
                     event.kind,
                     event.schema_ver,
+                    event.actor_id,
                     payload_json,
                     event.prev_hash,
                     event.hash,
@@ -199,7 +318,7 @@ impl Store {
     pub fn export_since(&self, device: Option<&str>, after: i64, limit: i64) -> Result<Vec<Event>> {
         let mut stmt = self.conn.prepare(
             "SELECT id, device_id, seq, hlc, kind, schema_ver, payload,
-                    prev_hash, hash, created_at
+                    prev_hash, hash, created_at, store_id, actor_id
              FROM events
              WHERE (?1 IS NULL OR device_id = ?1) AND seq > ?2
              ORDER BY device_id, seq
@@ -216,7 +335,7 @@ impl Store {
     pub fn all_events(&self) -> Result<Vec<Event>> {
         let mut stmt = self.conn.prepare(
             "SELECT id, device_id, seq, hlc, kind, schema_ver, payload,
-                    prev_hash, hash, created_at
+                    prev_hash, hash, created_at, store_id, actor_id
              FROM events ORDER BY hlc, id",
         )?;
         let rows = stmt.query_map([], row_to_event)?;
@@ -373,6 +492,7 @@ fn meta_set(conn: &Connection, key: &str, value: &str) -> Result<()> {
 
 fn row_to_event(row: &rusqlite::Row<'_>) -> rusqlite::Result<Event> {
     let payload_json: String = row.get(6)?;
+    let payload = serde_json::from_str(&payload_json).unwrap_or(Value::Null);
     Ok(Event {
         id: row.get(0)?,
         device_id: row.get(1)?,
@@ -380,10 +500,12 @@ fn row_to_event(row: &rusqlite::Row<'_>) -> rusqlite::Result<Event> {
         hlc: row.get(3)?,
         kind: row.get(4)?,
         schema_ver: row.get(5)?,
-        payload: serde_json::from_str(&payload_json).unwrap_or(Value::Null),
+        payload,
         prev_hash: row.get(7)?,
         hash: row.get(8)?,
         created_at: row.get(9)?,
+        store_id: row.get::<_, Option<String>>(10)?.unwrap_or_default(),
+        actor_id: row.get::<_, Option<String>>(11)?.unwrap_or_default(),
     })
 }
 
@@ -414,5 +536,96 @@ fn dump_table(conn: &Connection, sql: &str) -> Result<Vec<Value>> {
 impl From<Error> for String {
     fn from(value: Error) -> Self {
         value.to_string()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::clock::FixedClock;
+    use serde_json::json;
+
+    #[test]
+    fn emit_batch_aplica_multiples_eventos_en_orden() {
+        // R66: tienda y actor quedan registrados
+        let clock = Arc::new(FixedClock::new(1700000000000));
+        let mut store = Store::open_memory_with_clock("Caja 1", clock).unwrap();
+
+        let events = vec![
+            NewEvent::new(
+                "customer.upsert",
+                json!({"customer": {"id": "c1", "name": "Juan"}}),
+            ),
+            NewEvent::new(
+                "customer.upsert",
+                json!({"customer": {"id": "c2", "name": "Pedro"}}),
+            ),
+        ];
+
+        let emitted = store.emit_batch(Some("usr_admin"), events).unwrap();
+        assert_eq!(emitted.len(), 2);
+        assert_eq!(store.event_count().unwrap(), 2);
+        assert_eq!(emitted[0].actor_id, "usr_admin");
+        assert_eq!(emitted[1].actor_id, "usr_admin");
+        assert_eq!(emitted[0].store_id, store.store_id);
+    }
+
+    #[test]
+    fn falla_en_segundo_evento_de_batch_no_guarda_ningun_evento() {
+        // B3, B13: atomicidad completa del lote
+        let clock = Arc::new(FixedClock::new(1700000000000));
+        let mut store = Store::open_memory_with_clock("Caja 2", clock).unwrap();
+
+        assert_eq!(store.event_count().unwrap(), 0);
+
+        let events = vec![
+            NewEvent::new(
+                "customer.upsert",
+                json!({"customer": {"id": "c1", "name": "Juan"}}),
+            ),
+            // El segundo evento falla porque la proyección de stock.received exige product_id
+            NewEvent::new("stock.received", json!({"delta_milli": 1000})),
+        ];
+
+        let result = store.emit_batch(Some("usr_1"), events);
+        assert!(result.is_err(), "El lote con evento inválido debe fallar");
+
+        // Atomicidad: 0 eventos deben haber quedado persistidos
+        assert_eq!(
+            store.event_count().unwrap(),
+            0,
+            "No debe guardarse ningún evento si el lote falla"
+        );
+    }
+
+    #[test]
+    fn sale_completed_asigna_folio_y_sale_number_secuenciales() {
+        // R26: folio y correlativo automáticos
+        let clock = Arc::new(FixedClock::new(1700000000000));
+        let mut store = Store::open_memory_with_clock("Caja 3", clock).unwrap();
+
+        let sale_payload = json!({
+            "sale": {
+                "id": "s1",
+                "device_id": "Caja 3",
+                "created_at": 1700000000000i64,
+                "subtotal_cents": 1000,
+                "discount_cents": 0,
+                "total_cents": 1000,
+                "paid_cents": 1000,
+                "change_cents": 0,
+                "payment_method": "efectivo",
+                "customer_id": null,
+                "note": ""
+            },
+            "items": []
+        });
+
+        let emitted = store.emit("sale.completed", sale_payload).unwrap();
+        assert_eq!(emitted.payload["sale_number"], 1);
+        assert_eq!(
+            emitted.payload["folio"],
+            format!("{}-00001", store.short_code)
+        );
     }
 }

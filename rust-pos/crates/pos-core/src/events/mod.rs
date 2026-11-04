@@ -215,6 +215,12 @@ impl<'de> Deserialize<'de> for EventKind {
     }
 }
 
+impl From<EventKind> for String {
+    fn from(k: EventKind) -> Self {
+        k.as_str().to_string()
+    }
+}
+
 /// Envoltura canónica de un evento persistido en el registro inmutable (R66).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct EventEnvelope {
@@ -235,8 +241,17 @@ pub struct EventEnvelope {
 /// Evento nuevo por emitir antes de asignarle hash y secuencia.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct NewEvent {
-    pub kind: EventKind,
+    pub kind: String,
     pub payload: serde_json::Value,
+}
+
+impl NewEvent {
+    pub fn new(kind: impl Into<String>, payload: serde_json::Value) -> Self {
+        Self {
+            kind: kind.into(),
+            payload,
+        }
+    }
 }
 
 #[cfg(test)]
