@@ -49,13 +49,13 @@ pub fn cash_status(conn: &Connection, device_id: &str) -> Result<Value> {
         return Ok(json!({"open": false, "last": last}));
     };
 
+    // R36: El esperado cuenta únicamente eventos de ese turno (por session_id)
     let cash_sales: i64 = conn.query_row(
         "SELECT COALESCE(SUM(total_cents), 0) FROM sales
-         WHERE device_id = ?1 AND payment_method = 'efectivo'
+         WHERE cash_session_id = ?1 AND payment_method = 'efectivo'
            AND status = 'cerrada'
-           AND NOT EXISTS (SELECT 1 FROM sale_cancellations sc WHERE sc.sale_id = sales.id)
-           AND created_at >= ?2",
-        params![device_id, opened_at],
+           AND NOT EXISTS (SELECT 1 FROM sale_cancellations sc WHERE sc.sale_id = sales.id)",
+        params![session_id],
         |row| row.get(0),
     )?;
     let moves_in: i64 = conn.query_row(
@@ -66,17 +66,16 @@ pub fn cash_status(conn: &Connection, device_id: &str) -> Result<Value> {
     )?;
     let moves_out: i64 = conn.query_row(
         "SELECT COALESCE(SUM(amount_cents), 0) FROM cash_moves
-         WHERE session_id = ?1 AND kind = 'out'",
+         WHERE session_id = ?1 AND kind IN ('out', 'drop')",
         params![session_id],
         |row| row.get(0),
     )?;
     let sales_count: i64 = conn.query_row(
         "SELECT COUNT(*) FROM sales
-         WHERE device_id = ?1 AND payment_method = 'efectivo'
+         WHERE cash_session_id = ?1 AND payment_method = 'efectivo'
            AND status = 'cerrada'
-           AND NOT EXISTS (SELECT 1 FROM sale_cancellations sc WHERE sc.sale_id = sales.id)
-           AND created_at >= ?2",
-        params![device_id, opened_at],
+           AND NOT EXISTS (SELECT 1 FROM sale_cancellations sc WHERE sc.sale_id = sales.id)",
+        params![session_id],
         |row| row.get(0),
     )?;
 
@@ -98,18 +97,50 @@ pub fn cash_status(conn: &Connection, device_id: &str) -> Result<Value> {
         moves.push(row?);
     }
 
+    let expected = opening_cents + cash_sales + moves_in - moves_out;
+
     Ok(json!({
         "open": true,
-        "session": {
-            "id": session_id,
-            "opened_at": opened_at,
-            "opening_cents": opening_cents,
-        },
+        "session_id": session_id,
+        "opened_at": opened_at,
+        "opening_cents": opening_cents,
         "cash_sales_cents": cash_sales,
+        "sales_count": sales_count,
         "moves_in_cents": moves_in,
         "moves_out_cents": moves_out,
-        "expected_cents": opening_cents + cash_sales + moves_in - moves_out,
-        "sales_count": sales_count,
+        "expected_cents": expected,
         "moves": moves,
     }))
+}
+
+/// Consulta cierres de caja que tuvieron diferencia real (excluye cierres sin conteo R38).
+pub fn sessions_with_difference(conn: &Connection, device_id: Option<&str>) -> Result<Vec<Value>> {
+    let mut stmt = conn.prepare(
+        "SELECT cs.id, cs.device_id, cs.opened_at, cc.closed_at,
+                cc.declared_cents, cc.expected_cents, cc.difference_cents
+         FROM cash_sessions cs
+         JOIN cash_closes cc ON cc.session_id = cs.id
+         WHERE (?1 IS NULL OR cs.device_id = ?1)
+           AND cc.declared_cents IS NOT NULL
+           AND cc.difference_cents != 0
+         ORDER BY cc.closed_at DESC",
+    )?;
+
+    let rows = stmt.query_map(params![device_id], |r| {
+        Ok(json!({
+            "session_id": r.get::<_, String>(0)?,
+            "device_id": r.get::<_, String>(1)?,
+            "opened_at": r.get::<_, i64>(2)?,
+            "closed_at": r.get::<_, i64>(3)?,
+            "declared_cents": r.get::<_, i64>(4)?,
+            "expected_cents": r.get::<_, i64>(5)?,
+            "difference_cents": r.get::<_, i64>(6)?,
+        }))
+    })?;
+
+    let mut out = Vec::new();
+    for row in rows {
+        out.push(row?);
+    }
+    Ok(out)
 }

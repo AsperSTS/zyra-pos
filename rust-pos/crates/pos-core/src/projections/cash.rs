@@ -61,13 +61,12 @@ pub fn apply_cash_close(conn: &Connection, event: &Event) -> Result<()> {
     let declared = p
         .get("declared_cents")
         .or_else(|| p.get("counted_cents"))
-        .and_then(Value::as_i64)
-        .unwrap_or(0);
+        .and_then(Value::as_i64);
     let expected = p.get("expected_cents").and_then(Value::as_i64).unwrap_or(0);
     let diff = p
         .get("difference_cents")
         .and_then(Value::as_i64)
-        .unwrap_or(declared - expected);
+        .unwrap_or_else(|| declared.map(|d| d - expected).unwrap_or(0));
     let note = p.get("note").and_then(Value::as_str).unwrap_or("");
 
     conn.execute(
@@ -107,7 +106,7 @@ pub fn apply_cash_move(conn: &Connection, event: &Event) -> Result<()> {
             reason,
             auth,
             event.created_at,
-            event.device_id
+            event.device_id,
         ],
     )?;
     Ok(())
@@ -119,12 +118,9 @@ pub fn apply_expense_recorded(conn: &Connection, event: &Event) -> Result<()> {
         .get("expense_id")
         .or_else(|| p.get("id"))
         .and_then(Value::as_str)
-        .unwrap_or(&event.id);
+        .ok_or_else(|| Error::msg("falta expense_id"))?;
     let session_id = p.get("session_id").and_then(Value::as_str);
-    let category = p
-        .get("category")
-        .and_then(Value::as_str)
-        .unwrap_or("general");
+    let category = p.get("category").and_then(Value::as_str).unwrap_or("");
     let amount = p.get("amount_cents").and_then(Value::as_i64).unwrap_or(0);
     let desc = p
         .get("description")
@@ -135,8 +131,9 @@ pub fn apply_expense_recorded(conn: &Connection, event: &Event) -> Result<()> {
 
     conn.execute(
         "INSERT OR IGNORE INTO expenses
-            (id, session_id, category, amount_cents, description, recipient, created_at, device_id)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+            (id, session_id, category, amount_cents, description, recipient,
+             voided, void_reason, voided_by, created_at, device_id)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, 0, '', NULL, ?7, ?8)",
         params![
             id,
             session_id,
@@ -145,7 +142,7 @@ pub fn apply_expense_recorded(conn: &Connection, event: &Event) -> Result<()> {
             desc,
             recipient,
             event.created_at,
-            event.device_id
+            event.device_id,
         ],
     )?;
     Ok(())
@@ -155,17 +152,16 @@ pub fn apply_expense_voided(conn: &Connection, event: &Event) -> Result<()> {
     let p = &event.payload;
     let id = p
         .get("expense_id")
+        .or_else(|| p.get("id"))
         .and_then(Value::as_str)
-        .ok_or_else(|| Error::msg("falta expense_id"))?;
+        .unwrap_or("");
     let reason = p.get("reason").and_then(Value::as_str).unwrap_or("");
-    let voided_by = p
-        .get("voided_by")
-        .and_then(Value::as_str)
-        .unwrap_or(&event.actor_id);
 
     conn.execute(
-        "UPDATE expenses SET voided = 1, void_reason = ?2, voided_by = ?3 WHERE id = ?1",
-        params![id, reason, voided_by],
+        "UPDATE expenses
+         SET voided = 1, void_reason = ?1, voided_by = ?2
+         WHERE id = ?3",
+        params![reason, event.actor_id, id],
     )?;
     Ok(())
 }

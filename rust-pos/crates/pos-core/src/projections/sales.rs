@@ -94,10 +94,10 @@ fn extract_sale_header(p: &Value) -> Result<SaleHeader> {
         Ok(SaleHeader {
             sale_id: sid.to_string(),
             folio: str_or(s, "folio", "").to_string(),
-            sale_num: 0,
-            session_id: None,
+            sale_num: i64_or(s, "sale_number", 0),
+            session_id: opt_str(s, "cash_session_id").or_else(|| opt_str(p, "cash_session_id")),
             cust_id: opt_str(s, "customer_id"),
-            order_id: None,
+            order_id: opt_str(s, "order_id"),
             subtotal: i64_or(s, "subtotal_cents", total + disc),
             disc,
             total,

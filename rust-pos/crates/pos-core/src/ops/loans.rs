@@ -1,4 +1,4 @@
-//! Operaciones de créditos, préstamos y clientes (R24, R41–R46).
+//! Operaciones de créditos, préstamos y clientes (R24, R40–R46).
 
 use rusqlite::{params, OptionalExtension};
 use serde::Deserialize;
@@ -9,7 +9,7 @@ use crate::auth::{self, Actor, Permission};
 use crate::error::{CoreError, Result};
 use crate::events::NewEvent;
 use crate::now_ms;
-use crate::ops::cash::open_session;
+use crate::ops::cash::{cash_effect, open_session};
 use crate::store::Store;
 
 #[derive(Debug, Deserialize)]
@@ -67,25 +67,42 @@ pub fn add_payment(
     if exists == 0 {
         return Err(CoreError::msg("El cliente no existe."));
     }
+
+    let now = now_ms();
     let payment_id = Uuid::now_v7().to_string();
+    let open_sess = open_session(store)?;
+    let cash_session_id = open_sess.as_ref().map(|(id, _, _)| id.clone());
 
-    store.emit_batch(
-        Some(&actor.user_id),
-        vec![NewEvent {
-            kind: "payment.received".into(),
-            payload: json!({
-                "id": payment_id,
-                "customer_id": customer_id,
-                "sale_id": null,
-                "amount_cents": amount_cents,
-                "method": method,
-                "note": note,
-                "created_at": now_ms(),
-                "device_id": store.device_id,
-            }),
-        }],
-    )?;
+    let mut events = vec![NewEvent {
+        kind: "payment.received".into(),
+        payload: json!({
+            "id": payment_id,
+            "customer_id": customer_id,
+            "sale_id": null,
+            "amount_cents": amount_cents,
+            "method": method,
+            "cash_session_id": cash_session_id,
+            "note": note,
+            "created_at": now,
+            "device_id": store.device_id,
+        }),
+    }];
 
+    // R40: Abonos en efectivo entran a la caja solos en la misma transacción
+    if method == "efectivo" {
+        if let Some((session_id, _, _)) = open_sess {
+            events.push(cash_effect(
+                &store.device_id,
+                &session_id,
+                amount_cents,
+                "in",
+                &format!("Abono de cliente: {customer_id}"),
+                now,
+            ));
+        }
+    }
+
+    store.emit_batch(Some(&actor.user_id), events)?;
     Ok(json!({"id": payment_id}))
 }
 
@@ -135,24 +152,22 @@ pub fn grant_loan(
             "due_at": due_at,
             "note": note,
             "from_cash": from_cash,
+            "cash_session_id": session,
             "created_at": now,
             "device_id": store.device_id,
         }),
     }];
 
+    // R40: Si sale de caja, se emite el movimiento de caja en la misma transacción
     if let Some(session_id) = session {
-        events.push(NewEvent {
-            kind: "cash.moved".into(),
-            payload: json!({
-                "id": Uuid::now_v7().to_string(),
-                "session_id": session_id,
-                "kind": "out",
-                "amount_cents": amount_cents,
-                "reason": format!("Préstamo a {customer_name}"),
-                "created_at": now,
-                "device_id": store.device_id,
-            }),
-        });
+        events.push(cash_effect(
+            &store.device_id,
+            &session_id,
+            amount_cents,
+            "out",
+            &format!("Préstamo a {customer_name}"),
+            now,
+        ));
     }
 
     store.emit_batch(Some(&actor.user_id), events)?;
@@ -217,24 +232,22 @@ pub fn add_loan_payment(
             "amount_cents": amount_cents,
             "method": method,
             "note": note,
+            "cash_session_id": session,
             "created_at": now,
             "device_id": store.device_id,
         }),
     }];
 
+    // R40: Si entra a caja, el movimiento se registra en la misma transacción
     if let Some(session_id) = session {
-        events.push(NewEvent {
-            kind: "cash.moved".into(),
-            payload: json!({
-                "id": Uuid::now_v7().to_string(),
-                "session_id": session_id,
-                "kind": "in",
-                "amount_cents": amount_cents,
-                "reason": format!("Abono de préstamo: {customer_name}"),
-                "created_at": now,
-                "device_id": store.device_id,
-            }),
-        });
+        events.push(cash_effect(
+            &store.device_id,
+            &session_id,
+            amount_cents,
+            "in",
+            &format!("Abono de préstamo: {customer_name}"),
+            now,
+        ));
     }
 
     store.emit_batch(Some(&actor.user_id), events)?;

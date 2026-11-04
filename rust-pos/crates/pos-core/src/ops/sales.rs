@@ -57,6 +57,24 @@ pub fn create_sale(actor: &Actor, store: &mut Store, input: SaleInput) -> Result
         }
     }
 
+    // R28: Si require_open_register está activo, bloquear si no hay caja abierta
+    let req_open: bool = store
+        .conn
+        .query_row(
+            "SELECT value FROM settings WHERE key = 'require_open_register'",
+            [],
+            |r| r.get::<_, String>(0),
+        )
+        .map(|v| v == "true" || v == "1")
+        .unwrap_or(false);
+    let open_sess = crate::ops::cash::open_session(store)?;
+    if req_open && open_sess.is_none() {
+        return Err(CoreError::msg(
+            "No hay una caja abierta. Abra la caja con el fondo inicial antes de empezar a vender.",
+        ));
+    }
+    let cash_session_id = open_sess.map(|(sid, _, _)| sid);
+
     let mut prepared = Vec::new();
     let mut gross_sum: i64 = 0;
     let mut line_discount_sum: i64 = 0;
@@ -158,6 +176,7 @@ pub fn create_sale(actor: &Actor, store: &mut Store, input: SaleInput) -> Result
         "id": sale_id,
         "folio": folio,
         "device_id": store.device_id,
+        "cash_session_id": cash_session_id,
         "created_at": now,
         "subtotal_cents": gross_sum - line_discount_sum,
         "discount_cents": cart_discount,

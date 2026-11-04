@@ -96,7 +96,7 @@ struct CashOpenInput {
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct CashCloseInput {
-    counted_cents: i64,
+    counted_cents: Option<i64>,
     note: String,
 }
 
@@ -260,7 +260,7 @@ fn close_cash(state: State<'_, Arc<AppState>>, input: CashCloseInput) -> Result<
     Ok(ops::close_cash(
         &current_actor(),
         &mut store,
-        input.counted_cents,
+        input.counted_cents.map(pos_core::Cents),
         &input.note,
     )?)
 }

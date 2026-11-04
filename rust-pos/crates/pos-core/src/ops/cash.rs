@@ -7,6 +7,7 @@ use uuid::Uuid;
 use crate::auth::{self, Actor, Permission};
 use crate::error::{CoreError, Result};
 use crate::events::NewEvent;
+use crate::money::Cents;
 use crate::now_ms;
 use crate::store::Store;
 
@@ -49,40 +50,47 @@ pub fn open_cash(
     Ok(json!({"id": session_id}))
 }
 
+/// Cierra el turno de caja. Con `counted = None`, se realiza un cierre sin conteo (R38).
 pub fn close_cash(
     actor: &Actor,
     store: &mut Store,
-    counted_cents: i64,
+    counted: Option<Cents>,
     note: &str,
 ) -> Result<Value> {
     // R38, R60: Cerrar caja es riesgoso y requiere confirmación reciente
     auth::require(actor, Permission::CerrarCaja)?;
 
-    if counted_cents < 0 {
-        return Err(CoreError::msg("El conteo no puede ser negativo."));
+    if let Some(c) = counted {
+        if c.0 < 0 {
+            return Err(CoreError::msg("El conteo no puede ser negativo."));
+        }
     }
-    let Some((session_id, opened_at, opening_cents)) = open_session(store)? else {
+    let Some((session_id, _opened_at, opening_cents)) = open_session(store)? else {
         return Err(CoreError::msg("No hay caja abierta."));
     };
 
+    // R36: Esperado solo con eventos vinculados a este turno (por cash_session_id)
     let cash_sales: i64 = store.conn.query_row(
         "SELECT COALESCE(SUM(total_cents), 0) FROM sales
-         WHERE device_id = ?1 AND payment_method = 'efectivo'
+         WHERE cash_session_id = ?1 AND payment_method = 'efectivo'
            AND status = 'cerrada'
-           AND NOT EXISTS (SELECT 1 FROM sale_cancellations sc WHERE sc.sale_id = sales.id)
-           AND created_at >= ?2",
-        params![store.device_id, opened_at],
+           AND NOT EXISTS (SELECT 1 FROM sale_cancellations sc WHERE sc.sale_id = sales.id)",
+        params![session_id],
         |row| row.get(0),
     )?;
+
+    // Movimientos de entrada y salida/retiro ('in' suma; 'out' y 'drop' restan)
     let moves: i64 = store.conn.query_row(
         "SELECT COALESCE(SUM(CASE WHEN kind = 'in' THEN amount_cents ELSE -amount_cents END), 0)
          FROM cash_moves WHERE session_id = ?1",
         params![session_id],
         |row| row.get(0),
     )?;
+
     let expected = opening_cents + cash_sales + moves;
-    let difference = counted_cents - expected;
+    let difference = counted.map(|c| c.0 - expected).unwrap_or(0);
     let closed_at = now_ms();
+    let uncounted = counted.is_none();
 
     store.emit_batch(
         Some(&actor.user_id),
@@ -91,9 +99,10 @@ pub fn close_cash(
             payload: json!({
                 "session_id": session_id,
                 "closed_at": closed_at,
-                "counted_cents": counted_cents,
+                "counted_cents": counted.map(|c| c.0),
                 "expected_cents": expected,
                 "difference_cents": difference,
+                "uncounted": uncounted,
                 "note": note,
             }),
         }],
@@ -102,8 +111,9 @@ pub fn close_cash(
     Ok(json!({
         "session_id": session_id,
         "expected_cents": expected,
-        "counted_cents": counted_cents,
+        "counted_cents": counted.map(|c| c.0),
         "difference_cents": difference,
+        "uncounted": uncounted,
     }))
 }
 
@@ -120,14 +130,20 @@ pub fn add_cash_move(
     if amount_cents <= 0 {
         return Err(CoreError::msg("El monto debe ser mayor que cero."));
     }
-    if kind != "in" && kind != "out" {
-        return Err(CoreError::msg("El movimiento debe ser 'in' o 'out'."));
+    if kind != "in" && kind != "out" && kind != "drop" {
+        return Err(CoreError::msg(
+            "El movimiento debe ser 'in', 'out' o 'drop'.",
+        ));
     }
+    if reason.trim().is_empty() {
+        return Err(CoreError::msg("Escriba el motivo del movimiento de caja."));
+    }
+
     let Some((session_id, _, _)) = open_session(store)? else {
         return Err(CoreError::msg("No hay caja abierta."));
     };
-    let move_id = Uuid::now_v7().to_string();
 
+    let move_id = Uuid::now_v7().to_string();
     store.emit_batch(
         Some(&actor.user_id),
         vec![NewEvent {
@@ -137,7 +153,7 @@ pub fn add_cash_move(
                 "session_id": session_id,
                 "kind": kind,
                 "amount_cents": amount_cents,
-                "reason": reason,
+                "reason": reason.trim(),
                 "created_at": now_ms(),
                 "device_id": store.device_id,
             }),
@@ -177,6 +193,30 @@ pub fn add_expense(
     )?;
 
     Ok(json!({"id": id}))
+}
+
+/// Helper interno para operaciones autorizadas con efecto en efectivo (R40).
+/// Usado por abonos, enganches, préstamos y devoluciones en su misma transacción.
+pub(crate) fn cash_effect(
+    device_id: &str,
+    session_id: &str,
+    amount_cents: i64,
+    kind: &str,
+    reason: &str,
+    now_ms: i64,
+) -> NewEvent {
+    NewEvent {
+        kind: "cash.moved".into(),
+        payload: json!({
+            "id": Uuid::now_v7().to_string(),
+            "session_id": session_id,
+            "kind": kind,
+            "amount_cents": amount_cents,
+            "reason": reason,
+            "created_at": now_ms,
+            "device_id": device_id,
+        }),
+    }
 }
 
 pub fn open_session(store: &Store) -> Result<Option<(String, i64, i64)>> {
