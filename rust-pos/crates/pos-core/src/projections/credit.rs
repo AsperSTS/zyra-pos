@@ -17,22 +17,73 @@ pub fn apply_credit_opened(conn: &Connection, event: &Event) -> Result<()> {
         .and_then(Value::as_str)
         .ok_or_else(|| Error::msg("falta customer_id"))?;
     let sale_id = p.get("sale_id").and_then(Value::as_str);
+    let term_type = p
+        .get("term_type")
+        .and_then(Value::as_str)
+        .unwrap_or("flexible");
     let principal = p
         .get("principal_cents")
+        .and_then(Value::as_i64)
+        .unwrap_or(0);
+    let down_payment = p
+        .get("down_payment_cents")
         .and_then(Value::as_i64)
         .unwrap_or(0);
     let installments_count = p
         .get("installments_count")
         .and_then(Value::as_u64)
         .unwrap_or(1) as u32;
+    let frequency = p
+        .get("frequency")
+        .and_then(Value::as_str)
+        .unwrap_or("quincenal");
+    let item_desc = p
+        .get("item_description")
+        .and_then(Value::as_str)
+        .unwrap_or("");
     let notes = p.get("notes").and_then(Value::as_str).unwrap_or("");
 
     conn.execute(
         "INSERT OR IGNORE INTO credits
-            (credit_id, customer_id, sale_id, principal_cents, installments_count, notes, created_at, device_id)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
-        params![credit_id, customer_id, sale_id, principal, installments_count, notes, event.created_at, event.device_id],
+            (credit_id, customer_id, sale_id, term_type, principal_cents, down_payment_cents,
+             installments_count, frequency, item_description, notes, created_at, device_id)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)",
+        params![
+            credit_id,
+            customer_id,
+            sale_id,
+            term_type,
+            principal,
+            down_payment,
+            installments_count,
+            frequency,
+            item_desc,
+            notes,
+            event.created_at,
+            event.device_id
+        ],
     )?;
+
+    if let Some(insts) = p.get("installments").and_then(Value::as_array) {
+        for inst in insts {
+            let num = inst
+                .get("installment_num")
+                .and_then(Value::as_i64)
+                .unwrap_or(1);
+            let due = inst.get("due_date").and_then(Value::as_i64);
+            let amt = inst
+                .get("amount_cents")
+                .and_then(Value::as_i64)
+                .unwrap_or(0);
+            let inst_id = format!("{}:{}", credit_id, num);
+            conn.execute(
+                "INSERT OR IGNORE INTO credit_installments (id, credit_id, installment_num, due_date, amount_cents, status)
+                 VALUES (?1, ?2, ?3, ?4, ?5, 'pending')",
+                params![inst_id, credit_id, num, due, amt],
+            )?;
+        }
+    }
+
     Ok(())
 }
 

@@ -6,6 +6,7 @@
 pub mod cart;
 pub mod cash;
 pub mod catalog;
+pub mod credits;
 pub mod devices;
 pub mod loans;
 pub mod returns;
@@ -22,6 +23,11 @@ pub use cash::{add_cash_move, add_expense, close_cash, open_cash, open_session};
 pub use catalog::{
     add_barcode, add_stock, remove_barcode, resolve_code_conflict, upsert_product, BarcodeInput,
     ProductInput,
+};
+pub use credits::{
+    add_credit_payment, create_fixed_credit, create_flexible_credit, create_loan_credit,
+    mark_credit_paid, CreditPaymentInput, FixedCreditInput, FlexibleCreditInput, LoanCreditInput,
+    FREQ_BIWEEKLY, FREQ_MONTHLY, FREQ_WEEKLY, TERM_FIXED, TERM_FLEXIBLE, TERM_LOAN,
 };
 pub use devices::{resolve_quarantine, revoke_device};
 pub use loans::{add_loan_payment, add_payment, grant_loan, upsert_customer, CustomerInput};

@@ -251,8 +251,12 @@ CREATE TABLE IF NOT EXISTS credits (
     credit_id          TEXT PRIMARY KEY,
     customer_id        TEXT NOT NULL,
     sale_id            TEXT,
+    term_type          TEXT NOT NULL DEFAULT 'flexible',
     principal_cents    INTEGER NOT NULL,
+    down_payment_cents INTEGER NOT NULL DEFAULT 0,
     installments_count INTEGER NOT NULL DEFAULT 1,
+    frequency          TEXT NOT NULL DEFAULT 'quincenal',
+    item_description   TEXT NOT NULL DEFAULT '',
     notes              TEXT NOT NULL DEFAULT '',
     created_at         INTEGER NOT NULL,
     device_id          TEXT NOT NULL
