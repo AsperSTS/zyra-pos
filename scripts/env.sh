@@ -1,0 +1,6 @@
+export POS_ROOT="$HOME/zyra-pos DEMO/POS"
+export ANDROID_HOME="$POS_ROOT/.toolchain/android-sdk"
+export NDK_HOME="$ANDROID_HOME/ndk/27.2.12479018"
+export CARGO_INSTALL_ROOT="$POS_ROOT/.toolchain/cargo"
+export XWIN_CACHE_DIR="$POS_ROOT/.toolchain/xwin"
+export PATH="$CARGO_INSTALL_ROOT/bin:$ANDROID_HOME/platform-tools:$ANDROID_HOME/cmdline-tools/latest/bin:$PATH"
