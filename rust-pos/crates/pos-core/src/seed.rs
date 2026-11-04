@@ -223,6 +223,8 @@ pub fn seed_demo(store: &mut Store) -> Result<usize> {
         return Ok(0);
     }
 
+    let actor = crate::auth::Actor::system();
+
     for product in PRODUCTS {
         let extras = product
             .extra
@@ -234,6 +236,7 @@ pub fn seed_demo(store: &mut Store) -> Result<usize> {
             .collect();
 
         upsert_product(
+            &actor,
             store,
             ProductInput {
                 id: None,
@@ -258,6 +261,7 @@ pub fn seed_demo(store: &mut Store) -> Result<usize> {
         ("DOÑA ROSA", "555 222 3344"),
     ] {
         upsert_customer(
+            &actor,
             store,
             CustomerInput {
                 id: None,

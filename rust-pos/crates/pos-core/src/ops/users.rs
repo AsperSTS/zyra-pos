@@ -1,0 +1,291 @@
+//! Operaciones de usuarios, autenticación y sesiones (R47–R50, R59, R60, R64).
+
+use rusqlite::params;
+use serde_json::{json, Value};
+use uuid::Uuid;
+
+use crate::auth::{
+    self, format_pin_hash, hash_pin, validate_pin, verify_pin, Actor, Permission, Role,
+};
+use crate::error::{CoreError, Result};
+use crate::events::NewEvent;
+use crate::now_ms;
+use crate::queries::users as user_queries;
+use crate::store::Store;
+use crate::text;
+
+/// Configuración inicial en el primer arranque: crea el dueño inicial con su PIN elegido (R47, R50).
+pub fn setup_initial_owner(
+    store: &mut Store,
+    name: &str,
+    username: Option<&str>,
+    pin: &str,
+) -> Result<Actor> {
+    if !user_queries::needs_initial_setup(&store.conn)? {
+        return Err(CoreError::Auth(
+            "Ya existe un administrador o dueño configurado.".into(),
+        ));
+    }
+    validate_pin(pin)?;
+
+    let clean_name = text::upper(name);
+    if clean_name.is_empty() {
+        return Err(CoreError::Auth("El nombre es obligatorio.".into()));
+    }
+    let uname = username
+        .map(text::upper)
+        .filter(|u| !u.is_empty())
+        .unwrap_or_else(|| clean_name.clone());
+
+    let user_id = Uuid::now_v7().to_string();
+    let (digest, salt) = hash_pin(pin, None);
+    let pin_hash = format_pin_hash(&digest, &salt);
+    let now = now_ms();
+
+    let session_id = Uuid::now_v7().to_string();
+    store.emit_batch(
+        Some(&user_id),
+        vec![
+            NewEvent {
+                kind: "user.created".into(),
+                payload: json!({
+                    "user_id": user_id,
+                    "name": clean_name,
+                    "username": uname,
+                    "role": "owner",
+                    "pin_hash": pin_hash,
+                    "active": true,
+                    "created_at": now,
+                }),
+            },
+            NewEvent {
+                kind: "auth.session_started".into(),
+                payload: json!({
+                    "session_id": session_id,
+                    "user_id": user_id,
+                    "device_id": store.device_id,
+                    "started_at": now,
+                }),
+            },
+        ],
+    )?;
+
+    let actor = Actor::new(user_id, clean_name, Role::Owner, now).with_step_up(now);
+    Ok(actor)
+}
+
+/// Da de alta a un usuario nuevo en la caja (R47, R48).
+pub fn create_user(
+    actor: &Actor,
+    store: &mut Store,
+    name: &str,
+    username: &str,
+    pin: &str,
+    role: Role,
+) -> Result<Value> {
+    auth::require(actor, Permission::GestionarUsuarios)?;
+    validate_pin(pin)?;
+
+    let clean_name = text::upper(name);
+    if clean_name.is_empty() {
+        return Err(CoreError::Auth("El nombre es obligatorio.".into()));
+    }
+    let uname = text::upper(username);
+    if uname.is_empty() {
+        return Err(CoreError::Auth(
+            "El nombre de usuario es obligatorio.".into(),
+        ));
+    }
+
+    let clash: i64 = store.conn.query_row(
+        "SELECT COUNT(*) FROM users WHERE username = ?1",
+        params![uname],
+        |r| r.get(0),
+    )?;
+    if clash > 0 {
+        return Err(CoreError::Auth(format!(
+            "Ya existe un usuario con el nombre de usuario {uname}."
+        )));
+    }
+
+    let user_id = Uuid::now_v7().to_string();
+    let (digest, salt) = hash_pin(pin, None);
+    let pin_hash = format_pin_hash(&digest, &salt);
+    let now = now_ms();
+
+    store.emit_batch(
+        Some(&actor.user_id),
+        vec![NewEvent {
+            kind: "user.created".into(),
+            payload: json!({
+                "user_id": user_id,
+                "name": clean_name,
+                "username": uname,
+                "role": role.as_str(),
+                "pin_hash": pin_hash,
+                "active": true,
+                "created_at": now,
+            }),
+        }],
+    )?;
+
+    Ok(json!({"id": user_id, "username": uname}))
+}
+
+/// Cambia el PIN de un usuario. Un administrador puede cambiar cualquier PIN;
+/// los demás sólo el propio previa confirmación del actual.
+pub fn change_pin(
+    actor: &Actor,
+    store: &mut Store,
+    target_user_id: &str,
+    new_pin: &str,
+    current_pin: Option<&str>,
+) -> Result<Value> {
+    validate_pin(new_pin)?;
+
+    let is_self = actor.user_id == target_user_id;
+    if !is_self && !actor.is_admin() {
+        return Err(CoreError::Permission(
+            "Sólo un administrador puede cambiar el PIN de otro usuario.".into(),
+        ));
+    }
+
+    let user = user_queries::get_user_by_id(&store.conn, target_user_id)?
+        .ok_or_else(|| CoreError::Auth("El usuario ya no existe.".into()))?;
+
+    if is_self && !actor.is_admin() {
+        let cp =
+            current_pin.ok_or_else(|| CoreError::Auth("El PIN actual no es correcto.".into()))?;
+        if !verify_pin(cp, &user.pin_hash) {
+            return Err(CoreError::Auth("El PIN actual no es correcto.".into()));
+        }
+    }
+
+    let (digest, salt) = hash_pin(new_pin, None);
+    let pin_hash = format_pin_hash(&digest, &salt);
+
+    store.emit_batch(
+        Some(&actor.user_id),
+        vec![NewEvent {
+            kind: "user.pin_changed".into(),
+            payload: json!({
+                "user_id": target_user_id,
+                "pin_hash": pin_hash,
+            }),
+        }],
+    )?;
+
+    Ok(json!({"ok": true}))
+}
+
+/// Activa o desactiva a un usuario. Prohíbe desactivar al último administrador (R47).
+pub fn set_user_active(
+    actor: &Actor,
+    store: &mut Store,
+    target_user_id: &str,
+    active: bool,
+) -> Result<Value> {
+    auth::require(actor, Permission::GestionarUsuarios)?;
+
+    let user = user_queries::get_user_by_id(&store.conn, target_user_id)?
+        .ok_or_else(|| CoreError::Auth("El usuario ya no existe.".into()))?;
+
+    let is_admin = matches!(
+        user.role.as_str(),
+        "owner" | "admin" | "dueño" | "administrador"
+    );
+    if is_admin && !active {
+        let admins = user_queries::active_admin_count(&store.conn)?;
+        if admins <= 1 {
+            return Err(CoreError::Auth(
+                "No es posible desactivar al único administrador: nadie podría volver a entrar."
+                    .into(),
+            ));
+        }
+    }
+
+    let mut events = vec![NewEvent {
+        kind: "user.updated".into(),
+        payload: json!({
+            "user_id": target_user_id,
+            "active": active,
+        }),
+    }];
+
+    if !active {
+        events.push(NewEvent {
+            kind: "user.deactivated".into(),
+            payload: json!({
+                "user_id": target_user_id,
+                "reason": "Desactivado por administración",
+            }),
+        });
+    }
+
+    store.emit_batch(Some(&actor.user_id), events)?;
+    Ok(json!({"ok": true}))
+}
+
+/// Inicio de sesión con usuario y PIN. Aplica bloqueo por fuerza bruta (R50)
+/// y emite `auth.session_started` (R64).
+pub fn login(store: &mut Store, username: &str, pin: &str, device_id: &str) -> Result<Actor> {
+    let uname = text::upper(username);
+    let now = now_ms();
+
+    let failures = auth::recent_failures(&store.conn, &uname, now)?;
+    if failures >= auth::MAX_FAILED_ATTEMPTS {
+        return Err(CoreError::AccountLocked);
+    }
+
+    let user = user_queries::get_user_by_username(&store.conn, &uname)?;
+    let is_valid = match &user {
+        Some(u) if u.active => verify_pin(pin, &u.pin_hash),
+        _ => false,
+    };
+
+    if !is_valid {
+        auth::record_login_attempt(&store.conn, &uname, false, now)?;
+        let remaining = auth::MAX_FAILED_ATTEMPTS - failures - 1;
+        if remaining > 0 && remaining <= 2 {
+            return Err(CoreError::Auth(format!(
+                "Usuario o PIN incorrectos. Quedan {remaining} intentos."
+            )));
+        }
+        return Err(CoreError::Auth("Usuario o PIN incorrectos.".into()));
+    }
+
+    let u = user.unwrap();
+    auth::clear_failures(&store.conn, &uname)?;
+
+    let role = u.role.parse::<Role>().unwrap_or(Role::Cashier);
+    let session_id = Uuid::now_v7().to_string();
+
+    store.emit_batch(
+        Some(&u.id),
+        vec![NewEvent {
+            kind: "auth.session_started".into(),
+            payload: json!({
+                "session_id": session_id,
+                "user_id": u.id,
+                "device_id": device_id,
+                "started_at": now,
+            }),
+        }],
+    )?;
+
+    let actor = Actor::new(u.id, u.name, role, now);
+    Ok(actor)
+}
+
+/// Reautenticación para operaciones riesgosas (R60).
+pub fn step_up(actor: &mut Actor, store: &Store, pin: &str) -> Result<()> {
+    let user = user_queries::get_user_by_id(&store.conn, &actor.user_id)?
+        .ok_or_else(|| CoreError::Auth("El usuario ya no existe.".into()))?;
+
+    if !verify_pin(pin, &user.pin_hash) {
+        return Err(CoreError::Auth("PIN incorrecto.".into()));
+    }
+
+    actor.renew_step_up(now_ms());
+    Ok(())
+}

@@ -4,9 +4,11 @@ use pos_core::dto::{list_loans, loan_detail, loan_status, loan_totals};
 use pos_core::now_ms;
 use pos_core::ops::{add_loan_payment, grant_loan, open_cash, upsert_customer, CustomerInput};
 use pos_core::store::Store;
+use pos_core::Actor;
 
-fn customer(store: &mut Store, name: &str) -> String {
+fn customer(actor: &Actor, store: &mut Store, name: &str) -> String {
     let value = upsert_customer(
+        actor,
         store,
         CustomerInput {
             id: None,
@@ -26,12 +28,22 @@ fn sync(from: &Store, to: &mut Store) {
 
 #[test]
 fn balance_goes_down_with_payments_until_settled() {
+    let actor = Actor::system();
     let mut store = Store::open_memory("Caja").unwrap();
-    let ana = customer(&mut store, "Ana");
-    let loan = grant_loan(&mut store, &ana, 50_000, None, "Para la renta", false).unwrap();
+    let ana = customer(&actor, &mut store, "Ana");
+    let loan = grant_loan(
+        &actor,
+        &mut store,
+        &ana,
+        50_000,
+        None,
+        "Para la renta",
+        false,
+    )
+    .unwrap();
     let loan_id = loan["id"].as_str().unwrap().to_string();
 
-    add_loan_payment(&mut store, &loan_id, 20_000, "efectivo", "", false).unwrap();
+    add_loan_payment(&actor, &mut store, &loan_id, 20_000, "efectivo", "", false).unwrap();
     let detail = loan_detail(&store.conn, &loan_id, now_ms())
         .unwrap()
         .unwrap();
@@ -40,20 +52,21 @@ fn balance_goes_down_with_payments_until_settled() {
     assert_eq!(detail["status"], "vigente");
 
     // No puede pasar del saldo.
-    assert!(add_loan_payment(&mut store, &loan_id, 40_000, "efectivo", "", false).is_err());
+    assert!(add_loan_payment(&actor, &mut store, &loan_id, 40_000, "efectivo", "", false).is_err());
 
-    add_loan_payment(&mut store, &loan_id, 30_000, "efectivo", "", false).unwrap();
+    add_loan_payment(&actor, &mut store, &loan_id, 30_000, "efectivo", "", false).unwrap();
     let settled = loan_detail(&store.conn, &loan_id, now_ms())
         .unwrap()
         .unwrap();
     assert_eq!(settled["status"], "liquidado");
     assert_eq!(settled["payments"].as_array().unwrap().len(), 2);
     // Un préstamo liquidado ya no acepta abonos.
-    assert!(add_loan_payment(&mut store, &loan_id, 1, "efectivo", "", false).is_err());
+    assert!(add_loan_payment(&actor, &mut store, &loan_id, 1, "efectivo", "", false).is_err());
 }
 
 #[test]
 fn overdue_only_when_due_date_passed_and_balance_left() {
+    let actor = Actor::system();
     let now = now_ms();
     assert_eq!(loan_status(10_000, 0, Some(now - 1), now), "vencido");
     assert_eq!(
@@ -64,8 +77,17 @@ fn overdue_only_when_due_date_passed_and_balance_left() {
     assert_eq!(loan_status(10_000, 0, None, now), "vigente");
 
     let mut store = Store::open_memory("Caja").unwrap();
-    let ana = customer(&mut store, "Ana");
-    grant_loan(&mut store, &ana, 5_000, Some(now - 1_000), "", false).unwrap();
+    let ana = customer(&actor, &mut store, "Ana");
+    grant_loan(
+        &actor,
+        &mut store,
+        &ana,
+        5_000,
+        Some(now - 1_000),
+        "",
+        false,
+    )
+    .unwrap();
     let loans = list_loans(&store.conn, Some(&ana), now).unwrap();
     assert_eq!(loans[0]["status"], "vencido");
     let totals = loan_totals(&store.conn, now).unwrap();
@@ -75,12 +97,13 @@ fn overdue_only_when_due_date_passed_and_balance_left() {
 
 #[test]
 fn loan_from_cash_needs_an_open_drawer() {
+    let actor = Actor::system();
     let mut store = Store::open_memory("Caja").unwrap();
-    let ana = customer(&mut store, "Ana");
-    assert!(grant_loan(&mut store, &ana, 5_000, None, "", true).is_err());
+    let ana = customer(&actor, &mut store, "Ana");
+    assert!(grant_loan(&actor, &mut store, &ana, 5_000, None, "", true).is_err());
 
-    open_cash(&mut store, 100_000, "").unwrap();
-    grant_loan(&mut store, &ana, 5_000, None, "", true).unwrap();
+    open_cash(&actor, &mut store, 100_000, "").unwrap();
+    grant_loan(&actor, &mut store, &ana, 5_000, None, "", true).unwrap();
     let moves: i64 = store
         .conn
         .query_row(
@@ -94,15 +117,25 @@ fn loan_from_cash_needs_an_open_drawer() {
 
 #[test]
 fn two_devices_converge_on_the_same_loans() {
+    let actor = Actor::system();
     let mut mac = Store::open_memory("Mac").unwrap();
     let mut phone = Store::open_memory("iPhone").unwrap();
-    let ana = customer(&mut mac, "Ana");
+    let ana = customer(&actor, &mut mac, "Ana");
     sync(&mac, &mut phone);
 
-    let loan = grant_loan(&mut mac, &ana, 80_000, None, "", false).unwrap();
+    let loan = grant_loan(&actor, &mut mac, &ana, 80_000, None, "", false).unwrap();
     let loan_id = loan["id"].as_str().unwrap().to_string();
     sync(&mac, &mut phone);
-    add_loan_payment(&mut phone, &loan_id, 25_000, "transferencia", "", false).unwrap();
+    add_loan_payment(
+        &actor,
+        &mut phone,
+        &loan_id,
+        25_000,
+        "transferencia",
+        "",
+        false,
+    )
+    .unwrap();
     sync(&phone, &mut mac);
 
     let now = now_ms();

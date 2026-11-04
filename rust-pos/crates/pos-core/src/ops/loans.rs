@@ -1,0 +1,242 @@
+//! Operaciones de créditos, préstamos y clientes (R24, R41–R46).
+
+use rusqlite::{params, OptionalExtension};
+use serde::Deserialize;
+use serde_json::{json, Value};
+use uuid::Uuid;
+
+use crate::auth::{self, Actor, Permission};
+use crate::error::{CoreError, Result};
+use crate::events::NewEvent;
+use crate::now_ms;
+use crate::ops::cash::open_session;
+use crate::store::Store;
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CustomerInput {
+    pub id: Option<String>,
+    pub name: String,
+    pub phone: Option<String>,
+    pub note: Option<String>,
+}
+
+pub fn upsert_customer(actor: &Actor, store: &mut Store, input: CustomerInput) -> Result<Value> {
+    auth::require(actor, Permission::Vender)?;
+
+    if input.name.trim().is_empty() {
+        return Err(CoreError::msg("El cliente necesita un nombre."));
+    }
+    let id = input.id.unwrap_or_else(|| Uuid::now_v7().to_string());
+    let customer = json!({
+        "id": id,
+        "name": input.name.trim(),
+        "phone": input.phone.unwrap_or_default(),
+        "note": input.note.unwrap_or_default(),
+    });
+
+    store.emit_batch(
+        Some(&actor.user_id),
+        vec![NewEvent {
+            kind: "customer.upsert".into(),
+            payload: json!({"customer": customer}),
+        }],
+    )?;
+
+    Ok(json!({"id": id}))
+}
+
+pub fn add_payment(
+    actor: &Actor,
+    store: &mut Store,
+    customer_id: &str,
+    amount_cents: i64,
+    method: &str,
+    note: &str,
+) -> Result<Value> {
+    auth::require(actor, Permission::CobrarFiado)?;
+
+    if amount_cents <= 0 {
+        return Err(CoreError::msg("El abono debe ser mayor que cero."));
+    }
+    let exists: i64 = store.conn.query_row(
+        "SELECT COUNT(*) FROM customers WHERE id = ?1",
+        params![customer_id],
+        |row| row.get(0),
+    )?;
+    if exists == 0 {
+        return Err(CoreError::msg("El cliente no existe."));
+    }
+    let payment_id = Uuid::now_v7().to_string();
+
+    store.emit_batch(
+        Some(&actor.user_id),
+        vec![NewEvent {
+            kind: "payment.received".into(),
+            payload: json!({
+                "id": payment_id,
+                "customer_id": customer_id,
+                "sale_id": null,
+                "amount_cents": amount_cents,
+                "method": method,
+                "note": note,
+                "created_at": now_ms(),
+                "device_id": store.device_id,
+            }),
+        }],
+    )?;
+
+    Ok(json!({"id": payment_id}))
+}
+
+pub fn grant_loan(
+    actor: &Actor,
+    store: &mut Store,
+    customer_id: &str,
+    amount_cents: i64,
+    due_at: Option<i64>,
+    note: &str,
+    from_cash: bool,
+) -> Result<Value> {
+    auth::require(actor, Permission::CrearCredito)?;
+
+    if amount_cents <= 0 {
+        return Err(CoreError::msg("El préstamo debe ser mayor que cero."));
+    }
+    let customer_name: String = store
+        .conn
+        .query_row(
+            "SELECT name FROM customers WHERE id = ?1",
+            params![customer_id],
+            |row| row.get(0),
+        )
+        .optional()?
+        .ok_or_else(|| CoreError::msg("El cliente no existe."))?;
+
+    let session = if from_cash {
+        Some(
+            open_session(store)?
+                .ok_or_else(|| CoreError::msg("No hay caja abierta."))?
+                .0,
+        )
+    } else {
+        None
+    };
+
+    let loan_id = Uuid::now_v7().to_string();
+    let now = now_ms();
+
+    let mut events = vec![NewEvent {
+        kind: "loan.granted".into(),
+        payload: json!({
+            "id": loan_id,
+            "customer_id": customer_id,
+            "amount_cents": amount_cents,
+            "due_at": due_at,
+            "note": note,
+            "from_cash": from_cash,
+            "created_at": now,
+            "device_id": store.device_id,
+        }),
+    }];
+
+    if let Some(session_id) = session {
+        events.push(NewEvent {
+            kind: "cash.moved".into(),
+            payload: json!({
+                "id": Uuid::now_v7().to_string(),
+                "session_id": session_id,
+                "kind": "out",
+                "amount_cents": amount_cents,
+                "reason": format!("Préstamo a {customer_name}"),
+                "created_at": now,
+                "device_id": store.device_id,
+            }),
+        });
+    }
+
+    store.emit_batch(Some(&actor.user_id), events)?;
+    Ok(json!({"id": loan_id}))
+}
+
+pub fn add_loan_payment(
+    actor: &Actor,
+    store: &mut Store,
+    loan_id: &str,
+    amount_cents: i64,
+    method: &str,
+    note: &str,
+    to_cash: bool,
+) -> Result<Value> {
+    auth::require(actor, Permission::CobrarFiado)?;
+
+    if amount_cents <= 0 {
+        return Err(CoreError::msg("El abono debe ser mayor que cero."));
+    }
+    let (amount, customer_name, paid): (i64, String, i64) = store
+        .conn
+        .query_row(
+            "SELECT l.amount_cents, c.name,
+                    COALESCE((SELECT SUM(p.amount_cents) FROM loan_payments p WHERE p.loan_id = l.id), 0)
+             FROM loans l JOIN customers c ON c.id = l.customer_id WHERE l.id = ?1",
+            params![loan_id],
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+        )
+        .optional()?
+        .ok_or_else(|| CoreError::msg("El préstamo no existe."))?;
+
+    let balance = amount - paid;
+    if balance <= 0 {
+        return Err(CoreError::msg("Este préstamo ya está liquidado."));
+    }
+    if amount_cents > balance {
+        return Err(CoreError::msg(format!(
+            "El abono es mayor al saldo pendiente ({}).",
+            balance
+        )));
+    }
+
+    let session = if to_cash {
+        Some(
+            open_session(store)?
+                .ok_or_else(|| CoreError::msg("No hay caja abierta."))?
+                .0,
+        )
+    } else {
+        None
+    };
+
+    let payment_id = Uuid::now_v7().to_string();
+    let now = now_ms();
+
+    let mut events = vec![NewEvent {
+        kind: "loan.payment".into(),
+        payload: json!({
+            "id": payment_id,
+            "loan_id": loan_id,
+            "amount_cents": amount_cents,
+            "method": method,
+            "note": note,
+            "created_at": now,
+            "device_id": store.device_id,
+        }),
+    }];
+
+    if let Some(session_id) = session {
+        events.push(NewEvent {
+            kind: "cash.moved".into(),
+            payload: json!({
+                "id": Uuid::now_v7().to_string(),
+                "session_id": session_id,
+                "kind": "in",
+                "amount_cents": amount_cents,
+                "reason": format!("Abono de préstamo: {customer_name}"),
+                "created_at": now,
+                "device_id": store.device_id,
+            }),
+        });
+    }
+
+    store.emit_batch(Some(&actor.user_id), events)?;
+    Ok(json!({"id": payment_id, "balance_cents": balance - amount_cents}))
+}

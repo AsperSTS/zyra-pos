@@ -1,0 +1,328 @@
+//! Pruebas de autenticación, roles, actor y seguridad (R47–R50, R59, R60, R64).
+
+use pos_core::auth::{self, Actor, Permission, Role};
+use pos_core::error::CoreError;
+use pos_core::ops::{self, ProductInput};
+use pos_core::store::Store;
+
+#[test]
+fn cajero_que_intenta_entrada_stock_da_error_de_permiso() {
+    // R47, R48: Cajero no tiene permiso para entrada_stock
+    let mut store = Store::open_memory("Caja").unwrap();
+    let cajero = Actor::new("usr_cajero", "JUANA", Role::Cashier, pos_core::now_ms());
+
+    let err = ops::add_stock(&cajero, &mut store, "prod_1", 5000, "compra", "nota");
+    assert!(
+        matches!(err, Err(CoreError::Permission(_))),
+        "Se esperaba CoreError::Permission pero fue: {err:?}"
+    );
+}
+
+#[test]
+fn dueno_que_cancela_sin_reautenticarse_da_error_de_step_up() {
+    // R60: Cancelar venta es operación riesgosa y exige step-up reciente (<= 60s)
+    let mut store = Store::open_memory("Caja").unwrap();
+    let dueno_sin_step_up = Actor::new("usr_dueno", "DUEÑO", Role::Owner, pos_core::now_ms());
+
+    let err = ops::cancel_sale(&dueno_sin_step_up, &mut store, "sale_1", "error");
+    assert!(
+        matches!(err, Err(CoreError::StepUpRequired)),
+        "Se esperaba CoreError::StepUpRequired pero fue: {err:?}"
+    );
+}
+
+#[test]
+fn dueno_que_cancela_tras_reautenticarse_tiene_exito() {
+    // R60: Con step-up reciente, la operación riesgosa se valida
+    let mut store = Store::open_memory("Caja").unwrap();
+    let now = pos_core::now_ms();
+    let dueno = Actor::new("usr_dueno", "DUEÑO", Role::Owner, now).with_step_up(now);
+
+    // Creamos un producto y una venta para cancelar
+    let prod = ops::upsert_product(
+        &dueno,
+        &mut store,
+        ProductInput {
+            id: Some("prod_1".to_string()),
+            barcode: Some("7501000000001".to_string()),
+            internal_code: None,
+            name: "SABRITAS".to_string(),
+            category: None,
+            price_cents: 1800,
+            cost_cents: Some(1000),
+            unit: Some("PIEZA".to_string()),
+            stock_min_milli: Some(1000),
+            active: Some(true),
+            barcodes: None,
+            initial_stock_milli: Some(10_000),
+        },
+    )
+    .unwrap();
+    let prod_id = prod["id"].as_str().unwrap();
+
+    let sale = ops::create_sale(
+        &dueno,
+        &mut store,
+        ops::SaleInput {
+            items: vec![ops::SaleItemInput {
+                product_id: Some(prod_id.to_string()),
+                code: None,
+                name: None,
+                qty_milli: 1000,
+                unit_price_cents: 1800,
+                discount_cents: None,
+            }],
+            payment_method: "efectivo".to_string(),
+            paid_cents: 2000,
+            customer_id: None,
+            discount_cents: 0,
+            note: String::new(),
+        },
+    )
+    .unwrap();
+    let sale_id = sale["id"].as_str().unwrap();
+
+    let cancel = ops::cancel_sale(&dueno, &mut store, sale_id, "cliente se arrepintió");
+    assert!(cancel.is_ok(), "Falló la cancelación: {cancel:?}");
+}
+
+#[test]
+fn sesion_expira_tras_15_minutos_sin_actividad() {
+    // R59: Sesión inactiva por más de 15 minutos expira
+    let now = 1_000_000_000_000i64;
+    let mut actor = Actor::new("usr_1", "MARIA", Role::Cashier, now);
+
+    assert!(auth::require_at(&actor, Permission::Vender, now).is_ok());
+
+    // 14 minutos después: todavía válida
+    let t_14min = now + (14 * 60 * 1000);
+    assert!(auth::require_at(&actor, Permission::Vender, t_14min).is_ok());
+
+    // 16 minutos después sin actividad: expirada
+    let t_16min = now + (16 * 60 * 1000);
+    let err = auth::require_at(&actor, Permission::Vender, t_16min);
+    assert!(matches!(err, Err(CoreError::SessionExpired)));
+
+    // Si hubo actividad (touch), se renueva
+    actor.touch(t_14min);
+    assert!(auth::require_at(&actor, Permission::Vender, t_16min).is_ok());
+}
+
+#[test]
+fn step_up_expira_a_los_60_segundos() {
+    // R60: Reautenticación válida por 60 segundos
+    let now = 1_000_000_000_000i64;
+    let actor = Actor::new("usr_1", "DUEÑA", Role::Owner, now).with_step_up(now);
+
+    assert!(auth::require_at(&actor, Permission::CancelarVenta, now + 30_000).is_ok());
+
+    let err = auth::require_at(&actor, Permission::CancelarVenta, now + 65_000);
+    assert!(matches!(err, Err(CoreError::StepUpRequired)));
+}
+
+#[test]
+fn setup_inicial_crea_dueno_y_bloquea_segundo_setup() {
+    // R47, R50: Primer arranque crea el dueño con PIN elegido (no fijo)
+    let mut store = Store::open_memory("Caja").unwrap();
+
+    let owner = ops::setup_initial_owner(&mut store, "Zyra", Some("ZYRA"), "8306").unwrap();
+    assert_eq!(owner.name, "ZYRA");
+    assert_eq!(owner.role, Role::Owner);
+
+    // Un segundo intento de setup debe fallar
+    let second = ops::setup_initial_owner(&mut store, "Otro", Some("OTRO"), "9417");
+    assert!(matches!(second, Err(CoreError::Auth(_))));
+}
+
+#[test]
+fn bloqueo_por_fuerza_bruta_tras_cinco_intentos_fallidos() {
+    // R50: 5 intentos fallidos bloquean por 5 minutos
+    let mut store = Store::open_memory("Caja").unwrap();
+    ops::setup_initial_owner(&mut store, "ADMIN", None, "8306").unwrap();
+
+    for _ in 0..auth::MAX_FAILED_ATTEMPTS {
+        let err = ops::login(&mut store, "ADMIN", "9999", "dev_1");
+        assert!(matches!(err, Err(CoreError::Auth(_))));
+    }
+
+    // El sexto intento devuelve AccountLocked aunque el PIN sea correcto
+    let err_locked = ops::login(&mut store, "ADMIN", "8306", "dev_1");
+    assert!(
+        matches!(err_locked, Err(CoreError::AccountLocked)),
+        "Se esperaba CoreError::AccountLocked pero fue: {err_locked:?}"
+    );
+}
+
+#[test]
+fn login_correcto_limpia_intentos_fallidos() {
+    // R50: Un acceso correcto resetea los intentos acumulados
+    let mut store = Store::open_memory("Caja").unwrap();
+    ops::setup_initial_owner(&mut store, "ADMIN", None, "8306").unwrap();
+
+    for _ in 0..3 {
+        let _ = ops::login(&mut store, "ADMIN", "9999", "dev_1");
+    }
+
+    let ok = ops::login(&mut store, "ADMIN", "8306", "dev_1");
+    assert!(ok.is_ok());
+
+    let failures = auth::recent_failures(&store.conn, "ADMIN", pos_core::now_ms()).unwrap();
+    assert_eq!(failures, 0);
+}
+
+#[test]
+fn intento_con_usuario_inexistente_da_el_mismo_error_que_pin_malo() {
+    // No debe revelar si el usuario existe o no
+    let mut store = Store::open_memory("Caja").unwrap();
+    ops::setup_initial_owner(&mut store, "ADMIN", None, "8306").unwrap();
+
+    let err_inexistente = ops::login(&mut store, "NO_EXISTE", "8306", "dev_1");
+    let err_pin_malo = ops::login(&mut store, "ADMIN", "9999", "dev_1");
+
+    match (err_inexistente, err_pin_malo) {
+        (Err(CoreError::Auth(msg1)), Err(CoreError::Auth(msg2))) => {
+            assert_eq!(msg1, "Usuario o PIN incorrectos.");
+            assert_eq!(msg2, "Usuario o PIN incorrectos.");
+        }
+        other => panic!("Esperado Auth en ambos pero fue: {other:?}"),
+    }
+}
+
+#[test]
+fn rechaza_pines_debiles_y_de_longitud_incorrecta() {
+    // R50: Exactamente 4 dígitos y rechazar obvios
+    for bad in &["123", "12345", "abcd", ""] {
+        assert!(
+            matches!(auth::validate_pin(bad), Err(CoreError::Auth(_))),
+            "Debe fallar para {bad}"
+        );
+    }
+
+    for weak in &["0000", "1234", "1111", "4321"] {
+        assert!(
+            matches!(auth::validate_pin(weak), Err(CoreError::WeakPin(_))),
+            "Debe fallar como débil para {weak}"
+        );
+    }
+}
+
+#[test]
+fn dos_usuarios_con_el_mismo_pin_tienen_hashes_distintos() {
+    // R50: Sal aleatoria en PBKDF2
+    let (h1, s1) = auth::hash_pin("8306", None);
+    let (h2, s2) = auth::hash_pin("8306", None);
+
+    assert_ne!(s1, s2);
+    assert_ne!(h1, h2);
+    assert!(auth::verify_pin("8306", &auth::format_pin_hash(&h1, &s1)));
+    assert!(auth::verify_pin("8306", &auth::format_pin_hash(&h2, &s2)));
+}
+
+#[test]
+fn no_se_puede_desactivar_al_unico_administrador() {
+    // R47: Desactivar al único admin dejaría el sistema sin administración
+    let mut store = Store::open_memory("Caja").unwrap();
+    let owner = ops::setup_initial_owner(&mut store, "Zyra", None, "8306").unwrap();
+
+    let err = ops::set_user_active(&owner, &mut store, &owner.user_id, false);
+    assert!(matches!(err, Err(CoreError::Auth(_))));
+}
+
+#[test]
+fn cajero_puede_hacer_alta_rapida_pero_no_editar_producto() {
+    // R47: Cajero puede alta_rapida_producto pero no editar_producto
+    let mut store = Store::open_memory("Caja").unwrap();
+    let cajero = Actor::new("usr_caj", "JUANA", Role::Cashier, pos_core::now_ms());
+
+    // Alta rápida (nuevo producto): Permitida
+    let prod = ops::upsert_product(
+        &cajero,
+        &mut store,
+        ProductInput {
+            id: Some("prod_nuevo".to_string()),
+            barcode: Some("7501000000099".to_string()),
+            internal_code: None,
+            name: "CHICLE".to_string(),
+            category: None,
+            price_cents: 200,
+            cost_cents: Some(100),
+            unit: Some("PIEZA".to_string()),
+            stock_min_milli: Some(1000),
+            active: Some(true),
+            barcodes: None,
+            initial_stock_milli: None,
+        },
+    );
+    assert!(prod.is_ok(), "El cajero debe poder hacer alta rápida");
+
+    // Edición de producto existente: Prohibida para cajero
+    let edit = ops::upsert_product(
+        &cajero,
+        &mut store,
+        ProductInput {
+            id: Some("prod_nuevo".to_string()),
+            barcode: Some("7501000000099".to_string()),
+            internal_code: None,
+            name: "CHICLE MENTA".to_string(),
+            category: None,
+            price_cents: 300,
+            cost_cents: Some(100),
+            unit: Some("PIEZA".to_string()),
+            stock_min_milli: Some(1000),
+            active: Some(true),
+            barcodes: None,
+            initial_stock_milli: None,
+        },
+    );
+    assert!(
+        matches!(edit, Err(CoreError::Permission(_))),
+        "Cajero no debe poder editar productos existentes"
+    );
+}
+
+#[test]
+fn login_emite_auth_session_started_con_actor_id() {
+    // R49, R64: Todo login emite auth.session_started firmado con actor_id
+    let mut store = Store::open_memory("Caja").unwrap();
+    let owner = ops::setup_initial_owner(&mut store, "ZYRA", None, "8306").unwrap();
+
+    let logged = ops::login(&mut store, "ZYRA", "8306", "dispositivo_1").unwrap();
+    assert_eq!(logged.user_id, owner.user_id);
+
+    let events = store.all_events().unwrap();
+    let session_ev = events
+        .iter()
+        .rfind(|e| e.kind == "auth.session_started")
+        .unwrap();
+    assert_eq!(session_ev.actor_id, owner.user_id);
+    assert_eq!(session_ev.payload["user_id"], owner.user_id);
+    assert_eq!(session_ev.payload["device_id"], "dispositivo_1");
+}
+
+#[test]
+fn cambiar_el_propio_pin_exige_el_actual_a_un_cajero_pero_no_al_admin() {
+    // R47, R50: Cajero debe validar su PIN actual; Admin puede resetearlo sin saberlo
+    let mut store = Store::open_memory("Caja").unwrap();
+    let admin = ops::setup_initial_owner(&mut store, "ADMIN", None, "8306").unwrap();
+
+    let cajero_res =
+        ops::create_user(&admin, &mut store, "Pedro", "PEDRO", "5678", Role::Cashier).unwrap();
+    let cajero_id = cajero_res["id"].as_str().unwrap();
+    let cajero = Actor::new(cajero_id, "PEDRO", Role::Cashier, pos_core::now_ms());
+
+    // Cajero intenta cambiar su PIN con PIN actual erróneo
+    let err_pin = ops::change_pin(&cajero, &mut store, cajero_id, "9417", Some("0000"));
+    assert!(matches!(err_pin, Err(CoreError::Auth(_))));
+
+    // Cajero cambia su PIN con PIN actual correcto
+    let ok_cajero = ops::change_pin(&cajero, &mut store, cajero_id, "9417", Some("5678"));
+    assert!(ok_cajero.is_ok());
+
+    // Admin cambia el PIN del cajero sin saber el actual
+    let ok_admin = ops::change_pin(&admin, &mut store, cajero_id, "7295", None);
+    assert!(ok_admin.is_ok());
+
+    // Cajero ahora entra con el nuevo PIN
+    let login_nuevo = ops::login(&mut store, "PEDRO", "7295", "dev_1");
+    assert!(login_nuevo.is_ok());
+}

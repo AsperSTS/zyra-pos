@@ -93,7 +93,9 @@ pub fn apply(conn: &Connection, event: &Event) -> Result<()> {
         // Usuarios y configuración
         "user.created" => users::apply_user_created(conn, event),
         "user.updated" => users::apply_user_updated(conn, event),
-        "session.started" => users::apply_session_started(conn, event),
+        "user.pin_changed" => users::apply_user_pin_changed(conn, event),
+        "user.deactivated" => users::apply_user_deactivated(conn, event),
+        "auth.session_started" | "session.started" => users::apply_session_started(conn, event),
         "session.ended" => users::apply_session_ended(conn, event),
         "device.revoked" => users::apply_device_revocation(conn, event),
         "settings.updated" => users::apply_setting_updated(conn, event),

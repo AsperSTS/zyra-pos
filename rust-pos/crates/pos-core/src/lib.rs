@@ -3,6 +3,7 @@
 //! No depende de Tauri ni de ninguna UI. La fuente de verdad es un log de
 //! eventos inmutable; el estado (stock, saldos, ventas) se deriva de él.
 
+pub mod auth;
 pub mod clock;
 pub mod db;
 pub mod dto;
@@ -18,8 +19,9 @@ pub mod seed;
 pub mod store;
 pub mod text;
 
+pub use auth::{Actor, Permission, Role};
 pub use clock::{Clock, FixedClock, SystemClock};
-pub use error::{Error, Result};
+pub use error::{CoreError, Error, Result};
 pub use events::{EventEnvelope, EventKind, NewEvent};
 pub use model::Event;
 pub use money::{allocate, line_total, percent_off, split_installments, Cents, Milli};
@@ -28,11 +30,7 @@ pub use text::{clean, normalize_barcode, search_key, similar, strip_accents, tit
 
 /// Milisegundos desde la época. Se usa en todo el sistema para fechas.
 pub fn now_ms() -> i64 {
-    use std::time::{SystemTime, UNIX_EPOCH};
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_millis() as i64)
-        .unwrap_or(0)
+    clock::SystemClock.now_ms()
 }
 
 /// Normaliza un texto para buscar: minúsculas, sin acentos, sin espacios extra.

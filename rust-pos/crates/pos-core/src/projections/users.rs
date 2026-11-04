@@ -14,14 +14,20 @@ pub fn apply_user_created(conn: &Connection, event: &Event) -> Result<()> {
         .and_then(Value::as_str)
         .ok_or_else(|| Error::msg("falta user_id"))?;
     let name = p.get("name").and_then(Value::as_str).unwrap_or("");
-    let username = p.get("username").and_then(Value::as_str).unwrap_or("");
+    let username = p.get("username").and_then(Value::as_str).unwrap_or(name);
     let role = p.get("role").and_then(Value::as_str).unwrap_or("cajero");
     let pin_hash = p.get("pin_hash").and_then(Value::as_str).unwrap_or("");
     let active = p.get("active").and_then(Value::as_bool).unwrap_or(true) as i64;
 
     conn.execute(
-        "INSERT OR IGNORE INTO users (id, name, username, role, pin_hash, active, created_at)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+        "INSERT INTO users (id, name, username, role, pin_hash, active, created_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
+         ON CONFLICT(id) DO UPDATE SET
+            name = CASE WHEN excluded.name != '' THEN excluded.name ELSE users.name END,
+            username = CASE WHEN excluded.username != '' THEN excluded.username ELSE users.username END,
+            role = CASE WHEN excluded.role != '' THEN excluded.role ELSE users.role END,
+            pin_hash = CASE WHEN excluded.pin_hash != '' THEN excluded.pin_hash ELSE users.pin_hash END,
+            active = excluded.active",
         params![id, name, username, role, pin_hash, active, event.created_at],
     )?;
     Ok(())
@@ -39,6 +45,12 @@ pub fn apply_user_updated(conn: &Connection, event: &Event) -> Result<()> {
         conn.execute(
             "UPDATE users SET name = ?1 WHERE id = ?2",
             params![name, id],
+        )?;
+    }
+    if let Some(username) = p.get("username").and_then(Value::as_str) {
+        conn.execute(
+            "UPDATE users SET username = ?1 WHERE id = ?2",
+            params![username, id],
         )?;
     }
     if let Some(role) = p.get("role").and_then(Value::as_str) {
@@ -59,6 +71,39 @@ pub fn apply_user_updated(conn: &Connection, event: &Event) -> Result<()> {
             params![active as i64, id],
         )?;
     }
+    Ok(())
+}
+
+pub fn apply_user_pin_changed(conn: &Connection, event: &Event) -> Result<()> {
+    let p = &event.payload;
+    let id = p
+        .get("user_id")
+        .or_else(|| p.get("id"))
+        .and_then(Value::as_str)
+        .ok_or_else(|| Error::msg("falta user_id"))?;
+    let pin_hash = p
+        .get("pin_hash")
+        .and_then(Value::as_str)
+        .ok_or_else(|| Error::msg("falta pin_hash"))?;
+
+    conn.execute(
+        "INSERT INTO users (id, name, username, role, pin_hash, active, created_at)
+         VALUES (?1, '', '', 'cajero', ?2, 1, ?3)
+         ON CONFLICT(id) DO UPDATE SET pin_hash = excluded.pin_hash",
+        params![id, pin_hash, event.created_at],
+    )?;
+    Ok(())
+}
+
+pub fn apply_user_deactivated(conn: &Connection, event: &Event) -> Result<()> {
+    let p = &event.payload;
+    let id = p
+        .get("user_id")
+        .or_else(|| p.get("id"))
+        .and_then(Value::as_str)
+        .ok_or_else(|| Error::msg("falta user_id"))?;
+
+    conn.execute("UPDATE users SET active = 0 WHERE id = ?1", params![id])?;
     Ok(())
 }
 

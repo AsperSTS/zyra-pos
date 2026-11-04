@@ -360,6 +360,15 @@ CREATE TABLE IF NOT EXISTS sessions_log (
     ended_at   INTEGER
 );
 
+-- Bloqueo local por intentos fallidos de autenticación (no es evento, no se sincroniza)
+CREATE TABLE IF NOT EXISTS login_attempts (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    username   TEXT NOT NULL,
+    success    INTEGER NOT NULL,
+    attempt_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS ix_login_attempts_user ON login_attempts(username, attempt_at);
+
 -- Seguridad y aislamiento de dispositivos
 CREATE TABLE IF NOT EXISTS device_revocations (
     device_id  TEXT PRIMARY KEY,

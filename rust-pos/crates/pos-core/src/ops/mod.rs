@@ -1,0 +1,19 @@
+//! Operaciones de negocio agrupadas por dominio.
+//!
+//! Toda operación recibe `&Actor` como primer parámetro (o crea la sesión en `login`),
+//! verifica los permisos en el núcleo (R48), y emite eventos inmutables que llevan `actor_id` (R49).
+
+pub mod cash;
+pub mod catalog;
+pub mod loans;
+pub mod sales;
+pub mod users;
+
+pub use cash::{add_cash_move, add_expense, close_cash, open_cash, open_session};
+pub use catalog::{add_stock, upsert_product, BarcodeInput, ProductInput};
+pub use loans::{add_loan_payment, add_payment, grant_loan, upsert_customer, CustomerInput};
+pub use sales::{
+    cancel_sale, create_sale, SaleInput, SaleItemInput, PAYMENT_CARD, PAYMENT_CASH, PAYMENT_CREDIT,
+    PAYMENT_TRANSFER,
+};
+pub use users::{change_pin, create_user, login, set_user_active, setup_initial_owner, step_up};

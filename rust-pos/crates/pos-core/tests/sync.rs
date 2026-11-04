@@ -5,9 +5,16 @@ use pos_core::ops::{
     cancel_sale, create_sale, upsert_product, BarcodeInput, ProductInput, SaleInput, SaleItemInput,
 };
 use pos_core::store::Store;
+use pos_core::Actor;
+
+fn actor() -> Actor {
+    Actor::system()
+}
 
 fn product(store: &mut Store, name: &str, barcode: &str, price: i64, stock: i64) -> String {
+    let act = actor();
     let value = upsert_product(
+        &act,
         store,
         ProductInput {
             id: None,
@@ -29,12 +36,14 @@ fn product(store: &mut Store, name: &str, barcode: &str, price: i64, stock: i64)
 }
 
 fn sell(store: &mut Store, product_id: &str, qty: i64, method: &str, paid: i64) -> String {
+    let act = actor();
     let paid = if method == "efectivo" {
         paid.max(qty * 1000)
     } else {
         paid
     };
     let value = create_sale(
+        &act,
         store,
         SaleInput {
             items: vec![SaleItemInput {
@@ -170,8 +179,10 @@ fn el_ultimo_precio_gana_y_ambos_quedan_iguales() {
     let product_id = product(&mut a, "CHOCOLATE", "7501000000005", 1200, 5);
     exchange(&mut a, &mut b);
 
+    let act = actor();
     // A cambia el precio y luego B lo cambia después: gana B.
     upsert_product(
+        &act,
         &mut a,
         ProductInput {
             id: Some(product_id.clone()),
@@ -193,6 +204,7 @@ fn el_ultimo_precio_gana_y_ambos_quedan_iguales() {
     std::thread::sleep(std::time::Duration::from_millis(3));
 
     upsert_product(
+        &act,
         &mut b,
         ProductInput {
             id: Some(product_id.clone()),
@@ -245,7 +257,8 @@ fn cancelar_devuelve_el_stock_y_se_sincroniza() {
     let sale_id = sell(&mut a, &product_id, 4, "efectivo", 3200);
 
     assert_eq!(stock(&a, &product_id), 6000);
-    cancel_sale(&mut a, &sale_id, "prueba").unwrap();
+    let act = actor();
+    cancel_sale(&act, &mut a, &sale_id, "prueba").unwrap();
     assert_eq!(stock(&a, &product_id), 10000);
 
     exchange(&mut a, &mut b);

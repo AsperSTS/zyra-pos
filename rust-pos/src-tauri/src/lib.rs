@@ -13,7 +13,7 @@ use std::time::Duration;
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
 use pos_core::now_ms;
 use pos_core::ops::{self, CustomerInput, ProductInput, SaleInput};
-use pos_core::{dto, seed, Event, Store};
+use pos_core::{dto, seed, Actor, Event, Store};
 use rusqlite::{params, Connection};
 use security::{PendingPairing, ReplayGuard};
 use serde::Deserialize;
@@ -151,16 +151,21 @@ fn find_product(state: State<'_, Arc<AppState>>, code: String) -> Result<Value, 
     Ok(json!(dto::find_product(&store.conn, &code)?))
 }
 
+fn current_actor() -> Actor {
+    Actor::system()
+}
+
 #[tauri::command]
 fn save_product(state: State<'_, Arc<AppState>>, input: ProductInput) -> Result<Value, String> {
     let mut store = state.store.lock().map_err(|e| e.to_string())?;
-    Ok(ops::upsert_product(&mut store, input)?)
+    Ok(ops::upsert_product(&current_actor(), &mut store, input)?)
 }
 
 #[tauri::command]
 fn add_stock(state: State<'_, Arc<AppState>>, input: StockInput) -> Result<Value, String> {
     let mut store = state.store.lock().map_err(|e| e.to_string())?;
     Ok(ops::add_stock(
+        &current_actor(),
         &mut store,
         &input.product_id,
         input.delta_milli,
@@ -172,7 +177,7 @@ fn add_stock(state: State<'_, Arc<AppState>>, input: StockInput) -> Result<Value
 #[tauri::command]
 fn create_sale(state: State<'_, Arc<AppState>>, input: SaleInput) -> Result<Value, String> {
     let mut store = state.store.lock().map_err(|e| e.to_string())?;
-    Ok(ops::create_sale(&mut store, input)?)
+    Ok(ops::create_sale(&current_actor(), &mut store, input)?)
 }
 
 #[tauri::command]
@@ -182,7 +187,12 @@ fn cancel_sale(
     reason: String,
 ) -> Result<Value, String> {
     let mut store = state.store.lock().map_err(|e| e.to_string())?;
-    Ok(ops::cancel_sale(&mut store, &id, &reason)?)
+    Ok(ops::cancel_sale(
+        &current_actor(),
+        &mut store,
+        &id,
+        &reason,
+    )?)
 }
 
 #[tauri::command]
@@ -211,13 +221,14 @@ fn list_customers(state: State<'_, Arc<AppState>>, query: String) -> Result<Valu
 #[tauri::command]
 fn save_customer(state: State<'_, Arc<AppState>>, input: CustomerInput) -> Result<Value, String> {
     let mut store = state.store.lock().map_err(|e| e.to_string())?;
-    Ok(ops::upsert_customer(&mut store, input)?)
+    Ok(ops::upsert_customer(&current_actor(), &mut store, input)?)
 }
 
 #[tauri::command]
 fn add_payment(state: State<'_, Arc<AppState>>, input: PaymentInput) -> Result<Value, String> {
     let mut store = state.store.lock().map_err(|e| e.to_string())?;
     Ok(ops::add_payment(
+        &current_actor(),
         &mut store,
         &input.customer_id,
         input.amount_cents,
@@ -236,6 +247,7 @@ fn cash_status(state: State<'_, Arc<AppState>>) -> Result<Value, String> {
 fn open_cash(state: State<'_, Arc<AppState>>, input: CashOpenInput) -> Result<Value, String> {
     let mut store = state.store.lock().map_err(|e| e.to_string())?;
     Ok(ops::open_cash(
+        &current_actor(),
         &mut store,
         input.opening_cents,
         &input.note,
@@ -246,6 +258,7 @@ fn open_cash(state: State<'_, Arc<AppState>>, input: CashOpenInput) -> Result<Va
 fn close_cash(state: State<'_, Arc<AppState>>, input: CashCloseInput) -> Result<Value, String> {
     let mut store = state.store.lock().map_err(|e| e.to_string())?;
     Ok(ops::close_cash(
+        &current_actor(),
         &mut store,
         input.counted_cents,
         &input.note,
@@ -256,6 +269,7 @@ fn close_cash(state: State<'_, Arc<AppState>>, input: CashCloseInput) -> Result<
 fn add_cash_move(state: State<'_, Arc<AppState>>, input: CashMoveInput) -> Result<Value, String> {
     let mut store = state.store.lock().map_err(|e| e.to_string())?;
     Ok(ops::add_cash_move(
+        &current_actor(),
         &mut store,
         &input.kind,
         input.amount_cents,
@@ -267,6 +281,7 @@ fn add_cash_move(state: State<'_, Arc<AppState>>, input: CashMoveInput) -> Resul
 fn add_expense(state: State<'_, Arc<AppState>>, input: ExpenseInput) -> Result<Value, String> {
     let mut store = state.store.lock().map_err(|e| e.to_string())?;
     Ok(ops::add_expense(
+        &current_actor(),
         &mut store,
         &input.category,
         input.amount_cents,
@@ -329,6 +344,7 @@ fn loan_totals(state: State<'_, Arc<AppState>>) -> Result<Value, String> {
 fn grant_loan(state: State<'_, Arc<AppState>>, input: LoanInput) -> Result<Value, String> {
     let mut store = state.store.lock().map_err(|e| e.to_string())?;
     Ok(ops::grant_loan(
+        &current_actor(),
         &mut store,
         &input.customer_id,
         input.amount_cents,
@@ -345,6 +361,7 @@ fn add_loan_payment(
 ) -> Result<Value, String> {
     let mut store = state.store.lock().map_err(|e| e.to_string())?;
     Ok(ops::add_loan_payment(
+        &current_actor(),
         &mut store,
         &input.loan_id,
         input.amount_cents,
@@ -1390,6 +1407,7 @@ mod e2e {
             .query_row("SELECT id FROM products LIMIT 1", [], |r| r.get(0))
             .unwrap();
         ops::add_stock(
+            &current_actor(),
             &mut phone.store.lock().unwrap(),
             &product_id,
             2000,

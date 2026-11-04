@@ -59,9 +59,11 @@ fn sell(args: &[String]) -> Result<Value, String> {
         .ok_or_else(|| "no hay productos".to_string())?;
     let product_id = product["id"].as_str().unwrap().to_string();
 
+    let actor = pos_core::Actor::system();
     let stock = product["stock_milli"].as_i64().unwrap_or(0);
     if stock < count * 1000 {
         add_stock(
+            &actor,
             &mut store,
             &product_id,
             (count * 1000) - stock + 5000,
@@ -73,6 +75,7 @@ fn sell(args: &[String]) -> Result<Value, String> {
 
     let price = product["price_cents"].as_i64().unwrap_or(0);
     let sale = create_sale(
+        &actor,
         &mut store,
         SaleInput {
             items: vec![SaleItemInput {
