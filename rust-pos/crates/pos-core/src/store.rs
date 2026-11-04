@@ -4,6 +4,7 @@
 //! Ambos pasan por la misma proyección, así que el estado final no depende de
 //! quién llegó primero.
 
+use std::fs;
 use std::path::Path;
 use std::sync::Arc;
 
@@ -51,10 +52,19 @@ impl Store {
         name: &str,
         clock: Arc<dyn Clock>,
     ) -> Result<Self> {
-        let conn = Connection::open(path)?;
+        let path_ref = path.as_ref();
+        if path_ref.exists() && fs::metadata(path_ref).map(|m| m.len() > 0).unwrap_or(false) {
+            let probe =
+                Connection::open_with_flags(path_ref, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+            let check: String = probe.query_row("PRAGMA quick_check", [], |r| r.get(0))?;
+            if check != "ok" {
+                return Err(Error::msg(format!("Base de datos dañada: {check}")));
+            }
+        }
+        let conn = Connection::open(path_ref)?;
         db::configure(&conn)?;
         db::migrate(&conn)?;
-        Self::finish(conn, name, clock)
+        Self::finish_conn(conn, name, clock)
     }
 
     pub fn open_memory(name: &str) -> Result<Self> {
@@ -65,10 +75,10 @@ impl Store {
         let conn = Connection::open_in_memory()?;
         db::configure(&conn)?;
         db::migrate(&conn)?;
-        Self::finish(conn, name, clock)
+        Self::finish_conn(conn, name, clock)
     }
 
-    fn finish(conn: Connection, name: &str, clock: Arc<dyn Clock>) -> Result<Self> {
+    pub fn finish_conn(conn: Connection, name: &str, clock: Arc<dyn Clock>) -> Result<Self> {
         let device_id = match meta_get(&conn, "device_id")? {
             Some(id) => id,
             None => {
@@ -526,7 +536,7 @@ pub fn hash_event(prev: &str, device: &str, seq: i64, kind: &str, payload: &str)
     hex::encode(hasher.finalize())
 }
 
-fn meta_get(conn: &Connection, key: &str) -> Result<Option<String>> {
+pub fn meta_get(conn: &Connection, key: &str) -> Result<Option<String>> {
     let value = conn
         .query_row(
             "SELECT value FROM meta WHERE key = ?1",
@@ -537,7 +547,7 @@ fn meta_get(conn: &Connection, key: &str) -> Result<Option<String>> {
     Ok(value)
 }
 
-fn meta_set(conn: &Connection, key: &str, value: &str) -> Result<()> {
+pub fn meta_set(conn: &Connection, key: &str, value: &str) -> Result<()> {
     conn.execute(
         "INSERT INTO meta (key, value) VALUES (?1, ?2)
          ON CONFLICT(key) DO UPDATE SET value = excluded.value",

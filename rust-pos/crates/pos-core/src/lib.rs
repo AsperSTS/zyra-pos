@@ -4,6 +4,7 @@
 //! eventos inmutable; el estado (stock, saldos, ventas) se deriva de él.
 
 pub mod auth;
+pub mod backup;
 pub mod clock;
 pub mod db;
 pub mod dto;

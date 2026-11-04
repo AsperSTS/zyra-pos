@@ -4,6 +4,8 @@ use thiserror::Error;
 pub enum CoreError {
     #[error("base de datos: {0}")]
     Sqlite(#[from] rusqlite::Error),
+    #[error("archivos: {0}")]
+    Io(#[from] std::io::Error),
     #[error("datos: {0}")]
     Json(#[from] serde_json::Error),
     #[error("permiso denegado: {0}")]
