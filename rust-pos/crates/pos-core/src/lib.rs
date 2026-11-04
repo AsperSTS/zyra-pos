@@ -7,6 +7,7 @@ pub mod clock;
 pub mod db;
 pub mod dto;
 pub mod error;
+pub mod events;
 pub mod hlc;
 pub mod model;
 pub mod money;
@@ -17,6 +18,7 @@ pub mod store;
 
 pub use clock::{Clock, FixedClock, SystemClock};
 pub use error::{Error, Result};
+pub use events::{EventEnvelope, EventKind, NewEvent};
 pub use model::Event;
 pub use money::{allocate, line_total, percent_off, split_installments, Cents, Milli};
 pub use store::Store;
