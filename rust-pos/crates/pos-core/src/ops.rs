@@ -317,7 +317,7 @@ pub fn cancel_sale(store: &mut Store, sale_id: &str, reason: &str) -> Result<Val
     let status = store
         .conn
         .query_row(
-            "SELECT status FROM sales WHERE id = ?1",
+            "SELECT CASE WHEN EXISTS (SELECT 1 FROM sale_cancellations WHERE sale_id = ?1) THEN 'cancelada' ELSE status END FROM sales WHERE id = ?1",
             params![sale_id],
             |row| row.get::<_, String>(0),
         )
@@ -422,7 +422,9 @@ pub fn close_cash(store: &mut Store, counted_cents: i64, note: &str) -> Result<V
     let cash_sales: i64 = store.conn.query_row(
         "SELECT COALESCE(SUM(total_cents), 0) FROM sales
          WHERE device_id = ?1 AND payment_method = 'efectivo'
-           AND status = 'cerrada' AND created_at >= ?2",
+           AND status = 'cerrada'
+           AND NOT EXISTS (SELECT 1 FROM sale_cancellations sc WHERE sc.sale_id = sales.id)
+           AND created_at >= ?2",
         params![store.device_id, opened_at],
         |row| row.get(0),
     )?;
@@ -515,9 +517,10 @@ fn open_session(store: &Store) -> Result<Option<(String, i64, i64)>> {
     let open = store
         .conn
         .query_row(
-            "SELECT id, opened_at, opening_cents FROM cash_sessions
-             WHERE device_id = ?1 AND closed_at IS NULL
-             ORDER BY opened_at DESC LIMIT 1",
+            "SELECT cs.id, cs.opened_at, cs.opening_cents FROM cash_sessions cs
+             WHERE cs.device_id = ?1
+               AND NOT EXISTS (SELECT 1 FROM cash_closes cc WHERE cc.session_id = cs.id)
+             ORDER BY cs.opened_at DESC LIMIT 1",
             params![store.device_id],
             |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
         )

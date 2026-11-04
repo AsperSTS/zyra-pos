@@ -1,0 +1,91 @@
+//! Consultas de lectura para el catálogo de productos.
+
+use rusqlite::{params, Connection, Row};
+use serde_json::{json, Value};
+
+use crate::error::Result;
+use crate::normalize;
+
+fn product_row(row: &Row<'_>) -> rusqlite::Result<Value> {
+    let barcodes: String = row.get(11)?;
+    Ok(json!({
+        "id": row.get::<_, String>(0)?,
+        "barcode": row.get::<_, String>(1)?,
+        "internal_code": row.get::<_, Option<String>>(2)?,
+        "name": row.get::<_, String>(3)?,
+        "category": row.get::<_, String>(4)?,
+        "price_cents": row.get::<_, i64>(5)?,
+        "cost_cents": row.get::<_, Option<i64>>(6)?,
+        "unit": row.get::<_, String>(7)?,
+        "stock_min_milli": row.get::<_, i64>(8)?,
+        "stock_milli": row.get::<_, i64>(9)?,
+        "active": row.get::<_, i64>(10)? != 0,
+        "barcodes": serde_json::from_str::<Value>(&barcodes).unwrap_or_else(|_| json!([])),
+    }))
+}
+
+const PRODUCT_COLUMNS: &str = "
+    p.id, p.barcode, p.internal_code, p.name, p.category, p.price_cents, p.cost_cents,
+    p.unit, p.stock_min_milli,
+    COALESCE((SELECT SUM(m.delta_milli) FROM stock_moves m WHERE m.product_id = p.id), 0),
+    p.active,
+    COALESCE((SELECT json_group_array(json_object('barcode', pb.barcode, 'label', pb.label))
+              FROM product_barcodes pb WHERE pb.product_id = p.id), '[]')
+";
+
+pub fn list_products(
+    conn: &Connection,
+    query: &str,
+    include_inactive: bool,
+    limit: i64,
+) -> Result<Vec<Value>> {
+    let needle = normalize(query);
+    let like = format!("%{needle}%");
+    let sql = format!(
+        "SELECT {PRODUCT_COLUMNS}
+         FROM products p
+         WHERE (?1 = 0 OR p.active = 1)
+           AND (?2 = '' OR p.search_name LIKE ?3 OR p.barcode LIKE ?3 OR p.internal_code LIKE ?3)
+         ORDER BY p.name COLLATE NOCASE
+         LIMIT ?4"
+    );
+    let mut stmt = conn.prepare(&sql)?;
+    let rows = stmt.query_map(
+        params![include_inactive as i64, needle, like, limit],
+        product_row,
+    )?;
+    let mut out = Vec::new();
+    for row in rows {
+        out.push(row?);
+    }
+    Ok(out)
+}
+
+pub fn find_product(conn: &Connection, code: &str) -> Result<Option<Value>> {
+    let sql = format!(
+        "SELECT {PRODUCT_COLUMNS}
+         FROM products p
+         WHERE p.active = 1
+           AND (p.barcode = ?1 OR p.internal_code = ?1
+                OR EXISTS (SELECT 1 FROM product_barcodes pb
+                           WHERE pb.product_id = p.id AND pb.barcode = ?1))
+         ORDER BY p.name COLLATE NOCASE
+         LIMIT 1"
+    );
+    let mut stmt = conn.prepare(&sql)?;
+    let mut rows = stmt.query_map(params![code.trim()], product_row)?;
+    match rows.next() {
+        Some(row) => Ok(Some(row?)),
+        None => Ok(None),
+    }
+}
+
+pub fn get_product(conn: &Connection, id: &str) -> Result<Option<Value>> {
+    let sql = format!("SELECT {PRODUCT_COLUMNS} FROM products p WHERE p.id = ?1");
+    let mut stmt = conn.prepare(&sql)?;
+    let mut rows = stmt.query_map(params![id], product_row)?;
+    match rows.next() {
+        Some(row) => Ok(Some(row?)),
+        None => Ok(None),
+    }
+}

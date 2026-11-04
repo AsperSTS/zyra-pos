@@ -1,0 +1,104 @@
+//! Proyecciones del almacén de eventos a tablas SQLite.
+//!
+//! Todas las proyecciones son conmutativas e idempotentes.
+
+pub mod cash;
+pub mod catalog;
+pub mod credit;
+pub mod customers;
+pub mod sales;
+pub mod stock;
+pub mod users;
+
+use rusqlite::Connection;
+
+use crate::error::Result;
+use crate::model::Event;
+
+/// Lista canónica de todas las tablas derivadas del log de eventos.
+/// Usada por `Store::rebuild` para vaciar el estado y por `Store::state_hash` para auditar convergencia.
+pub const PROJECTION_TABLES: &[&str] = &[
+    "cash_closes",
+    "cash_moves",
+    "cash_sessions",
+    "credit_adjustments",
+    "credit_installments",
+    "credit_payments",
+    "credits",
+    "customers",
+    "device_revocations",
+    "expenses",
+    "loan_payments",
+    "loans",
+    "payments",
+    "price_changes",
+    "price_schedules",
+    "product_barcodes",
+    "product_fields_hlc",
+    "products",
+    "quarantine",
+    "sale_cancellations",
+    "sale_items",
+    "sale_payments",
+    "sale_refund_lines",
+    "sale_refunds",
+    "sales",
+    "sessions_log",
+    "settings",
+    "stock_moves",
+    "units",
+    "users",
+];
+
+/// Aplica un evento a las tablas de proyección de SQLite según su `kind`.
+pub fn apply(conn: &Connection, event: &Event) -> Result<()> {
+    match event.kind.as_str() {
+        // Catálogo y códigos
+        "product.created" => catalog::apply_product_created(conn, event),
+        "product.updated" => catalog::apply_product_updated(conn, event),
+        "product.barcode_added" | "product.barcode.add" => {
+            catalog::apply_barcode_added(conn, event)
+        }
+        "product.barcode_removed" => catalog::apply_barcode_removed(conn, event),
+        "product.upsert" => catalog::apply_legacy_product_upsert(conn, event),
+
+        // Inventario
+        "stock.received" | "stock.adjusted" | "stock.counted" | "stock.loss" => {
+            stock::apply_stock_move(conn, event)
+        }
+
+        // Ventas
+        "sale.completed" => sales::apply_sale_completed(conn, event),
+        "sale.cancelled" => sales::apply_sale_cancelled(conn, event),
+        "sale.refunded" => sales::apply_sale_refunded(conn, event),
+
+        // Clientes
+        "customer.upserted" | "customer.upsert" => customers::apply_customer_upsert(conn, event),
+
+        // Crédito y préstamos
+        "credit.opened" => credit::apply_credit_opened(conn, event),
+        "credit.payment" => credit::apply_credit_payment(conn, event),
+        "credit.adjusted" => credit::apply_credit_adjusted(conn, event),
+        "loan.granted" => credit::apply_legacy_loan_granted(conn, event),
+        "loan.payment" => credit::apply_legacy_loan_payment(conn, event),
+        "payment.received" => credit::apply_legacy_payment_received(conn, event),
+
+        // Caja y gastos
+        "cash.opened" => cash::apply_cash_open(conn, event),
+        "cash.closed" => cash::apply_cash_close(conn, event),
+        "cash.moved" => cash::apply_cash_move(conn, event),
+        "expense.recorded" => cash::apply_expense_recorded(conn, event),
+        "expense.voided" => cash::apply_expense_voided(conn, event),
+
+        // Usuarios y configuración
+        "user.created" => users::apply_user_created(conn, event),
+        "user.updated" => users::apply_user_updated(conn, event),
+        "session.started" => users::apply_session_started(conn, event),
+        "session.ended" => users::apply_session_ended(conn, event),
+        "device.revoked" => users::apply_device_revocation(conn, event),
+        "settings.updated" => users::apply_setting_updated(conn, event),
+
+        // Eventos futuros o de nivel D sin proyección
+        _ => Ok(()),
+    }
+}

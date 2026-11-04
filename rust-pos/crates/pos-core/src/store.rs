@@ -18,7 +18,7 @@ use crate::error::{Error, Result};
 use crate::events::NewEvent;
 use crate::hlc::Hlc;
 use crate::model::{Event, Head};
-use crate::projections;
+use crate::projections::{self, PROJECTION_TABLES};
 
 /// Reporte detallado del resultado de importación de eventos remotos (B10, B11).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -464,22 +464,10 @@ impl Store {
     /// Huella del estado proyectado. Dos dispositivos convergen si coincide.
     pub fn state_hash(&self) -> Result<String> {
         let mut state = serde_json::Map::new();
-        for (name, sql) in [
-            ("products", "SELECT * FROM products ORDER BY id"),
-            (
-                "product_barcodes",
-                "SELECT * FROM product_barcodes ORDER BY product_id, barcode",
-            ),
-            ("stock_moves", "SELECT * FROM stock_moves ORDER BY id"),
-            ("customers", "SELECT * FROM customers ORDER BY id"),
-            ("sales", "SELECT * FROM sales ORDER BY id"),
-            ("sale_items", "SELECT * FROM sale_items ORDER BY id"),
-            ("payments", "SELECT * FROM payments ORDER BY id"),
-            ("cash_sessions", "SELECT * FROM cash_sessions ORDER BY id"),
-            ("cash_moves", "SELECT * FROM cash_moves ORDER BY id"),
-            ("expenses", "SELECT * FROM expenses ORDER BY id"),
-        ] {
-            state.insert(name.to_string(), Value::Array(dump_table(&self.conn, sql)?));
+        for &table in PROJECTION_TABLES {
+            let mut rows = dump_table(&self.conn, &format!("SELECT * FROM {table}"))?;
+            rows.sort_by_key(|a| a.to_string());
+            state.insert(table.to_string(), Value::Array(rows));
         }
         let json = serde_json::to_string(&state)?;
         let mut hasher = Sha256::new();
@@ -492,18 +480,7 @@ impl Store {
     pub fn rebuild(&mut self) -> Result<()> {
         let events = self.all_events()?;
         let tx = self.conn.transaction()?;
-        for table in [
-            "stock_moves",
-            "sale_items",
-            "sales",
-            "payments",
-            "product_barcodes",
-            "products",
-            "customers",
-            "cash_moves",
-            "cash_sessions",
-            "expenses",
-        ] {
+        for &table in PROJECTION_TABLES {
             tx.execute(&format!("DELETE FROM {table}"), [])?;
         }
         tx.execute("UPDATE events SET applied = 0", [])?;

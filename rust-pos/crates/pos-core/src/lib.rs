@@ -13,6 +13,7 @@ pub mod model;
 pub mod money;
 pub mod ops;
 pub mod projections;
+pub mod queries;
 pub mod seed;
 pub mod store;
 

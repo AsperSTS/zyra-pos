@@ -1,0 +1,115 @@
+//! Consultas de lectura para ventas.
+
+use rusqlite::{params, Connection, OptionalExtension};
+use serde_json::{json, Value};
+
+use crate::error::Result;
+
+pub fn list_sales(conn: &Connection, from: i64, to: i64, limit: i64) -> Result<Vec<Value>> {
+    let mut stmt = conn.prepare(
+        "SELECT s.id, s.folio, s.device_id, s.created_at, s.subtotal_cents,
+                s.discount_cents, s.total_cents, s.paid_cents, s.change_cents,
+                s.payment_method, s.customer_id,
+                CASE WHEN sc.sale_id IS NOT NULL THEN 'cancelada' ELSE s.status END AS status,
+                s.note,
+                COALESCE(sc.reason, s.cancel_reason, '') AS cancel_reason,
+                (SELECT COUNT(*) FROM sale_items i WHERE i.sale_id = s.id) AS items,
+                (SELECT group_concat(i.name, ', ') FROM sale_items i WHERE i.sale_id = s.id) AS summary
+         FROM sales s
+         LEFT JOIN sale_cancellations sc ON sc.sale_id = s.id
+         WHERE s.created_at >= ?1 AND s.created_at <= ?2
+         ORDER BY s.created_at DESC
+         LIMIT ?3",
+    )?;
+    let rows = stmt.query_map(params![from, to, limit], |row| {
+        Ok(json!({
+            "id": row.get::<_, String>(0)?,
+            "folio": row.get::<_, String>(1)?,
+            "device_id": row.get::<_, String>(2)?,
+            "created_at": row.get::<_, i64>(3)?,
+            "subtotal_cents": row.get::<_, i64>(4)?,
+            "discount_cents": row.get::<_, i64>(5)?,
+            "total_cents": row.get::<_, i64>(6)?,
+            "paid_cents": row.get::<_, i64>(7)?,
+            "change_cents": row.get::<_, i64>(8)?,
+            "payment_method": row.get::<_, String>(9)?,
+            "customer_id": row.get::<_, Option<String>>(10)?,
+            "status": row.get::<_, String>(11)?,
+            "note": row.get::<_, String>(12)?,
+            "cancel_reason": row.get::<_, String>(13)?,
+            "items": row.get::<_, i64>(14)?,
+            "summary": row.get::<_, Option<String>>(15)?,
+        }))
+    })?;
+    let mut out = Vec::new();
+    for row in rows {
+        out.push(row?);
+    }
+    Ok(out)
+}
+
+pub fn get_sale(conn: &Connection, id: &str) -> Result<Option<Value>> {
+    let sale = conn
+        .query_row(
+            "SELECT s.id, s.folio, s.device_id, s.created_at, s.subtotal_cents,
+                    s.discount_cents, s.total_cents, s.paid_cents, s.change_cents,
+                    s.payment_method, s.customer_id,
+                    CASE WHEN sc.sale_id IS NOT NULL THEN 'cancelada' ELSE s.status END AS status,
+                    s.note,
+                    COALESCE(sc.reason, s.cancel_reason, '') AS cancel_reason
+             FROM sales s
+             LEFT JOIN sale_cancellations sc ON sc.sale_id = s.id
+             WHERE s.id = ?1",
+            params![id],
+            |row| {
+                Ok(json!({
+                    "id": row.get::<_, String>(0)?,
+                    "folio": row.get::<_, String>(1)?,
+                    "device_id": row.get::<_, String>(2)?,
+                    "created_at": row.get::<_, i64>(3)?,
+                    "subtotal_cents": row.get::<_, i64>(4)?,
+                    "discount_cents": row.get::<_, i64>(5)?,
+                    "total_cents": row.get::<_, i64>(6)?,
+                    "paid_cents": row.get::<_, i64>(7)?,
+                    "change_cents": row.get::<_, i64>(8)?,
+                    "payment_method": row.get::<_, String>(9)?,
+                    "customer_id": row.get::<_, Option<String>>(10)?,
+                    "status": row.get::<_, String>(11)?,
+                    "note": row.get::<_, String>(12)?,
+                    "cancel_reason": row.get::<_, String>(13)?,
+                }))
+            },
+        )
+        .optional()?;
+
+    let Some(mut sale) = sale else {
+        return Ok(None);
+    };
+
+    let mut stmt = conn.prepare(
+        "SELECT id, product_id, code, name, qty_milli, unit_price_cents,
+                unit_cost_cents, discount_cents, subtotal_cents
+         FROM sale_items WHERE sale_id = ?1 ORDER BY rowid",
+    )?;
+    let rows = stmt.query_map(params![id], |row| {
+        Ok(json!({
+            "id": row.get::<_, String>(0)?,
+            "product_id": row.get::<_, Option<String>>(1)?,
+            "code": row.get::<_, String>(2)?,
+            "name": row.get::<_, String>(3)?,
+            "qty_milli": row.get::<_, i64>(4)?,
+            "unit_price_cents": row.get::<_, i64>(5)?,
+            "unit_cost_cents": row.get::<_, Option<i64>>(6)?,
+            "discount_cents": row.get::<_, i64>(7)?,
+            "subtotal_cents": row.get::<_, i64>(8)?,
+        }))
+    })?;
+    let mut items = Vec::new();
+    for row in rows {
+        items.push(row?);
+    }
+    if let Some(object) = sale.as_object_mut() {
+        object.insert("items".to_string(), Value::Array(items));
+    }
+    Ok(Some(sale))
+}
