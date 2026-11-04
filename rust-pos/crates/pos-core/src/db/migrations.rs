@@ -237,12 +237,14 @@ CREATE INDEX IF NOT EXISTS ix_sale_refunds_sale ON sale_refunds(sale_id);
 CREATE TABLE IF NOT EXISTS sale_refund_lines (
     id           TEXT PRIMARY KEY,
     refund_id    TEXT NOT NULL,
+    sale_item_id TEXT,
     product_id   TEXT,
     qty_milli    INTEGER NOT NULL,
     amount_cents INTEGER NOT NULL,
     restocked    INTEGER NOT NULL DEFAULT 1
 );
 CREATE INDEX IF NOT EXISTS ix_sale_refund_lines_refund ON sale_refund_lines(refund_id);
+CREATE INDEX IF NOT EXISTS ix_sale_refund_lines_item   ON sale_refund_lines(sale_item_id);
 
 -- Créditos
 CREATE TABLE IF NOT EXISTS credits (

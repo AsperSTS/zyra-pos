@@ -8,6 +8,7 @@ pub mod cash;
 pub mod catalog;
 pub mod devices;
 pub mod loans;
+pub mod returns;
 pub mod sale_cancel;
 pub mod sales;
 pub mod stock;
@@ -24,6 +25,11 @@ pub use catalog::{
 };
 pub use devices::{resolve_quarantine, revoke_device};
 pub use loans::{add_loan_payment, add_payment, grant_loan, upsert_customer, CustomerInput};
+pub use returns::{
+    calculate_line_refund, register_refund, RefundItemInput, RegisterRefundInput,
+    REFUND_REASON_BILLING_ERROR, REFUND_REASON_DAMAGED, REFUND_REASON_EXCHANGE,
+    REFUND_REASON_OTHER, REFUND_REASON_REGRET,
+};
 pub use sales::{
     cancel_sale, create_sale, PaymentPartInput, SaleInput, SaleItemInput, PAYMENT_CARD,
     PAYMENT_CASH, PAYMENT_CREDIT, PAYMENT_DEPOSIT, PAYMENT_TRANSFER,

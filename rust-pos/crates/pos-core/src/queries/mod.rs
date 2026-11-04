@@ -7,6 +7,7 @@ pub mod catalog;
 pub mod customers;
 pub mod loans;
 pub mod reports;
+pub mod returns;
 pub mod sales;
 pub mod stock;
 pub mod users;
@@ -16,6 +17,7 @@ pub use catalog::{find_product, get_product, list_code_conflicts, list_products,
 pub use customers::list_customers;
 pub use loans::{list_loans, loan_detail, loan_status, loan_totals};
 pub use reports::{bootstrap, report};
+pub use returns::{list_refunds, sale_for_return};
 pub use sales::{get_sale, list_sales};
 pub use stock::{
     get_current_stock, get_effective_price, get_price_info, list_pending_price_schedules,

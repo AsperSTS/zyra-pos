@@ -1,0 +1,290 @@
+//! Devoluciones de mercancía y reembolsos atómicos (R31–R34a).
+
+use rusqlite::{params, Connection, OptionalExtension};
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+use uuid::Uuid;
+
+use crate::auth::{self, Actor, Permission};
+use crate::error::{CoreError, Result};
+use crate::events::NewEvent;
+use crate::ops::cash::open_session;
+use crate::queries::returns::sale_for_return;
+use crate::store::Store;
+
+pub const REFUND_REASON_REGRET: &str = "arrepentimiento";
+pub const REFUND_REASON_DAMAGED: &str = "defecto";
+pub const REFUND_REASON_EXCHANGE: &str = "cambio";
+pub const REFUND_REASON_BILLING_ERROR: &str = "error_cobro";
+pub const REFUND_REASON_OTHER: &str = "otro";
+
+#[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RefundItemInput {
+    pub sale_item_id: String,
+    pub qty_milli: i64,
+    pub restock: bool,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RegisterRefundInput {
+    pub sale_id: String,
+    pub items: Vec<RefundItemInput>,
+    #[serde(default)]
+    pub reason: String,
+    #[serde(default)]
+    pub reason_code: Option<String>,
+    pub method: Option<String>,
+}
+
+pub fn calculate_line_refund(
+    paid_cents: i64,
+    refunded_cents: i64,
+    total_qty_milli: i64,
+    available_qty_milli: i64,
+    return_qty_milli: i64,
+) -> i64 {
+    if total_qty_milli <= 0 || return_qty_milli <= 0 {
+        return 0;
+    }
+    if return_qty_milli >= available_qty_milli {
+        return (paid_cents - refunded_cents).max(0);
+    }
+    (paid_cents * return_qty_milli * 2 + total_qty_milli) / (2 * total_qty_milli)
+}
+
+pub fn register_refund(
+    actor: &Actor,
+    store: &mut Store,
+    input: RegisterRefundInput,
+) -> Result<Value> {
+    auth::require(actor, Permission::CancelarVenta)?;
+
+    if input.items.is_empty() {
+        return Err(CoreError::msg(
+            "Elija qué artículos se devuelven y en qué cantidad.",
+        ));
+    }
+
+    let sale_data = sale_for_return(&store.conn, &input.sale_id)?;
+    let (processed_lines, total_refund) = prepare_refund_lines(&sale_data, &input.items)?;
+    if total_refund <= 0 {
+        return Err(CoreError::msg("La devolución no puede ser de cero."));
+    }
+
+    let folio = sale_data["folio"].as_str().unwrap_or("");
+    let mut batch = Vec::new();
+    let refund_id = format!("ref_{}", Uuid::now_v7());
+
+    let (credit_part, cash_part, final_method) = resolve_refund_funding(
+        store,
+        &input.sale_id,
+        total_refund,
+        input.method.as_deref(),
+        &mut batch,
+        folio,
+    )?;
+
+    batch.insert(
+        0,
+        NewEvent {
+            kind: "sale.refunded".into(),
+            payload: json!({
+                "refund_id": refund_id,
+                "sale_id": input.sale_id,
+                "amount_cents": total_refund,
+                "credit_cents": credit_part,
+                "cash_cents": cash_part,
+                "method": final_method,
+                "note": input.reason.trim(),
+                "reason_code": input.reason_code.as_deref().unwrap_or(REFUND_REASON_OTHER),
+                "lines": processed_lines,
+            }),
+        },
+    );
+
+    store.emit_batch(Some(&actor.user_id), batch)?;
+
+    Ok(json!({
+        "refundId": refund_id,
+        "saleId": input.sale_id,
+        "totalCents": total_refund,
+        "creditCents": credit_part,
+        "cashCents": cash_part,
+        "method": final_method,
+    }))
+}
+
+fn prepare_refund_lines(sale_data: &Value, items: &[RefundItemInput]) -> Result<(Vec<Value>, i64)> {
+    let lines_arr = sale_data["lines"]
+        .as_array()
+        .ok_or_else(|| CoreError::msg("Datos de partidas inválidos."))?;
+
+    let mut processed = Vec::new();
+    let mut total_refund: i64 = 0;
+
+    for req in items {
+        if req.qty_milli <= 0 {
+            return Err(CoreError::msg(
+                "La cantidad a devolver debe ser mayor a cero.",
+            ));
+        }
+        let line = lines_arr
+            .iter()
+            .find(|l| l["saleItemId"].as_str() == Some(&req.sale_item_id))
+            .ok_or_else(|| CoreError::msg("Una de las partidas no pertenece a esta venta."))?;
+
+        let available_qty = line["availableQtyMilli"].as_i64().unwrap_or(0);
+        let name = line["name"].as_str().unwrap_or("artículo");
+        if req.qty_milli > available_qty {
+            return Err(CoreError::msg(format!(
+                "De '{}' sólo quedan disponibles {} milésimas para devolver.",
+                name, available_qty
+            )));
+        }
+
+        let paid = line["paidCents"].as_i64().unwrap_or(0);
+        let refunded_amt = line["refundedAmountCents"].as_i64().unwrap_or(0);
+        let orig_qty = line["qtyMilli"].as_i64().unwrap_or(0);
+
+        let line_amount =
+            calculate_line_refund(paid, refunded_amt, orig_qty, available_qty, req.qty_milli);
+        total_refund += line_amount;
+
+        processed.push(json!({
+            "sale_item_id": req.sale_item_id,
+            "product_id": line["productId"].as_str(),
+            "qty_milli": req.qty_milli,
+            "amount_cents": line_amount,
+            "restocked": req.restock,
+        }));
+    }
+    Ok((processed, total_refund))
+}
+
+fn resolve_refund_funding(
+    store: &Store,
+    sale_id: &str,
+    total_refund: i64,
+    preferred_method: Option<&str>,
+    batch: &mut Vec<NewEvent>,
+    folio: &str,
+) -> Result<(i64, i64, String)> {
+    let credit_info = get_sale_credit_info(&store.conn, sale_id)?;
+
+    let mut credit_part = 0i64;
+    let mut remaining = total_refund;
+
+    if let Some((credit_id, cust_id, pending_cents)) = credit_info {
+        if pending_cents > 0 {
+            credit_part = remaining.min(pending_cents);
+            remaining -= credit_part;
+
+            batch.push(NewEvent {
+                kind: "credit.adjusted".into(),
+                payload: json!({
+                    "adjustment_id": format!("adj_{}", Uuid::now_v7()),
+                    "credit_id": credit_id,
+                    "customer_id": cust_id,
+                    "delta_cents": -credit_part,
+                    "reason": format!("Devolución venta {}", folio),
+                }),
+            });
+        }
+    }
+
+    let is_credit_sale = check_sale_has_credit(&store.conn, sale_id)?;
+    if is_credit_sale && remaining > 0 && !check_sale_has_cash(&store.conn, sale_id)? {
+        return Err(CoreError::msg(
+            "La devolución supera el saldo pendiente del fiado.",
+        ));
+    }
+
+    let mut cash_part = 0i64;
+    let final_method = match preferred_method {
+        Some("transferencia") => "transferencia".to_string(),
+        Some(m) if m != "efectivo" => m.to_string(),
+        _ => {
+            if remaining > 0 {
+                let session = open_session(store)?.ok_or_else(|| {
+                    CoreError::msg("Se requiere una caja abierta para devolver efectivo.")
+                })?;
+                cash_part = remaining;
+                batch.push(NewEvent {
+                    kind: "cash.moved".into(),
+                    payload: json!({
+                        "id": format!("cm_{}", Uuid::now_v7()),
+                        "session_id": session.0,
+                        "kind": "out",
+                        "amount_cents": remaining,
+                        "reason": format!("Devolución venta {}", folio),
+                    }),
+                });
+                "efectivo".to_string()
+            } else {
+                "fiado".to_string()
+            }
+        }
+    };
+
+    Ok((credit_part, cash_part, final_method))
+}
+
+fn get_sale_credit_info(conn: &Connection, sale_id: &str) -> Result<Option<(String, String, i64)>> {
+    let credit = conn
+        .query_row(
+            "SELECT credit_id, customer_id, principal_cents FROM credits WHERE sale_id = ?1",
+            params![sale_id],
+            |r| {
+                Ok((
+                    r.get::<_, String>(0)?,
+                    r.get::<_, String>(1)?,
+                    r.get::<_, i64>(2)?,
+                ))
+            },
+        )
+        .optional()?;
+
+    let (credit_id, cust_id, principal) = match credit {
+        Some(c) => c,
+        None => return Ok(None),
+    };
+
+    let paid: i64 = conn.query_row(
+        "SELECT COALESCE(SUM(amount_cents), 0) FROM credit_payments WHERE credit_id = ?1",
+        params![credit_id],
+        |r| r.get(0),
+    )?;
+
+    let adjustments: i64 = conn.query_row(
+        "SELECT COALESCE(SUM(delta_cents), 0) FROM credit_adjustments WHERE credit_id = ?1",
+        params![credit_id],
+        |r| r.get(0),
+    )?;
+
+    let pending = principal - paid + adjustments;
+    Ok(Some((credit_id, cust_id, pending.max(0))))
+}
+
+fn check_sale_has_credit(conn: &Connection, sale_id: &str) -> Result<bool> {
+    let has: bool = conn
+        .query_row(
+            "SELECT EXISTS(SELECT 1 FROM credits WHERE sale_id = ?1) OR EXISTS(SELECT 1 FROM sale_payments WHERE sale_id = ?1 AND method = 'fiado')",
+            params![sale_id],
+            |r| r.get(0),
+        )
+        .unwrap_or(false);
+    Ok(has)
+}
+
+fn check_sale_has_cash(conn: &Connection, sale_id: &str) -> Result<bool> {
+    let has: bool = conn
+        .query_row(
+            "SELECT EXISTS(SELECT 1 FROM sale_payments WHERE sale_id = ?1 AND method = 'efectivo') OR EXISTS(SELECT 1 FROM sales WHERE id = ?1 AND payment_method = 'efectivo')",
+            params![sale_id],
+            |r| r.get(0),
+        )
+        .unwrap_or(false);
+    Ok(has)
+}

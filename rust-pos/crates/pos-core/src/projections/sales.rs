@@ -339,6 +339,7 @@ pub fn apply_sale_refunded(conn: &Connection, event: &Event) -> Result<()> {
     if let Some(lines) = p.get("lines").and_then(Value::as_array) {
         for (idx, line) in lines.iter().enumerate() {
             let line_id = format!("{}:{}", refund_id, idx);
+            let sale_item_id = line.get("sale_item_id").and_then(Value::as_str);
             let prod_id = line.get("product_id").and_then(Value::as_str);
             let qty = i64_or(line, "qty_milli", 0);
             let line_amt = i64_or(line, "amount_cents", 0);
@@ -348,9 +349,9 @@ pub fn apply_sale_refunded(conn: &Connection, event: &Event) -> Result<()> {
                 .unwrap_or(true);
 
             conn.execute(
-                "INSERT OR IGNORE INTO sale_refund_lines (id, refund_id, product_id, qty_milli, amount_cents, restocked)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
-                params![line_id, refund_id, prod_id, qty, line_amt, restocked as i64],
+                "INSERT OR IGNORE INTO sale_refund_lines (id, refund_id, sale_item_id, product_id, qty_milli, amount_cents, restocked)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+                params![line_id, refund_id, sale_item_id, prod_id, qty, line_amt, restocked as i64],
             )?;
 
             if restocked {

@@ -328,6 +328,27 @@ fn get_sale(state: State<'_, Arc<AppState>>, id: String) -> Result<Value, String
 }
 
 #[tauri::command]
+fn get_sale_for_return(state: State<'_, Arc<AppState>>, id: String) -> Result<Value, String> {
+    let store = state.store.lock().map_err(|e| e.to_string())?;
+    Ok(dto::sale_for_return(&store.conn, &id)?)
+}
+
+#[tauri::command]
+fn register_refund(
+    state: State<'_, Arc<AppState>>,
+    input: ops::RegisterRefundInput,
+) -> Result<Value, String> {
+    let mut store = state.store.lock().map_err(|e| e.to_string())?;
+    Ok(ops::register_refund(&current_actor(), &mut store, input)?)
+}
+
+#[tauri::command]
+fn list_refunds(state: State<'_, Arc<AppState>>, limit: i64) -> Result<Value, String> {
+    let store = state.store.lock().map_err(|e| e.to_string())?;
+    Ok(json!(dto::list_refunds(&store.conn, limit)?))
+}
+
+#[tauri::command]
 fn list_customers(state: State<'_, Arc<AppState>>, query: String) -> Result<Value, String> {
     let store = state.store.lock().map_err(|e| e.to_string())?;
     Ok(json!(dto::list_customers(&store.conn, &query)?))
@@ -1039,6 +1060,9 @@ pub fn run() {
             get_pending_cart,
             list_sales,
             get_sale,
+            get_sale_for_return,
+            register_refund,
+            list_refunds,
             list_customers,
             save_customer,
             add_payment,
