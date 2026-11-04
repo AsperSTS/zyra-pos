@@ -8,6 +8,7 @@ pub mod cash;
 pub mod catalog;
 pub mod credits;
 pub mod devices;
+pub mod expenses;
 pub mod loans;
 pub mod returns;
 pub mod sale_cancel;
@@ -30,6 +31,9 @@ pub use credits::{
     FREQ_BIWEEKLY, FREQ_MONTHLY, FREQ_WEEKLY, TERM_FIXED, TERM_FLEXIBLE, TERM_LOAN,
 };
 pub use devices::{resolve_quarantine, revoke_device};
+pub use expenses::{
+    add_expense as record_expense, delete_expense, ExpenseInput, EXPENSE_CATEGORIES,
+};
 pub use loans::{add_loan_payment, add_payment, grant_loan, upsert_customer, CustomerInput};
 pub use returns::{
     calculate_line_refund, register_refund, RefundItemInput, RegisterRefundInput,
