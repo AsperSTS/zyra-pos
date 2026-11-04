@@ -20,6 +20,14 @@ use crate::hlc::Hlc;
 use crate::model::{Event, Head};
 use crate::projections;
 
+/// Reporte detallado del resultado de importación de eventos remotos (B10, B11).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct ImportReport {
+    pub applied: usize,
+    pub duplicates: usize,
+    pub conflicts: usize,
+}
+
 pub struct Store {
     pub conn: Connection,
     pub device_id: String,
@@ -269,25 +277,90 @@ impl Store {
         Ok(emitted)
     }
 
-    /// Importa eventos de otro dispositivo. Idempotente.
+    /// Importa eventos de otro dispositivo. Devuelve la cantidad de eventos aplicados.
     pub fn import(&mut self, events: &[Event]) -> Result<usize> {
-        Ok(self.import_applied(events)?.len())
+        Ok(self.import_report(events)?.applied)
+    }
+
+    /// Importa eventos de otro dispositivo y devuelve un reporte detallado (B10, B11).
+    pub fn import_report(&mut self, events: &[Event]) -> Result<ImportReport> {
+        let (report, _) = self.import_internal(events)?;
+        Ok(report)
     }
 
     /// Como `import`, pero devuelve solo los eventos que se aplicaron ahora
     /// (los repetidos se descartan). Sirve para avisar qué cambió.
     pub fn import_applied(&mut self, events: &[Event]) -> Result<Vec<Event>> {
+        let (_, applied) = self.import_internal(events)?;
+        Ok(applied)
+    }
+
+    fn import_internal(&mut self, events: &[Event]) -> Result<(ImportReport, Vec<Event>)> {
+        // 1. Verificación de integridad criptográfica de todo el lote (B10)
+        for event in events {
+            let payload_json = serde_json::to_string(&event.payload)?;
+            let expected_hash = hash_event(
+                &event.prev_hash,
+                &event.device_id,
+                event.seq,
+                &event.kind,
+                &payload_json,
+            );
+            if event.hash != expected_hash {
+                return Err(Error::msg(format!(
+                    "error de integridad: hash del evento {} no coincide",
+                    event.id
+                )));
+            }
+        }
+
         let mut sorted = events.to_vec();
         sorted.sort_by(|a, b| a.hlc.cmp(&b.hlc).then_with(|| a.id.cmp(&b.id)));
 
         let mut applied = Vec::new();
+        let mut duplicates = 0;
+        let mut conflicts = 0;
         let now = self.clock.now_ms();
         let tx = self.conn.transaction()?;
+
         for event in &sorted {
             self.hlc.observe(&event.hlc, now);
+
+            // 2. Detección de bifurcaciones y conflictos de secuencia (B11)
+            let existing: Option<String> = tx
+                .query_row(
+                    "SELECT id FROM events WHERE device_id = ?1 AND seq = ?2",
+                    params![event.device_id, event.seq],
+                    |row| row.get(0),
+                )
+                .optional()?;
+
+            if let Some(existing_id) = existing {
+                if existing_id == event.id {
+                    duplicates += 1;
+                } else {
+                    conflicts += 1;
+                    let conflict_id = Uuid::now_v7().to_string();
+                    tx.execute(
+                        "INSERT INTO event_conflicts
+                            (id, device_id, seq, existing_id, incoming_id, detected_at)
+                         VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+                        params![
+                            conflict_id,
+                            event.device_id,
+                            event.seq,
+                            existing_id,
+                            event.id,
+                            now,
+                        ],
+                    )?;
+                }
+                continue;
+            }
+
             let payload_json = serde_json::to_string(&event.payload)?;
-            let changed = tx.execute(
-                "INSERT OR IGNORE INTO events
+            tx.execute(
+                "INSERT INTO events
                     (id, device_id, store_id, seq, hlc, kind, schema_ver, actor_id, payload, prev_hash, hash, created_at, applied)
                  VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, 1)",
                 params![
@@ -305,14 +378,20 @@ impl Store {
                     event.created_at,
                 ],
             )?;
-            if changed == 1 {
-                projections::apply(&tx, event)?;
-                applied.push(event.clone());
-            }
+
+            projections::apply(&tx, event)?;
+            applied.push(event.clone());
         }
+
         meta_set(&tx, "last_hlc", &self.hlc.encode())?;
         tx.commit()?;
-        Ok(applied)
+
+        let report = ImportReport {
+            applied: applied.len(),
+            duplicates,
+            conflicts,
+        };
+        Ok((report, applied))
     }
 
     pub fn export_since(&self, device: Option<&str>, after: i64, limit: i64) -> Result<Vec<Event>> {
@@ -456,7 +535,7 @@ impl Store {
     }
 }
 
-fn hash_event(prev: &str, device: &str, seq: i64, kind: &str, payload: &str) -> String {
+pub fn hash_event(prev: &str, device: &str, seq: i64, kind: &str, payload: &str) -> String {
     let mut hasher = Sha256::new();
     hasher.update(prev.as_bytes());
     hasher.update(b"|");
@@ -492,7 +571,9 @@ fn meta_set(conn: &Connection, key: &str, value: &str) -> Result<()> {
 
 fn row_to_event(row: &rusqlite::Row<'_>) -> rusqlite::Result<Event> {
     let payload_json: String = row.get(6)?;
-    let payload = serde_json::from_str(&payload_json).unwrap_or(Value::Null);
+    let payload = serde_json::from_str(&payload_json).map_err(|e| {
+        rusqlite::Error::FromSqlConversionFailure(6, rusqlite::types::Type::Text, Box::new(e))
+    })?;
     Ok(Event {
         id: row.get(0)?,
         device_id: row.get(1)?,
@@ -626,6 +707,119 @@ mod tests {
         assert_eq!(
             emitted.payload["folio"],
             format!("{}-00001", store.short_code)
+        );
+    }
+
+    #[test]
+    fn evento_con_hash_alterado_es_rechazado_por_integridad() {
+        // B10: verificación de integridad criptográfica
+        let mut store_a = Store::open_memory("Nodo A").unwrap();
+        let mut store_b = Store::open_memory("Nodo B").unwrap();
+
+        let ev = store_a
+            .emit(
+                "customer.upsert",
+                json!({"customer": {"id": "c1", "name": "Original"}}),
+            )
+            .unwrap();
+
+        let mut tampered = ev.clone();
+        tampered.hash = "deadbeef12345678deadbeef12345678deadbeef12345678deadbeef12345678".into();
+
+        let res = store_b.import(&[tampered]);
+        assert!(res.is_err(), "Evento con hash alterado debe ser rechazado");
+        assert_eq!(
+            store_b.event_count().unwrap(),
+            0,
+            "No debe aplicarse ningún evento adulterado"
+        );
+    }
+
+    #[test]
+    fn conflicto_de_secuencia_con_id_distinto_se_registra_en_event_conflicts() {
+        // B11: detección de bifurcaciones sin descartar en silencio
+        let mut store_a = Store::open_memory("Nodo A").unwrap();
+        let mut store_b = Store::open_memory("Nodo B").unwrap();
+
+        let ev1 = store_a
+            .emit(
+                "customer.upsert",
+                json!({"customer": {"id": "c1", "name": "Cliente 1"}}),
+            )
+            .unwrap();
+
+        // Aplicamos ev1 en Nodo B
+        let report1 = store_b.import_report(std::slice::from_ref(&ev1)).unwrap();
+        assert_eq!(report1.applied, 1);
+        assert_eq!(report1.duplicates, 0);
+        assert_eq!(report1.conflicts, 0);
+
+        // Creamos un evento conflictivo con la MISMA (device_id, seq) pero diferente id
+        let conflict_payload = json!({"customer": {"id": "c1", "name": "Bifurcación"}});
+        let conflict_payload_json = serde_json::to_string(&conflict_payload).unwrap();
+        let conflict_hash = hash_event(
+            &ev1.prev_hash,
+            &ev1.device_id,
+            ev1.seq,
+            &ev1.kind,
+            &conflict_payload_json,
+        );
+
+        let conflict_ev = Event {
+            id: Uuid::now_v7().to_string(),
+            device_id: ev1.device_id.clone(),
+            store_id: ev1.store_id.clone(),
+            seq: ev1.seq,
+            hlc: ev1.hlc.clone(),
+            kind: ev1.kind.clone(),
+            schema_ver: ev1.schema_ver,
+            actor_id: ev1.actor_id.clone(),
+            payload: conflict_payload,
+            prev_hash: ev1.prev_hash.clone(),
+            hash: conflict_hash,
+            created_at: ev1.created_at,
+        };
+
+        let report2 = store_b
+            .import_report(std::slice::from_ref(&conflict_ev))
+            .unwrap();
+        assert_eq!(report2.applied, 0);
+        assert_eq!(report2.duplicates, 0);
+        assert_eq!(report2.conflicts, 1);
+
+        // Verificamos que se haya registrado en la tabla event_conflicts
+        let count: i64 = store_b
+            .conn
+            .query_row(
+                "SELECT COUNT(*) FROM event_conflicts WHERE device_id = ?1 AND seq = ?2 AND incoming_id = ?3",
+                params![conflict_ev.device_id, conflict_ev.seq, conflict_ev.id],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(
+            count, 1,
+            "El conflicto debe estar registrado en la tabla event_conflicts"
+        );
+    }
+
+    #[test]
+    fn serializacion_canonica_produce_mismo_hash_independiente_del_orden_de_llaves() {
+        // B10: serde_json sin preserve_order asegura orden de llaves estable alfabético
+        let mut map_a = serde_json::Map::new();
+        map_a.insert("zeta".to_string(), json!(10));
+        map_a.insert("alfa".to_string(), json!("primero"));
+
+        let mut map_b = serde_json::Map::new();
+        map_b.insert("alfa".to_string(), json!("primero"));
+        map_b.insert("zeta".to_string(), json!(10));
+
+        let str_a = serde_json::to_string(&Value::Object(map_a)).unwrap();
+        let str_b = serde_json::to_string(&Value::Object(map_b)).unwrap();
+
+        assert_eq!(str_a, str_b);
+        assert_eq!(
+            hash_event("prev", "dev1", 1, "test.kind", &str_a),
+            hash_event("prev", "dev1", 1, "test.kind", &str_b)
         );
     }
 }
