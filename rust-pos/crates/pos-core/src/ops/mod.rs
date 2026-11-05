@@ -13,6 +13,7 @@ pub mod loans;
 pub mod returns;
 pub mod sale_cancel;
 pub mod sales;
+pub mod settings;
 pub mod stock;
 pub mod users;
 
@@ -43,6 +44,11 @@ pub use returns::{
 pub use sales::{
     cancel_sale, create_sale, PaymentPartInput, SaleInput, SaleItemInput, PAYMENT_CARD,
     PAYMENT_CASH, PAYMENT_CREDIT, PAYMENT_DEPOSIT, PAYMENT_TRANSFER,
+};
+pub use settings::{
+    setup_business, update_setting, update_settings, InitialSetupInput, KEY_BLIND_CASH_COUNT,
+    KEY_BUSINESS_NAME, KEY_CURRENCY_SYMBOL, KEY_LOW_STOCK_DEFAULT, KEY_RECEIPT_FOOTER,
+    KEY_REQUIRE_OPEN_REGISTER, KEY_SEED_DEMO_DATA, KEY_SESSION_TIMEOUT_MINUTES,
 };
 pub use stock::{
     adjust_stock, cancel_pending_price, change_price, loss_stock, receive_stock, AdjustStockInput,
