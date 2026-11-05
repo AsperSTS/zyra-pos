@@ -1,4 +1,4 @@
-//! Reportes básicos y datos de arranque para la interfaz.
+//! Reportes básicos, comparativa y exportación CSV (T2.8, R19, R35).
 
 use rusqlite::{params, Connection};
 use serde_json::{json, Value};
@@ -9,8 +9,81 @@ use super::customers::list_customers;
 use super::sales::list_sales;
 use crate::error::Result;
 
+fn fmt_pesos(cents: i64) -> String {
+    let sign = if cents < 0 { "-" } else { "" };
+    let abs = cents.abs();
+    format!("{}{}.{:02}", sign, abs / 100, abs % 100)
+}
+
+fn payment_method_label(method: &str) -> &'static str {
+    match method {
+        "efectivo" => "Efectivo",
+        "tarjeta" => "Tarjeta",
+        "transferencia" => "Transferencia",
+        "fiado" => "Fiado",
+        "anticipo" => "Anticipo",
+        _ => "Otro",
+    }
+}
+
+pub fn export_sales_csv(conn: &Connection, from: i64, to: i64) -> Result<(usize, String)> {
+    let mut stmt = conn.prepare(
+        "SELECT s.folio,
+                strftime('%Y-%m-%d', s.created_at / 1000, 'unixepoch', 'localtime') AS fecha,
+                strftime('%H:%M', s.created_at / 1000, 'unixepoch', 'localtime') AS hora,
+                COALESCE(c.name, 'Público general') AS cliente,
+                s.payment_method,
+                (SELECT COUNT(*) FROM sale_items i WHERE i.sale_id = s.id) AS articulos,
+                s.total_cents,
+                COALESCE((SELECT SUM((i.unit_cost_cents * i.qty_milli + 500) / 1000)
+                          FROM sale_items i WHERE i.sale_id = s.id AND i.unit_cost_cents IS NOT NULL), 0) AS costo_cents
+         FROM sales s
+         LEFT JOIN customers c ON c.id = s.customer_id
+         WHERE s.status = 'cerrada'
+           AND NOT EXISTS (SELECT 1 FROM sale_cancellations sc WHERE sc.sale_id = s.id)
+           AND s.created_at BETWEEN ?1 AND ?2
+         ORDER BY s.created_at DESC",
+    )?;
+
+    let mut csv = String::from("\u{feff}"); // UTF-8 BOM para compatibilidad con Excel
+    csv.push_str("Folio,Fecha,Hora,Cliente,Forma de pago,Artículos,Total,Costo,Utilidad\r\n");
+
+    let mut count = 0usize;
+    let rows = stmt.query_map(params![from, to], |row| {
+        let folio: String = row.get(0)?;
+        let fecha: String = row.get(1)?;
+        let hora: String = row.get(2)?;
+        let cliente: String = row.get(3)?;
+        let metodo: String = row.get(4)?;
+        let articulos: i64 = row.get(5)?;
+        let total: i64 = row.get(6)?;
+        let costo: i64 = row.get(7)?;
+        let utilidad = total - costo;
+
+        Ok(format!(
+            "{},{},{},{},{},{},{},{},{}\r\n",
+            folio,
+            fecha,
+            hora,
+            cliente,
+            payment_method_label(&metodo),
+            articulos,
+            fmt_pesos(total),
+            fmt_pesos(costo),
+            fmt_pesos(utilidad)
+        ))
+    })?;
+
+    for row in rows {
+        csv.push_str(&row?);
+        count += 1;
+    }
+
+    Ok((count, csv))
+}
+
 pub fn report(conn: &Connection, from: i64, to: i64) -> Result<Value> {
-    let (count, total, discount, paid): (i64, i64, i64, i64) = conn.query_row(
+    let (count, gross_total, discount, paid): (i64, i64, i64, i64) = conn.query_row(
         "SELECT COUNT(*), COALESCE(SUM(total_cents), 0), COALESCE(SUM(discount_cents), 0),
                 COALESCE(SUM(paid_cents), 0)
          FROM sales s
@@ -21,7 +94,21 @@ pub fn report(conn: &Connection, from: i64, to: i64) -> Result<Value> {
         |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
     )?;
 
-    let profit: i64 = conn.query_row(
+    let (refund_total, refund_cost): (i64, i64) = conn.query_row(
+        "SELECT COALESCE(SUM(sr.amount_cents), 0),
+                COALESCE((SELECT SUM((rfl.qty_milli * si.unit_cost_cents + 500) / 1000)
+                          FROM sale_refund_lines rfl
+                          JOIN sale_refunds sr2 ON sr2.refund_id = rfl.refund_id
+                          JOIN sale_items si ON si.id = rfl.sale_item_id
+                          WHERE sr2.created_at BETWEEN ?1 AND ?2
+                            AND si.unit_cost_cents IS NOT NULL), 0)
+         FROM sale_refunds sr
+         WHERE sr.created_at BETWEEN ?1 AND ?2",
+        params![from, to],
+        |row| Ok((row.get(0)?, row.get(1)?)),
+    )?;
+
+    let gross_profit: i64 = conn.query_row(
         "SELECT COALESCE(SUM(i.subtotal_cents - (i.unit_cost_cents * i.qty_milli + 500) / 1000), 0)
          FROM sale_items i JOIN sales s ON s.id = i.sale_id
          WHERE s.status = 'cerrada'
@@ -34,12 +121,67 @@ pub fn report(conn: &Connection, from: i64, to: i64) -> Result<Value> {
 
     let expenses: i64 = conn.query_row(
         "SELECT COALESCE(SUM(amount_cents), 0) FROM expenses
-         WHERE created_at BETWEEN ?1 AND ?2",
+         WHERE voided = 0 AND created_at BETWEEN ?1 AND ?2",
         params![from, to],
         |row| row.get(0),
     )?;
 
-    let mut top_stmt = conn.prepare(
+    let net_revenue = gross_total - refund_total;
+    let net_profit = (gross_profit - (refund_total - refund_cost)).max(0);
+    let net_cents = net_profit - expenses;
+
+    let margin_pct = if net_revenue > 0 {
+        Some(((net_profit as f64) / (net_revenue as f64)) * 100.0)
+    } else {
+        None
+    };
+
+    let top = query_top_products(conn, from, to)?;
+    let methods = query_by_method(conn, from, to)?;
+    let days = query_by_day(conn, from, to)?;
+
+    // Período anterior de igual duración para comparar
+    let duration = to - from;
+    let prev_from = from - duration;
+    let prev_to = from;
+    let prev_total: i64 = conn.query_row(
+        "SELECT COALESCE(SUM(total_cents), 0)
+         FROM sales s
+         WHERE s.status = 'cerrada'
+           AND NOT EXISTS (SELECT 1 FROM sale_cancellations sc WHERE sc.sale_id = s.id)
+           AND s.created_at >= ?1 AND s.created_at < ?2",
+        params![prev_from, prev_to],
+        |row| row.get(0),
+    )?;
+
+    let change_pct = if prev_total > 0 {
+        Some(((net_revenue - prev_total) as f64 / prev_total as f64) * 100.0)
+    } else {
+        None
+    };
+
+    Ok(json!({
+        "tickets": count,
+        "total_cents": net_revenue,
+        "gross_revenue_cents": gross_total,
+        "refunds_cents": refund_total,
+        "discount_cents": discount,
+        "paid_cents": paid,
+        "profit_cents": net_profit,
+        "margin_pct": margin_pct,
+        "expenses_cents": expenses,
+        "net_cents": net_cents,
+        "average_ticket_cents": if count > 0 { net_revenue / count } else { 0 },
+        "previous_total_cents": prev_total,
+        "change_pct": change_pct,
+        "top_products": top,
+        "by_method": methods,
+        "by_day": days,
+    }))
+}
+
+fn query_top_products(conn: &Connection, from: i64, to: i64) -> Result<Vec<Value>> {
+    let mut stmt = conn.prepare(
         "SELECT i.product_id, i.name, SUM(i.qty_milli), SUM(i.subtotal_cents)
          FROM sale_items i JOIN sales s ON s.id = i.sale_id
          WHERE s.status = 'cerrada'
@@ -48,7 +190,7 @@ pub fn report(conn: &Connection, from: i64, to: i64) -> Result<Value> {
          GROUP BY i.product_id, i.name
          ORDER BY SUM(i.subtotal_cents) DESC LIMIT 10",
     )?;
-    let top_rows = top_stmt.query_map(params![from, to], |row| {
+    let rows = stmt.query_map(params![from, to], |row| {
         Ok(json!({
             "product_id": row.get::<_, Option<String>>(0)?,
             "name": row.get::<_, String>(1)?,
@@ -56,12 +198,11 @@ pub fn report(conn: &Connection, from: i64, to: i64) -> Result<Value> {
             "total_cents": row.get::<_, i64>(3)?,
         }))
     })?;
-    let mut top = Vec::new();
-    for row in top_rows {
-        top.push(row?);
-    }
+    Ok(rows.collect::<rusqlite::Result<Vec<Value>>>()?)
+}
 
-    let mut method_stmt = conn.prepare(
+fn query_by_method(conn: &Connection, from: i64, to: i64) -> Result<Vec<Value>> {
+    let mut stmt = conn.prepare(
         "SELECT payment_method, COUNT(*), COALESCE(SUM(total_cents), 0)
          FROM sales s
          WHERE s.status = 'cerrada'
@@ -69,19 +210,20 @@ pub fn report(conn: &Connection, from: i64, to: i64) -> Result<Value> {
            AND s.created_at BETWEEN ?1 AND ?2
          GROUP BY payment_method ORDER BY 3 DESC",
     )?;
-    let method_rows = method_stmt.query_map(params![from, to], |row| {
+    let rows = stmt.query_map(params![from, to], |row| {
+        let m: String = row.get(0)?;
         Ok(json!({
-            "method": row.get::<_, String>(0)?,
+            "method": m,
+            "label": payment_method_label(&m),
             "count": row.get::<_, i64>(1)?,
             "total_cents": row.get::<_, i64>(2)?,
         }))
     })?;
-    let mut methods = Vec::new();
-    for row in method_rows {
-        methods.push(row?);
-    }
+    Ok(rows.collect::<rusqlite::Result<Vec<Value>>>()?)
+}
 
-    let mut day_stmt = conn.prepare(
+fn query_by_day(conn: &Connection, from: i64, to: i64) -> Result<Vec<Value>> {
+    let mut stmt = conn.prepare(
         "SELECT strftime('%Y-%m-%d', s.created_at / 1000, 'unixepoch', 'localtime') AS day,
                 COUNT(*), COALESCE(SUM(s.total_cents), 0)
          FROM sales s
@@ -90,31 +232,14 @@ pub fn report(conn: &Connection, from: i64, to: i64) -> Result<Value> {
            AND s.created_at BETWEEN ?1 AND ?2
          GROUP BY day ORDER BY day",
     )?;
-    let day_rows = day_stmt.query_map(params![from, to], |row| {
+    let rows = stmt.query_map(params![from, to], |row| {
         Ok(json!({
             "day": row.get::<_, String>(0)?,
             "count": row.get::<_, i64>(1)?,
             "total_cents": row.get::<_, i64>(2)?,
         }))
     })?;
-    let mut days = Vec::new();
-    for row in day_rows {
-        days.push(row?);
-    }
-
-    Ok(json!({
-        "tickets": count,
-        "total_cents": total,
-        "discount_cents": discount,
-        "paid_cents": paid,
-        "profit_cents": profit,
-        "expenses_cents": expenses,
-        "net_cents": profit - expenses,
-        "average_ticket_cents": if count > 0 { total / count } else { 0 },
-        "top_products": top,
-        "by_method": methods,
-        "by_day": days,
-    }))
+    Ok(rows.collect::<rusqlite::Result<Vec<Value>>>()?)
 }
 
 pub fn bootstrap(conn: &Connection, device_id: &str) -> Result<Value> {

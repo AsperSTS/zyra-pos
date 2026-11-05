@@ -144,3 +144,35 @@ pub fn sessions_with_difference(conn: &Connection, device_id: Option<&str>) -> R
     }
     Ok(out)
 }
+
+/// Vista combinada de todas las cajas abiertas para el dueño (R35).
+pub fn combined_cash_status(conn: &Connection) -> Result<Value> {
+    let mut stmt = conn.prepare(
+        "SELECT DISTINCT cs.device_id FROM cash_sessions cs
+         WHERE NOT EXISTS (SELECT 1 FROM cash_closes cc WHERE cc.session_id = cs.id)
+         ORDER BY cs.device_id ASC",
+    )?;
+    let devices = stmt
+        .query_map([], |row| row.get::<_, String>(0))?
+        .collect::<rusqlite::Result<Vec<String>>>()?;
+
+    let mut sessions = Vec::new();
+    let mut total_expected_cents = 0i64;
+    let mut total_opening_cents = 0i64;
+
+    for dev in &devices {
+        let status = cash_status(conn, dev)?;
+        if status.get("opening_cents").is_some() {
+            total_expected_cents += status["expected_cents"].as_i64().unwrap_or(0);
+            total_opening_cents += status["opening_cents"].as_i64().unwrap_or(0);
+            sessions.push(status);
+        }
+    }
+
+    Ok(json!({
+        "open_boxes_count": sessions.len(),
+        "total_expected_cents": total_expected_cents,
+        "total_opening_cents": total_opening_cents,
+        "boxes": sessions,
+    }))
+}
