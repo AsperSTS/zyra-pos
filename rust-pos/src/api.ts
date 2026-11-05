@@ -32,6 +32,12 @@ export type ProductInput = {
   initialStockMilli?: number;
 };
 
+export type PaymentPart = {
+  method: string;
+  amountCents: number;
+  reference?: string | null;
+};
+
 export type SaleInput = {
   items: {
     productId?: string | null;
@@ -43,6 +49,7 @@ export type SaleInput = {
   }[];
   paymentMethod: string;
   paidCents?: number;
+  payments?: PaymentPart[];
   customerId?: string | null;
   discountCents?: number;
   note?: string;
@@ -90,6 +97,39 @@ export const api = {
     }),
 
   findProduct: (code: string) => call<Product | null>("find_product", { code }),
+
+  matchesByCode: (code: string) =>
+    call<Product[]>("matches_by_code", { code }),
+
+  quoteCart: (input: {
+    items: {
+      productId?: string | null;
+      code?: string | null;
+      name?: string | null;
+      qtyMilli: number;
+      priceOverrideCents?: number | null;
+      discount?: { percent?: number; amountCents?: number } | null;
+      unit?: string | null;
+    }[];
+    cartDiscount?: { percent?: number; amountCents?: number } | null;
+  }) =>
+    call<{
+      lines: any[];
+      grossCents: number;
+      lineDiscountCents: number;
+      cartDiscountCents: number;
+      totalDiscountCents: number;
+      subtotalCents: number;
+      totalCents: number;
+    }>("quote_cart", { input }),
+
+  savePendingCart: (slot: number, name: string, cartJson: string) =>
+    call<{ ok: boolean }>("save_pending_cart", { slot, name, cartJson }),
+
+  getPendingCart: (slot: number) =>
+    call<{ name: string; cart_json: string } | null>("get_pending_cart", {
+      slot,
+    }),
 
   saveProduct: (input: ProductInput) =>
     call<{ id: string }>("save_product", { input }),

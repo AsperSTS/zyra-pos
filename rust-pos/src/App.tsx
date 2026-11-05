@@ -17,7 +17,7 @@ import { ActivityToasts } from "./components/Activity";
 import { LinkBar } from "./components/LinkBar";
 import { listen } from "@tauri-apps/api/event";
 import { useAuth, LoginScreen, SetupWizard } from "./features/auth";
-import { Sell } from "./screens/Sell";
+import { SellScreen } from "./features/sell";
 import { Inventory } from "./screens/Inventory";
 import { Customers } from "./screens/Customers";
 import { Cash } from "./screens/Cash";
@@ -201,7 +201,7 @@ export default function App() {
         <main className="safe-top flex min-w-0 flex-1 flex-col pb-[68px] md:pb-0">
           <LinkBar onOpen={() => setTab("ajustes")} />
           {tab === "vender" && (
-            <Sell
+            <SellScreen
               products={data.products}
               customers={data.customers}
               reload={load}

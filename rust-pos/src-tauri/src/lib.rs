@@ -181,6 +181,12 @@ fn find_product(state: State<'_, Arc<AppState>>, code: String) -> Result<Value, 
     Ok(json!(dto::find_product(&store.conn, &code)?))
 }
 
+#[tauri::command]
+fn matches_by_code(state: State<'_, Arc<AppState>>, code: String) -> Result<Value, String> {
+    let store = state.store.lock().map_err(|e| e.to_string())?;
+    Ok(json!(dto::matches_by_code(&store.conn, &code)?))
+}
+
 fn current_actor(state: &AppState) -> Actor {
     if let Ok(guard) = state.current_actor.lock() {
         if let Some(actor) = guard.as_ref() {
@@ -1272,6 +1278,7 @@ pub fn run() {
             reauth_step_up,
             list_products,
             find_product,
+            matches_by_code,
             save_product,
             add_stock,
             receive_stock,
