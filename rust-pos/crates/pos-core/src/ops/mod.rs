@@ -15,6 +15,7 @@ pub mod sale_cancel;
 pub mod sales;
 pub mod settings;
 pub mod stock;
+pub mod units;
 pub mod users;
 
 pub use cart::{
@@ -54,4 +55,5 @@ pub use stock::{
     adjust_stock, cancel_pending_price, change_price, loss_stock, receive_stock, AdjustStockInput,
     LossStockInput, ReceiveStockInput,
 };
+pub use units::{create_unit, CreateUnitInput};
 pub use users::{change_pin, create_user, login, set_user_active, setup_initial_owner, step_up};

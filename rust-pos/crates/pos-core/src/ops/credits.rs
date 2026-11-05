@@ -129,7 +129,9 @@ pub fn create_fixed_credit(
     auth::require(actor, Permission::CrearCredito)?;
 
     if input.installment_count < 1 {
-        return Err(CoreError::msg("Un crédito a plazos necesita al menos un pago."));
+        return Err(CoreError::msg(
+            "Un crédito a plazos necesita al menos un pago.",
+        ));
     }
     if input.installment_count > 60 {
         return Err(CoreError::msg("Máximo 60 pagos."));
@@ -308,7 +310,10 @@ pub fn add_credit_payment(
     }
 
     let cust_id = detail["customerId"].as_str().unwrap_or("");
-    let method = input.method.clone().unwrap_or_else(|| "efectivo".to_string());
+    let method = input
+        .method
+        .clone()
+        .unwrap_or_else(|| "efectivo".to_string());
     let payment_id = format!("pay_{}", Uuid::now_v7());
 
     let batch = build_payment_batch(store, &input, cust_id, &payment_id, &method)?;

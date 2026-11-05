@@ -294,3 +294,22 @@ pub fn apply_code_conflict_resolved(conn: &Connection, event: &Event) -> Result<
     }
     Ok(())
 }
+
+pub fn apply_unit_created(conn: &Connection, event: &Event) -> Result<()> {
+    let p = &event.payload;
+    let unit_id = p.get("unit_id").and_then(Value::as_str).unwrap_or("");
+    let name = p.get("name").and_then(Value::as_str).unwrap_or(unit_id);
+    let symbol = p.get("symbol").and_then(Value::as_str).unwrap_or(unit_id);
+    let allow_fractional = p
+        .get("allow_fractional")
+        .and_then(Value::as_bool)
+        .unwrap_or(false) as i64;
+
+    if !unit_id.is_empty() {
+        conn.execute(
+            "INSERT OR IGNORE INTO units (id, name, symbol, allow_fractional) VALUES (?1, ?2, ?3, ?4)",
+            params![unit_id.to_uppercase(), name, symbol.to_uppercase(), allow_fractional],
+        )?;
+    }
+    Ok(())
+}

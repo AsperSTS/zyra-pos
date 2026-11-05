@@ -154,6 +154,7 @@ struct PreparedItem {
     item: SaleItemInput,
     name: String,
     code: String,
+    unit: String,
     cost: Option<i64>,
     gross: i64,
     line_disc: i64,
@@ -176,7 +177,23 @@ fn prepare_sale_items(
             return Err(CoreError::msg("El precio no puede ser negativo o cero."));
         }
 
-        let (name, code, cost) = fetch_product_data(&store.conn, item)?;
+        let (name, code, unit, cost) = fetch_product_data(&store.conn, item)?;
+        let u_norm = unit.trim().to_uppercase();
+        let allow_fractional: bool = store
+            .conn
+            .query_row(
+                "SELECT allow_fractional FROM units WHERE id = ?1 OR symbol = ?1",
+                params![u_norm],
+                |row| row.get::<_, i64>(0),
+            )
+            .map(|v| v != 0)
+            .unwrap_or_else(|_| u_norm != "PZA" && u_norm != "PIEZA");
+        if !allow_fractional && item.qty_milli % 1000 != 0 {
+            return Err(CoreError::msg(format!(
+                "La unidad {u_norm} no acepta decimales."
+            )));
+        }
+
         let gross = line_total(Milli(item.qty_milli), Cents(item.unit_price_cents))?.0;
         let line_disc = item.discount_cents.unwrap_or(0);
         if line_disc < 0 || (gross - line_disc) <= 0 {
@@ -192,6 +209,7 @@ fn prepare_sale_items(
             item: item.clone(),
             name,
             code,
+            unit: u_norm,
             cost,
             gross,
             line_disc,
@@ -204,30 +222,32 @@ fn prepare_sale_items(
 fn fetch_product_data(
     conn: &Connection,
     item: &SaleItemInput,
-) -> Result<(String, String, Option<i64>)> {
+) -> Result<(String, String, String, Option<i64>)> {
     match item.product_id.as_deref() {
         Some(product_id) => {
             let found = conn
                 .query_row(
-                    "SELECT name, barcode, cost_cents FROM products WHERE id = ?1",
+                    "SELECT name, barcode, unit, cost_cents FROM products WHERE id = ?1",
                     params![product_id],
                     |row| {
                         Ok((
                             row.get::<_, String>(0)?,
                             row.get::<_, String>(1)?,
-                            row.get::<_, Option<i64>>(2)?,
+                            row.get::<_, String>(2)?,
+                            row.get::<_, Option<i64>>(3)?,
                         ))
                     },
                 )
                 .optional()?;
             match found {
-                Some((name, code, cost)) => Ok((name, code, cost)),
+                Some((name, code, unit, cost)) => Ok((name, code, unit, cost)),
                 None => Err(CoreError::msg("Uno de los productos ya no existe.")),
             }
         }
         None => Ok((
             item.name.clone().unwrap_or_else(|| "Producto".to_string()),
             item.code.clone().unwrap_or_default(),
+            "PZA".to_string(),
             None,
         )),
     }
@@ -249,17 +269,18 @@ fn apply_cart_discount(
 
     let mut out = Vec::new();
     for (i, p) in prepared.into_iter().enumerate() {
-        let extra = distributed[i];
+        let disc = p.line_disc + distributed[i];
         out.push(json!({
             "id": Uuid::now_v7().to_string(),
             "product_id": p.item.product_id,
             "code": p.code,
             "name": p.name,
+            "unit": p.unit,
             "qty_milli": p.item.qty_milli,
             "unit_price_cents": p.item.unit_price_cents,
             "unit_cost_cents": p.cost,
-            "discount_cents": p.line_disc + extra,
-            "subtotal_cents": p.gross - (p.line_disc + extra),
+            "discount_cents": disc,
+            "subtotal_cents": p.gross - disc,
         }));
     }
     Ok(out)

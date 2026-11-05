@@ -13,6 +13,7 @@ pub mod returns;
 pub mod sales;
 pub mod settings;
 pub mod stock;
+pub mod units;
 pub mod users;
 
 pub use cash::{cash_status, combined_cash_status};
@@ -29,6 +30,7 @@ pub use stock::{
     get_current_stock, get_effective_price, get_price_info, list_pending_price_schedules,
     list_price_changes, list_stock_moves, suggest_last_known_cost,
 };
+pub use units::{get_unit, list_units, UnitInfo};
 pub use users::{
     active_admin_count, get_user_by_id, get_user_by_username, list_users, needs_initial_setup,
     UserRow,

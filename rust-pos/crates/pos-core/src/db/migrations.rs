@@ -91,6 +91,15 @@ CREATE TABLE IF NOT EXISTS units (
     symbol           TEXT NOT NULL,
     allow_fractional INTEGER NOT NULL DEFAULT 0
 );
+INSERT OR IGNORE INTO units (id, name, symbol, allow_fractional) VALUES
+    ('PZA', 'Pieza', 'PZA', 0),
+    ('PIEZA', 'Pieza', 'PZA', 0),
+    ('KG', 'Kilogramo', 'KG', 1),
+    ('G', 'Gramo', 'G', 1),
+    ('L', 'Litro', 'L', 1),
+    ('ML', 'Mililitro', 'ML', 1),
+    ('M', 'Metro', 'M', 1),
+    ('CM', 'Centímetro', 'CM', 1);
 
 -- Vista para auditar conflictos de códigos duplicados concurrentes (R57)
 CREATE VIEW IF NOT EXISTS code_conflicts AS
@@ -469,6 +478,21 @@ pub fn migrate(conn: &Connection) -> rusqlite::Result<()> {
             conn.pragma_update(None, "user_version", target_version)?;
         }
     }
+    Ok(())
+}
+
+pub fn seed_default_units(conn: &Connection) -> rusqlite::Result<()> {
+    conn.execute_batch(
+        "INSERT OR IGNORE INTO units (id, name, symbol, allow_fractional) VALUES
+            ('PZA', 'Pieza', 'PZA', 0),
+            ('PIEZA', 'Pieza', 'PZA', 0),
+            ('KG', 'Kilogramo', 'KG', 1),
+            ('G', 'Gramo', 'G', 1),
+            ('L', 'Litro', 'L', 1),
+            ('ML', 'Mililitro', 'ML', 1),
+            ('M', 'Metro', 'M', 1),
+            ('CM', 'Centímetro', 'CM', 1);",
+    )?;
     Ok(())
 }
 

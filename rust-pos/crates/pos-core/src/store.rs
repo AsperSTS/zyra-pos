@@ -525,6 +525,7 @@ impl Store {
         for &table in PROJECTION_TABLES {
             tx.execute(&format!("DELETE FROM {table}"), [])?;
         }
+        crate::db::migrations::seed_default_units(&tx)?;
         tx.execute("UPDATE events SET applied = 0", [])?;
         for event in &events {
             projections::apply(&tx, event)?;

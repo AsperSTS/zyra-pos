@@ -115,14 +115,47 @@ pub fn quote_cart(conn: &Connection, input: &QuoteCartInput) -> Result<Value> {
     }))
 }
 
+fn resolve_item_unit(conn: &Connection, item: &QuoteItemInput) -> Result<String> {
+    let unit = match item.unit.as_deref() {
+        Some(u) => u.trim().to_uppercase(),
+        None => {
+            if let Some(pid) = &item.product_id {
+                conn.query_row(
+                    "SELECT unit FROM products WHERE id = ?1",
+                    params![pid],
+                    |row| row.get::<_, String>(0),
+                )
+                .unwrap_or_else(|_| "PZA".to_string())
+                .trim()
+                .to_uppercase()
+            } else {
+                "PZA".to_string()
+            }
+        }
+    };
+
+    let allow_fractional: bool = conn
+        .query_row(
+            "SELECT allow_fractional FROM units WHERE id = ?1 OR symbol = ?1",
+            params![unit],
+            |row| row.get::<_, i64>(0),
+        )
+        .map(|v| v != 0)
+        .unwrap_or_else(|_| unit != "PZA" && unit != "PIEZA");
+
+    if !allow_fractional && item.qty_milli % 1000 != 0 {
+        return Err(CoreError::msg(format!(
+            "La unidad {unit} no acepta decimales."
+        )));
+    }
+    Ok(unit)
+}
+
 fn process_quote_item(conn: &Connection, item: &QuoteItemInput) -> Result<(i64, i64, i64, Value)> {
     if item.qty_milli <= 0 {
         return Err(CoreError::msg("La cantidad debe ser mayor que cero."));
     }
-    let unit = item.unit.as_deref().unwrap_or("PIEZA").to_uppercase();
-    if (unit == "PIEZA" || unit == "PZA") && item.qty_milli % 1000 != 0 {
-        return Err(CoreError::msg("La unidad PIEZA no acepta decimales."));
-    }
+    let unit = resolve_item_unit(conn, item)?;
 
     let unit_price = match &item.product_id {
         Some(pid) => match item.price_override_cents {
