@@ -633,6 +633,21 @@ fn cash_status(state: State<'_, Arc<AppState>>) -> Result<Value, String> {
 }
 
 #[tauri::command]
+fn list_cash_closes(state: State<'_, Arc<AppState>>, limit: Option<i64>) -> Result<Value, String> {
+    let store = state.store.lock().map_err(|e| e.to_string())?;
+    Ok(json!(pos_core::queries::list_cash_closes(
+        &store.conn,
+        limit.unwrap_or(20)
+    )?))
+}
+
+#[tauri::command]
+fn combined_cash_status(state: State<'_, Arc<AppState>>) -> Result<Value, String> {
+    let store = state.store.lock().map_err(|e| e.to_string())?;
+    Ok(pos_core::queries::combined_cash_status(&store.conn)?)
+}
+
+#[tauri::command]
 fn open_cash(state: State<'_, Arc<AppState>>, input: CashOpenInput) -> Result<Value, String> {
     let mut store = state.store.lock().map_err(|e| e.to_string())?;
     Ok(ops::open_cash(
@@ -1332,6 +1347,8 @@ pub fn run() {
             save_customer,
             add_payment,
             cash_status,
+            list_cash_closes,
+            combined_cash_status,
             open_cash,
             close_cash,
             add_cash_move,

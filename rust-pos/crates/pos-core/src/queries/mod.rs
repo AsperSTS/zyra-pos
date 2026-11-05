@@ -16,7 +16,7 @@ pub mod stock;
 pub mod units;
 pub mod users;
 
-pub use cash::{cash_status, combined_cash_status};
+pub use cash::{cash_status, combined_cash_status, list_cash_closes};
 pub use catalog::{
     find_product, get_product, list_code_conflicts, list_products, list_products_cursor,
     matches_by_code,

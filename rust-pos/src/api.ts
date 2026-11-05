@@ -227,8 +227,29 @@ export const api = {
   openCash: (input: { openingCents: number; note: string }) =>
     call("open_cash", { input }),
 
-  closeCash: (input: { countedCents: number; note: string }) =>
+  closeCash: (input: { countedCents?: number | null; note: string }) =>
     call("close_cash", { input }),
+
+  listCashCloses: (limit = 20) =>
+    call<Array<{
+      session_id: string;
+      device_id: string;
+      opened_at: number;
+      closed_at: number;
+      opening_cents: number;
+      declared_cents?: number | null;
+      expected_cents?: number | null;
+      difference_cents?: number | null;
+      note?: string | null;
+    }>>("list_cash_closes", { limit }),
+
+  combinedCashStatus: () =>
+    call<{
+      open_boxes_count: number;
+      total_expected_cents: number;
+      total_opening_cents: number;
+      boxes: any[];
+    }>("combined_cash_status"),
 
   addCashMove: (input: {
     kind: "in" | "out";

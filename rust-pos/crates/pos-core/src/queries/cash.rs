@@ -176,3 +176,33 @@ pub fn combined_cash_status(conn: &Connection) -> Result<Value> {
         "boxes": sessions,
     }))
 }
+
+pub fn list_cash_closes(conn: &Connection, limit: i64) -> Result<Vec<Value>> {
+    let mut stmt = conn.prepare(
+        "SELECT cs.id, cs.device_id, cs.opened_at, cc.closed_at, cs.opening_cents,
+                cc.declared_cents, cc.expected_cents, cc.difference_cents, cc.note
+         FROM cash_sessions cs
+         JOIN cash_closes cc ON cc.session_id = cs.id
+         ORDER BY cc.closed_at DESC
+         LIMIT ?1",
+    )?;
+    let rows = stmt.query_map(params![limit], |r| {
+        Ok(json!({
+            "session_id": r.get::<_, String>(0)?,
+            "device_id": r.get::<_, String>(1)?,
+            "opened_at": r.get::<_, i64>(2)?,
+            "closed_at": r.get::<_, i64>(3)?,
+            "opening_cents": r.get::<_, i64>(4)?,
+            "declared_cents": r.get::<_, Option<i64>>(5)?,
+            "expected_cents": r.get::<_, Option<i64>>(6)?,
+            "difference_cents": r.get::<_, Option<i64>>(7)?,
+            "note": r.get::<_, Option<String>>(8)?,
+        }))
+    })?;
+
+    let mut out = Vec::new();
+    for row in rows {
+        out.push(row?);
+    }
+    Ok(out)
+}

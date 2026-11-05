@@ -20,7 +20,7 @@ import { useAuth, LoginScreen, SetupWizard } from "./features/auth";
 import { SellScreen } from "./features/sell";
 import { InventoryScreen } from "./features/inventory";
 import { CustomersScreen } from "./features/customers";
-import { Cash } from "./screens/Cash";
+import { CashScreen } from "./features/cash";
 import { Reports } from "./screens/Reports";
 import { Settings } from "./screens/Settings";
 
@@ -214,7 +214,7 @@ export default function App() {
             <CustomersScreen customers={data.customers} reload={load} />
           )}
           {tab === "caja" && (
-            <Cash cash={data.cash} customers={data.customers} reload={load} />
+            <CashScreen cash={data.cash} reload={load} />
           )}
           {tab === "reportes" && (
             <Reports customers={data.customers} reload={load} />
