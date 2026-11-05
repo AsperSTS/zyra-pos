@@ -465,6 +465,33 @@ fn list_price_changes(
 }
 
 #[tauri::command]
+fn list_code_conflicts(state: State<'_, Arc<AppState>>) -> Result<Value, String> {
+    let store = state.store.lock().map_err(|e| e.to_string())?;
+    Ok(json!(pos_core::queries::list_code_conflicts(&store.conn)?))
+}
+
+#[tauri::command]
+fn resolve_code_conflict(
+    state: State<'_, Arc<AppState>>,
+    barcode: String,
+    chosen_product_id: String,
+) -> Result<Value, String> {
+    let mut store = state.store.lock().map_err(|e| e.to_string())?;
+    Ok(ops::resolve_code_conflict(
+        &current_actor(&state),
+        &mut store,
+        &barcode,
+        &chosen_product_id,
+    )?)
+}
+
+#[tauri::command]
+fn list_units(state: State<'_, Arc<AppState>>) -> Result<Value, String> {
+    let store = state.store.lock().map_err(|e| e.to_string())?;
+    Ok(json!(pos_core::queries::list_units(&store.conn)?))
+}
+
+#[tauri::command]
 fn create_sale(state: State<'_, Arc<AppState>>, input: SaleInput) -> Result<Value, String> {
     let mut store = state.store.lock().map_err(|e| e.to_string())?;
     Ok(ops::create_sale(&current_actor(&state), &mut store, input)?)
@@ -1279,6 +1306,9 @@ pub fn run() {
             list_products,
             find_product,
             matches_by_code,
+            list_code_conflicts,
+            resolve_code_conflict,
+            list_units,
             save_product,
             add_stock,
             receive_stock,

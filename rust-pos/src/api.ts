@@ -141,6 +141,27 @@ export const api = {
     note: string;
   }) => call("add_stock", { input }),
 
+  receiveStock: (input: {
+    productId: string;
+    qtyMilli: number;
+    unitCostCents?: number | null;
+    priceStrategy?: "KEEP" | "NEW_ONLY" | "ALL" | string;
+    newPriceCents?: number | null;
+    supplier?: string | null;
+    reference?: string | null;
+    note?: string | null;
+    reason?: string | null;
+  }) => call<{ productId: string; stockBeforeMilli: number; stockAfterMilli: number }>("receive_stock", { input }),
+
+  listCodeConflicts: () =>
+    call<Array<{ barcode: string; product_count: number }>>("list_code_conflicts"),
+
+  resolveCodeConflict: (barcode: string, chosenProductId: string) =>
+    call<{ ok: boolean }>("resolve_code_conflict", { barcode, chosenProductId }),
+
+  listUnits: () =>
+    call<Array<{ id: string; name: string; symbol: string; allowFractional: boolean }>>("list_units"),
+
   createSale: (input: SaleInput) => call<SaleResult>("create_sale", { input }),
 
   cancelSale: (id: string, reason: string) =>

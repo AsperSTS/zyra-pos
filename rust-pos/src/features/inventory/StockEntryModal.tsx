@@ -1,0 +1,200 @@
+import { useEffect, useState } from "react";
+import { api } from "../../api";
+import { money, parseMoney, parseQty, qty } from "../../lib/format";
+import type { Product } from "../../bindings";
+import { Button, Field, Input, Modal, Select, useToast } from "../../components/ui";
+
+interface StockEntryModalProps {
+  open: boolean;
+  onClose: () => void;
+  product: Product | null;
+  onSaved: () => void;
+}
+
+export function StockEntryModal({
+  open,
+  onClose,
+  product,
+  onSaved,
+}: StockEntryModalProps) {
+  const notify = useToast();
+  const [quantity, setQuantity] = useState("1");
+  const [cost, setCost] = useState("");
+  const [strategy, setStrategy] = useState<"KEEP" | "NEW_ONLY" | "ALL">("KEEP");
+  const [newPrice, setNewPrice] = useState("");
+  const [supplier, setSupplier] = useState("");
+  const [reference, setReference] = useState("");
+  const [note, setNote] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    if (!open || !product) return;
+    setQuantity("1");
+    setCost(product.cost_cents != null ? (product.cost_cents / 100).toFixed(2) : "");
+    setStrategy("KEEP");
+    setNewPrice((product.price_cents / 100).toFixed(2));
+    setSupplier("");
+    setReference("");
+    setNote("");
+    setError("");
+  }, [open, product]);
+
+  if (!product) return null;
+
+  const parsedQtyMilli = parseQty(quantity);
+  const stockAfter = product.stock_milli + parsedQtyMilli;
+  const parsedCostCents = cost.trim() ? parseMoney(cost) : null;
+  const parsedNewPriceCents = newPrice.trim() ? parseMoney(newPrice) : product.price_cents;
+
+  const handleReceive = async () => {
+    if (parsedQtyMilli <= 0) {
+      setError("La cantidad debe ser mayor a cero.");
+      return;
+    }
+    if (strategy !== "KEEP" && (!parsedNewPriceCents || parsedNewPriceCents <= 0)) {
+      setError("Indica el nuevo precio de venta.");
+      return;
+    }
+
+    setSaving(true);
+    setError("");
+    try {
+      await api.receiveStock({
+        productId: product.id,
+        qtyMilli: parsedQtyMilli,
+        unitCostCents: parsedCostCents,
+        priceStrategy: strategy,
+        newPriceCents: strategy === "KEEP" ? null : parsedNewPriceCents,
+        supplier: supplier.trim() || null,
+        reference: reference.trim() || null,
+        note: note.trim() || null,
+        reason: "compra",
+      });
+      notify("Mercancía recibida correctamente");
+      onSaved();
+      onClose();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <Modal
+      open={open}
+      onClose={onClose}
+      title="Entrada de mercancía"
+      subtitle={product.name}
+      footer={
+        <div className="flex gap-2">
+          <Button variant="secondary" className="flex-1" onClick={onClose} disabled={saving}>
+            Cancelar
+          </Button>
+          <Button className="flex-1" onClick={handleReceive} disabled={saving}>
+            {saving ? "Registrando…" : "Recibir mercancía"}
+          </Button>
+        </div>
+      }
+    >
+      <div className="space-y-3.5">
+        {error && (
+          <div className="rounded-xl border border-danger/30 bg-danger/10 px-3 py-2 text-xs text-danger">
+            {error}
+          </div>
+        )}
+
+        {/* Resumen Antes -> Después */}
+        <div className="grid grid-cols-2 gap-2 rounded-xl border border-line bg-ink p-3 text-center">
+          <div>
+            <div className="text-[10px] uppercase tracking-wider text-muted">Stock antes → después</div>
+            <div className="mt-0.5 text-sm font-semibold tabular-nums">
+              {qty(product.stock_milli)} → <span className="text-lime">{qty(stockAfter)}</span>
+            </div>
+          </div>
+          <div>
+            <div className="text-[10px] uppercase tracking-wider text-muted">Precio de venta</div>
+            <div className="mt-0.5 text-sm font-semibold tabular-nums">
+              {strategy === "KEEP" ? (
+                money(product.price_cents)
+              ) : (
+                <span>
+                  {money(product.price_cents)} →{" "}
+                  <span className="text-lime">{money(parsedNewPriceCents)}</span>
+                </span>
+              )}
+            </div>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-2 gap-2">
+          <Field label={`Cantidad (${product.unit})`}>
+            <Input
+              value={quantity}
+              onChange={(e) => setQuantity(e.target.value)}
+              inputMode="decimal"
+              placeholder="1"
+              autoFocus
+            />
+          </Field>
+          <Field label="Costo unitario ($)" hint="Opcional">
+            <Input
+              value={cost}
+              onChange={(e) => setCost(e.target.value)}
+              inputMode="decimal"
+              placeholder="0.00"
+            />
+          </Field>
+        </div>
+
+        <Field label="Estrategia de precio">
+          <Select
+            value={strategy}
+            onChange={(e) => setStrategy(e.target.value as "KEEP" | "NEW_ONLY" | "ALL")}
+          >
+            <option value="KEEP">Mantener precio actual ({money(product.price_cents)})</option>
+            <option value="NEW_ONLY">Precio nuevo solo a la entrada (espera a agotar stock viejo)</option>
+            <option value="ALL">Actualizar precio a todo el stock de inmediato</option>
+          </Select>
+        </Field>
+
+        {strategy !== "KEEP" && (
+          <Field label="Nuevo precio de venta ($)">
+            <Input
+              value={newPrice}
+              onChange={(e) => setNewPrice(e.target.value)}
+              inputMode="decimal"
+              placeholder="0.00"
+            />
+          </Field>
+        )}
+
+        <div className="grid grid-cols-2 gap-2">
+          <Field label="Proveedor" hint="Opcional">
+            <Input
+              value={supplier}
+              onChange={(e) => setSupplier(e.target.value)}
+              placeholder="Nombre o empresa"
+            />
+          </Field>
+          <Field label="Factura / Remisión" hint="Opcional">
+            <Input
+              value={reference}
+              onChange={(e) => setReference(e.target.value)}
+              placeholder="Folio"
+            />
+          </Field>
+        </div>
+
+        <Field label="Nota adicional" hint="Opcional">
+          <Input
+            value={note}
+            onChange={(e) => setNote(e.target.value)}
+            placeholder="Observaciones de la entrada"
+          />
+        </Field>
+      </div>
+    </Modal>
+  );
+}

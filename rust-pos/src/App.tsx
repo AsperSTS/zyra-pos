@@ -18,7 +18,7 @@ import { LinkBar } from "./components/LinkBar";
 import { listen } from "@tauri-apps/api/event";
 import { useAuth, LoginScreen, SetupWizard } from "./features/auth";
 import { SellScreen } from "./features/sell";
-import { Inventory } from "./screens/Inventory";
+import { InventoryScreen } from "./features/inventory";
 import { Customers } from "./screens/Customers";
 import { Cash } from "./screens/Cash";
 import { Reports } from "./screens/Reports";
@@ -208,7 +208,7 @@ export default function App() {
             />
           )}
           {tab === "inventario" && (
-            <Inventory products={data.products} reload={load} />
+            <InventoryScreen products={data.products} reload={load} />
           )}
           {tab === "clientes" && (
             <Customers customers={data.customers} reload={load} />
