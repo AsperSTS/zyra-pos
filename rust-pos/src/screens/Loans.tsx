@@ -10,7 +10,7 @@ import {
 } from "lucide-react";
 import { api } from "../api";
 import { dateTime, money, parseMoney, paymentLabel } from "../lib/format";
-import type { Customer, Loan, LoanDetail, LoanStatus, LoanTotals } from "../types";
+import type { Customer, Loan, LoanDetail, LoanStatus, LoanTotals } from "../bindings";
 import {
   Badge,
   Button,

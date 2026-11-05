@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { api } from "../api";
-import type { Customer } from "../types";
+import type { Customer } from "../bindings";
 import { Button, Field, Input, Modal, useToast } from "./ui";
 
 export function CustomerForm({

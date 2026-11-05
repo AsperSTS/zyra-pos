@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { api } from "../api";
 import { parseMoney, parseQty, qty } from "../lib/format";
-import type { Product } from "../types";
+import type { Product } from "../bindings";
 import { Button, Field, Input, Modal, Select, useToast } from "./ui";
 
 export function ProductForm({

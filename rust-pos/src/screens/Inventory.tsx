@@ -8,7 +8,7 @@ import {
   Search,
 } from "lucide-react";
 import { money, qty } from "../lib/format";
-import type { Product } from "../types";
+import type { Product } from "../bindings";
 import { ProductForm } from "../components/ProductForm";
 import { StockModal } from "../components/StockModal";
 import {

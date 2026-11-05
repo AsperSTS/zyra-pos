@@ -1,4 +1,5 @@
 use serde::{Deserialize, Serialize};
+use ts_rs::TS;
 
 /// Un hecho inmutable. La unidad de sincronización.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -20,7 +21,8 @@ pub struct Event {
 }
 
 /// Cabeza del log de un dispositivo: hasta dónde tiene y con qué hash.
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, TS)]
+#[ts(export)]
 pub struct Head {
     pub device_id: String,
     pub seq: i64,

@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { Banknote, CreditCard, HandCoins, Smartphone, UserRound } from "lucide-react";
 import { money, parseMoney } from "../lib/format";
-import type { Customer } from "../types";
+import type { Customer } from "../bindings";
 import { Badge, Button, Field, Input, Modal, Select } from "./ui";
 
 const METHODS = [

@@ -21,7 +21,7 @@ import {
 import { listen } from "@tauri-apps/api/event";
 import { api } from "../api";
 import { dateTime } from "../lib/format";
-import type { SyncStatus } from "../types";
+import type { SyncStatus } from "../bindings";
 import { Scanner } from "../components/Scanner";
 import {
   Button,

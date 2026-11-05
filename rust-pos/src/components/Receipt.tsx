@@ -2,7 +2,7 @@ import { Copy, MessageCircle, Plus, Printer, Share2, XCircle } from "lucide-reac
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { api } from "../api";
 import { dateTime, money, paymentLabel, qty } from "../lib/format";
-import type { Customer, SaleDetail } from "../types";
+import type { Customer, SaleDetail } from "../bindings";
 import { Button, Modal, useToast } from "./ui";
 
 export function Receipt({

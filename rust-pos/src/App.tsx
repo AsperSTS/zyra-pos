@@ -11,7 +11,7 @@ import {
   WifiOff,
 } from "lucide-react";
 import { api } from "./api";
-import type { Bootstrap } from "./types";
+import type { Bootstrap } from "./bindings";
 import { ToastProvider, Badge, Button, Spinner, cn } from "./components/ui";
 import { ActivityToasts } from "./components/Activity";
 import { LinkBar } from "./components/LinkBar";

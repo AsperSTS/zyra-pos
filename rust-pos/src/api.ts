@@ -13,7 +13,7 @@ import type {
   SaleSummary,
   SyncResult,
   SyncStatus,
-} from "./types";
+} from "./bindings";
 
 export type ProductInput = {
   id?: string | null;

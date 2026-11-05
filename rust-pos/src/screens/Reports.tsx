@@ -16,7 +16,7 @@ import {
   monthStart,
   paymentLabel,
 } from "../lib/format";
-import type { Customer, Report, SaleDetail, SaleSummary } from "../types";
+import type { Customer, Report, SaleDetail, SaleSummary } from "../bindings";
 import { Receipt } from "../components/Receipt";
 import {
   Badge,

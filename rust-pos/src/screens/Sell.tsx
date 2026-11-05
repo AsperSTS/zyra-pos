@@ -16,7 +16,7 @@ import type {
   Customer,
   Product,
   SaleDetail,
-} from "../types";
+} from "../bindings";
 import { PaymentModal } from "../components/PaymentModal";
 import { Receipt } from "../components/Receipt";
 import { Scanner } from "../components/Scanner";
