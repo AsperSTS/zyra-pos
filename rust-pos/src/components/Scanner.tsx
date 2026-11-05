@@ -2,6 +2,11 @@ import { useEffect, useRef, useState } from "react";
 import { Camera, ScanLine } from "lucide-react";
 import { BrowserMultiFormatReader, type IScannerControls } from "@zxing/browser";
 import { Badge, Button, Modal } from "./ui";
+import { BarcodeScannerHandler } from "../lib/scanner";
+
+interface NativeBarcodeDetector {
+  detect(source: HTMLVideoElement): Promise<{ rawValue: string }[]>;
+}
 
 export function Scanner({
   open,
@@ -16,9 +21,31 @@ export function Scanner({
   const [error, setError] = useState("");
   const [starting, setStarting] = useState(false);
 
+  // Soporte simultáneo para lector USB mientras el modal está abierto
+  useEffect(() => {
+    if (!open) return;
+    const usbHandler = new BarcodeScannerHandler({
+      onScan: (code) => {
+        onScan(code);
+        onClose();
+      },
+    });
+
+    const handleKeyDown = (e: KeyboardEvent) => {
+      usbHandler.handleKeyDown(e);
+    };
+
+    window.addEventListener("keydown", handleKeyDown);
+    return () => {
+      window.removeEventListener("keydown", handleKeyDown);
+    };
+  }, [open, onClose, onScan]);
+
   useEffect(() => {
     if (!open) return;
     let controls: IScannerControls | undefined;
+    let animId: number | undefined;
+    let mediaStream: MediaStream | undefined;
     let cancelled = false;
     setError("");
     setStarting(true);
@@ -26,6 +53,49 @@ export function Scanner({
     const start = async () => {
       if (!videoRef.current) return;
       try {
+        // Intento 1: Usar API nativa acelerada por hardware de Android/iOS (BarcodeDetector)
+        if ("BarcodeDetector" in window) {
+          const stream = await navigator.mediaDevices.getUserMedia({
+            video: { facingMode: "environment" },
+          });
+          if (cancelled) {
+            stream.getTracks().forEach((track) => track.stop());
+            return;
+          }
+          mediaStream = stream;
+          if (videoRef.current) {
+            videoRef.current.srcObject = stream;
+            await videoRef.current.play();
+            setStarting(false);
+          }
+
+          const detector: NativeBarcodeDetector = new (window as unknown as { BarcodeDetector: new (opts: unknown) => NativeBarcodeDetector }).BarcodeDetector({
+            formats: ["qr_code", "ean_13", "ean_8", "code_128", "upc_a", "upc_e"],
+          });
+
+          const scanLoop = async () => {
+            if (cancelled || !videoRef.current) return;
+            try {
+              const barcodes = await detector.detect(videoRef.current);
+              const first = barcodes[0];
+              if (first && !cancelled) {
+                cancelled = true;
+                onScan(first.rawValue);
+                onClose();
+                return;
+              }
+            } catch {
+              // Frame sin código
+            }
+            if (!cancelled) {
+              animId = requestAnimationFrame(() => void scanLoop());
+            }
+          };
+          void scanLoop();
+          return;
+        }
+
+        // Intento 2: Fallback para navegador de escritorio o webview sin BarcodeDetector
         const reader = new BrowserMultiFormatReader();
         controls = await reader.decodeFromVideoDevice(
           undefined,
@@ -62,7 +132,11 @@ export function Scanner({
     void start();
     return () => {
       cancelled = true;
+      if (animId) cancelAnimationFrame(animId);
       controls?.stop();
+      if (mediaStream) {
+        mediaStream.getTracks().forEach((track) => track.stop());
+      }
     };
   }, [open, onClose, onScan]);
 

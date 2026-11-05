@@ -57,4 +57,23 @@ describe("BarcodeScannerHandler (Lector de códigos USB)", () => {
     expect(consumed).toBe(false);
     expect(onScan).not.toHaveBeenCalled();
   });
+
+  it("escanea 20 códigos seguidos con velocidad inferior a 1s cada uno (T4.4)", () => {
+    const onScan = vi.fn();
+    const handler = new BarcodeScannerHandler({ onScan });
+
+    for (let i = 0; i < 20; i++) {
+      const code = `7501000${String(i).padStart(5, "0")}`;
+      let time = i * 1000;
+      for (const char of code) {
+        handler.handleKeyDown({ key: char, timeStamp: time });
+        time += 10; // Ráfaga rápida
+      }
+      handler.handleKeyDown({ key: "Enter", timeStamp: time + 10 });
+    }
+
+    expect(onScan).toHaveBeenCalledTimes(20);
+    expect(onScan).toHaveBeenNthCalledWith(1, "750100000000");
+    expect(onScan).toHaveBeenNthCalledWith(20, "750100000019");
+  });
 });
