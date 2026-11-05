@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import {
-  AlertTriangle, Database, Download, HardDrive, Moon, Pencil,
+  AlertTriangle, Cpu, Database, Download, HardDrive, Moon, Pencil,
   Plus, RefreshCw, ShieldAlert, Sun, Trash2, Wifi
 } from "lucide-react";
 import { listen } from "@tauri-apps/api/event";
@@ -10,6 +10,7 @@ import type { SyncStatus } from "../../bindings";
 import { RevokeDeviceModal } from "./RevokeDeviceModal";
 import { QuarantineModal } from "./QuarantineModal";
 import { PairModal } from "./PairModal";
+import { CompatModal } from "./CompatModal";
 import { Button, Card, Field, Input, Modal, useToast } from "../../components/ui";
 
 export function SettingsScreen({ reload }: { reload: () => Promise<void> }) {
@@ -17,6 +18,7 @@ export function SettingsScreen({ reload }: { reload: () => Promise<void> }) {
   const [status, setStatus] = useState<SyncStatus | null>(null);
   const [theme, setTheme] = useState<"light" | "dark">("dark");
   const [peerOpen, setPeerOpen] = useState(false);
+  const [compatOpen, setCompatOpen] = useState(false);
   const [renameOpen, setRenameOpen] = useState(false);
   const [quarantineOpen, setQuarantineOpen] = useState(false);
   const [revokePeer, setRevokePeer] = useState<{ id: string; name: string } | null>(null);
@@ -197,6 +199,9 @@ export function SettingsScreen({ reload }: { reload: () => Promise<void> }) {
             <span>Mantenimiento y Respaldo</span>
           </div>
           <div className="flex flex-wrap gap-2">
+            <Button variant="secondary" onClick={() => setCompatOpen(true)}>
+              <Cpu size={14} /> Revisar este equipo
+            </Button>
             <Button variant="secondary" onClick={handleBackup} disabled={busy === "backup"}>
               <Download size={14} /> Crear respaldo local
             </Button>
@@ -228,6 +233,11 @@ export function SettingsScreen({ reload }: { reload: () => Promise<void> }) {
           setPeerOpen(false);
           await load();
         }}
+      />
+
+      <CompatModal
+        open={compatOpen}
+        onClose={() => setCompatOpen(false)}
       />
 
       {/* Modal para renombrar equipo */}

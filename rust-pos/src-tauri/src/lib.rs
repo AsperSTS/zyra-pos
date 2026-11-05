@@ -1,5 +1,6 @@
 //! Shell de Tauri: expone el núcleo a la UI y arranca el servidor de la LAN.
 
+pub mod compat;
 mod discovery;
 pub mod error;
 mod link;
@@ -1074,6 +1075,11 @@ fn trigger_sync_all(state: State<'_, Arc<AppState>>) -> Result<(), String> {
         .map_err(|e| e.to_string())
 }
 
+#[tauri::command]
+fn check_compatibility() -> compat::CompatReport {
+    compat::generate_compat_report()
+}
+
 /// Motivos para revisar la sincronización. Se juntan y se procesan en lote.
 pub enum SyncTrigger {
     /// Este equipo guardó un hecho nuevo.
@@ -1440,6 +1446,7 @@ pub fn run() {
             debug_state,
             rename_device,
             current_link,
+            check_compatibility,
             print_ticket,
         ])
         .run(tauri::generate_context!())

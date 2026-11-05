@@ -359,4 +359,25 @@ export const api = {
     call<{ name: string }>("rename_device", { name }),
 
   printTicket: () => call<string>("print_ticket"),
+
+  checkCompatibility: () =>
+    call<{
+      timestamp: number;
+      osName: string;
+      osVersion: string;
+      ramMb: number;
+      diskFreeMb: number;
+      portAvailable: boolean;
+      hasGpuAcceleration: boolean;
+      checks: {
+        id: string;
+        label: string;
+        value: string;
+        status: "ok" | "aviso" | "bloquea";
+        message: string;
+        action?: string | null;
+      }[];
+      overallStatus: "ok" | "aviso" | "bloquea";
+      recommendLightMode: boolean;
+    }>("check_compatibility"),
 };
