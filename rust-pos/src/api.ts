@@ -1,4 +1,4 @@
-import { invoke } from "@tauri-apps/api/core";
+import { call, AppError } from "./api/client";
 import type {
   Bootstrap,
   CashStatus,
@@ -53,43 +53,45 @@ export type CustomerInput = {
   note?: string;
 };
 
+export { AppError };
+
 export const api = {
-  bootstrap: () => invoke<Bootstrap>("bootstrap"),
+  bootstrap: () => call<Bootstrap>("bootstrap"),
 
   listProducts: (query = "", all = false) =>
-    invoke<Product[]>("list_products", { query, all }),
+    call<Product[]>("list_products", { query, all }),
 
-  findProduct: (code: string) => invoke<Product | null>("find_product", { code }),
+  findProduct: (code: string) => call<Product | null>("find_product", { code }),
 
   saveProduct: (input: ProductInput) =>
-    invoke<{ id: string }>("save_product", { input }),
+    call<{ id: string }>("save_product", { input }),
 
   addStock: (input: {
     productId: string;
     deltaMilli: number;
     reason: string;
     note: string;
-  }) => invoke("add_stock", { input }),
+  }) => call("add_stock", { input }),
 
-  createSale: (input: SaleInput) => invoke<SaleResult>("create_sale", { input }),
+  createSale: (input: SaleInput) => call<SaleResult>("create_sale", { input }),
 
   cancelSale: (id: string, reason: string) =>
-    invoke("cancel_sale", { id, reason }),
+    call("cancel_sale", { id, reason }),
 
   listSales: (from: number, to: number, limit = 100) =>
-    invoke<SaleSummary[]>("list_sales", { from, to, limit }),
+    call<SaleSummary[]>("list_sales", { from, to, limit }),
 
-  getSale: (id: string) => invoke<SaleDetail | null>("get_sale", { id }),
+  getSale: (id: string) => call<SaleDetail | null>("get_sale", { id }),
 
   listCustomers: (query = "") =>
-    invoke<Customer[]>("list_customers", { query }),
+    call<Customer[]>("list_customers", { query }),
 
   listLoans: (customerId?: string) =>
-    invoke<Loan[]>("list_loans", { customerId: customerId ?? null }),
+    call<Loan[]>("list_loans", { customerId: customerId ?? null }),
 
-  loanDetail: (id: string) => invoke<LoanDetail>("loan_detail", { id }),
+  loanDetail: (id: string) => call<LoanDetail>("loan_detail", { id }),
 
-  loanTotals: () => invoke<LoanTotals>("loan_totals"),
+  loanTotals: () => call<LoanTotals>("loan_totals"),
 
   grantLoan: (input: {
     customerId: string;
@@ -97,7 +99,7 @@ export const api = {
     dueAt: number | null;
     note: string;
     fromCash: boolean;
-  }) => invoke<{ id: string }>("grant_loan", { input }),
+  }) => call<{ id: string }>("grant_loan", { input }),
 
   addLoanPayment: (input: {
     loanId: string;
@@ -105,75 +107,75 @@ export const api = {
     method: string;
     note: string;
     toCash: boolean;
-  }) => invoke<{ id: string; balance_cents: number }>("add_loan_payment", { input }),
+  }) => call<{ id: string; balance_cents: number }>("add_loan_payment", { input }),
 
   saveCustomer: (input: CustomerInput) =>
-    invoke<{ id: string }>("save_customer", { input }),
+    call<{ id: string }>("save_customer", { input }),
 
   addPayment: (input: {
     customerId: string;
     amountCents: number;
     method: string;
     note: string;
-  }) => invoke("add_payment", { input }),
+  }) => call("add_payment", { input }),
 
-  cashStatus: () => invoke<CashStatus>("cash_status"),
+  cashStatus: () => call<CashStatus>("cash_status"),
 
   openCash: (input: { openingCents: number; note: string }) =>
-    invoke("open_cash", { input }),
+    call("open_cash", { input }),
 
   closeCash: (input: { countedCents: number; note: string }) =>
-    invoke("close_cash", { input }),
+    call("close_cash", { input }),
 
   addCashMove: (input: {
     kind: "in" | "out";
     amountCents: number;
     reason: string;
-  }) => invoke("add_cash_move", { input }),
+  }) => call("add_cash_move", { input }),
 
   addExpense: (input: {
     category: string;
     amountCents: number;
     note: string;
-  }) => invoke("add_expense", { input }),
+  }) => call("add_expense", { input }),
 
   report: (from: number, to: number) =>
-    invoke<Report>("report", { from, to }),
+    call<Report>("report", { from, to }),
 
-  syncStatus: () => invoke<SyncStatus>("sync_status"),
+  syncStatus: () => call<SyncStatus>("sync_status"),
 
   startPairing: () =>
-    invoke<{ svg: string; code: string; expires_in_ms: number }>(
+    call<{ svg: string; code: string; expires_in_ms: number }>(
       "start_pairing",
     ),
 
   pairWith: (code: string) =>
-    invoke<{ device_id: string; name: string; address: string }>("pair_with", {
+    call<{ device_id: string; name: string; address: string }>("pair_with", {
       input: { code },
     }),
 
   removePeer: (deviceId: string) =>
-    invoke<{ removed: number }>("remove_peer", { deviceId }),
+    call<{ removed: number }>("remove_peer", { deviceId }),
 
-  linkState: () => invoke<{ state: string; detail: string }>("current_link"),
+  linkState: () => call<{ state: string; detail: string }>("current_link"),
 
-  syncNow: (deviceId: string) => invoke<SyncResult>("sync_now", { deviceId }),
+  syncNow: (deviceId: string) => call<SyncResult>("sync_now", { deviceId }),
 
-  exportBackup: () => invoke<{ path: string }>("export_backup"),
+  exportBackup: () => call<{ path: string }>("export_backup"),
 
-  seedDemo: () => invoke<{ created: number }>("seed_demo_data"),
+  seedDemo: () => call<{ created: number }>("seed_demo_data"),
 
-  rebuild: () => invoke<{ hash: string }>("rebuild_projections"),
+  rebuild: () => call<{ hash: string }>("rebuild_projections"),
 
   debugState: () =>
-    invoke<{
+    call<{
       hash: string;
       events: number;
       heads: { device_id: string; seq: number; hash: string }[];
     }>("debug_state"),
 
   renameDevice: (name: string) =>
-    invoke<{ name: string }>("rename_device", { name }),
+    call<{ name: string }>("rename_device", { name }),
 
-  printTicket: () => invoke<string>("print_ticket"),
+  printTicket: () => call<string>("print_ticket"),
 };

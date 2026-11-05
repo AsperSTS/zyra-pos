@@ -1,10 +1,12 @@
 //! Shell de Tauri: expone el núcleo a la UI y arranca el servidor de la LAN.
 
 mod discovery;
+pub mod error;
 mod link;
 mod security;
 mod server;
 pub mod sync;
+pub use error::AppError;
 pub use sync::*;
 
 use std::path::PathBuf;
