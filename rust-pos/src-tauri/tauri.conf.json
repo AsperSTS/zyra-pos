@@ -1,8 +1,8 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "Zyra POS",
+  "productName": "Zyra",
   "version": "0.1.0",
-  "identifier": "com.zyra.pos.rust",
+  "identifier": "mx.zyrapos.app",
   "build": {
     "beforeDevCommand": "pnpm dev",
     "devUrl": "http://localhost:1420",
@@ -27,6 +27,11 @@
   "bundle": {
     "active": true,
     "targets": "all",
+    "windows": {
+      "nsis": {
+        "languages": ["Spanish"]
+      }
+    },
     "iOS": {
       "minimumSystemVersion": "15.0",
       "developmentTeam": "XXXXXXXXXX",
