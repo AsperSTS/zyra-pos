@@ -340,6 +340,8 @@ export const api = {
 
   syncNow: (deviceId: string) => call<SyncResult>("sync_now", { deviceId }),
 
+  triggerSyncAll: () => call<void>("trigger_sync_all"),
+
   exportBackup: () => call<{ path: string }>("export_backup"),
 
   seedDemo: () => call<{ created: number }>("seed_demo_data"),

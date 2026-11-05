@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { initials, money, parseMoney, parseQty, paymentLabel, qty, unitPrice } from "./format";
+import { formatLastSync } from "../components/LinkBar";
 
 describe("formato de datos", () => {
   // R1: Dinero en centavos
@@ -36,5 +37,33 @@ describe("formato de datos", () => {
 
   it("extrae las iniciales de un nombre", () => {
     expect(initials("Juan Perez")).toBe("JP");
+  });
+
+  // T4.5: Alerta amarilla si última sincronización > 24h
+  it("formatea última sincronización y marca aviso si supera 24 horas", () => {
+    const now = 100000000;
+    // Hace 10 segundos
+    expect(formatLastSync(now - 10000, now)).toEqual({
+      text: "Última sincronización: hace un momento",
+      isWarning: false,
+    });
+
+    // Hace 45 minutos
+    expect(formatLastSync(now - 45 * 60 * 1000, now)).toEqual({
+      text: "Última sincronización: hace 45 min",
+      isWarning: false,
+    });
+
+    // Hace 5 horas
+    expect(formatLastSync(now - 5 * 3600 * 1000, now)).toEqual({
+      text: "Última sincronización: hace 5 h",
+      isWarning: false,
+    });
+
+    // Hace 26 horas (> 24h: aviso amarillo activado)
+    expect(formatLastSync(now - 26 * 3600 * 1000, now)).toEqual({
+      text: "Última sincronización: hace 26 h",
+      isWarning: true,
+    });
   });
 });

@@ -37,14 +37,10 @@ export type LinkState =
 type Look = {
   label: string;
   icon: LucideIcon;
-  // Color del icono y del texto.
   tone: string;
-  // Movimiento del icono: cada estado tiene el suyo.
   motion: string;
 };
 
-// Neutros (offline, away, unpaired, new_device): sin alarma, sin parpadeo.
-// Error real (conn_error, sync_error, revoked): rojo y movimiento.
 const LOOK: Record<LinkState, Look> = {
   connected: { label: "Conectado", icon: CircleCheck, tone: "text-hot-lime", motion: "lk-pop" },
   searching: { label: "Buscando equipos", icon: Radar, tone: "text-hot-cyan", motion: "lk-blink" },
@@ -66,28 +62,57 @@ const LOOK: Record<LinkState, Look> = {
   revoked: { label: "Vuelve a emparejar", icon: KeyRound, tone: "text-hot-red", motion: "lk-blink-fast" },
 };
 
+export function formatLastSync(lastMs: number | null, now: number = Date.now()): { text: string; isWarning: boolean } {
+  if (!lastMs) return { text: "Sin sincronización", isWarning: false };
+  const diffMs = Math.max(0, now - lastMs);
+  const diffHours = diffMs / (1000 * 60 * 60);
+  if (diffHours >= 24) {
+    const hours = Math.floor(diffHours);
+    return { text: `Última sincronización: hace ${hours} h`, isWarning: true };
+  }
+  if (diffHours >= 1) {
+    const hours = Math.floor(diffHours);
+    return { text: `Última sincronización: hace ${hours} h`, isWarning: false };
+  }
+  const diffMin = Math.floor(diffMs / (1000 * 60));
+  if (diffMin >= 1) {
+    return { text: `Última sincronización: hace ${diffMin} min`, isWarning: false };
+  }
+  return { text: "Última sincronización: hace un momento", isWarning: false };
+}
+
 /// Franja informativa del estado de conexión. Tocarla abre Ajustes.
 export function LinkBar({ onOpen }: { onOpen: () => void }) {
   const [link, setLink] = useState<{ state: LinkState; detail: string }>({
     state: "offline",
     detail: "",
   });
+  const [lastSync, setLastSync] = useState<number | null>(() => {
+    const saved = localStorage.getItem("zyra_last_sync_ms");
+    return saved ? Number(saved) : null;
+  });
 
   useEffect(() => {
     void api.linkState().then((current) => setLink(current as typeof link));
-    const unlisten = listen<{ state: LinkState; detail: string }>(
+    const unlistenLink = listen<{ state: LinkState; detail: string }>(
       "link-status",
       (event) => setLink(event.payload),
     );
+    const unlistenSync = listen("sync-finished", () => {
+      const now = Date.now();
+      setLastSync(now);
+      localStorage.setItem("zyra_last_sync_ms", String(now));
+    });
+
     return () => {
-      void unlisten.then((stop) => stop());
+      void unlistenLink.then((stop) => stop());
+      void unlistenSync.then((stop) => stop());
     };
-    // Solo al montar: el listener recibe los cambios después.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const look = LOOK[link.state] ?? LOOK.offline;
   const Icon = look.icon;
+  const syncInfo = formatLastSync(lastSync);
 
   return (
     <button
@@ -99,6 +124,14 @@ export function LinkBar({ onOpen }: { onOpen: () => void }) {
       <span className={cn("shrink-0 text-[11px] font-bold", look.tone)}>{look.label}</span>
       {link.detail && (
         <span className="min-w-0 flex-1 truncate text-[11px] text-paper/50">· {link.detail}</span>
+      )}
+      {syncInfo.isWarning ? (
+        <div className="ml-auto flex shrink-0 items-center gap-1.5 rounded-lg border border-warn/30 bg-warn/15 px-2 py-0.5 text-[10px] font-semibold text-warn">
+          <AlertTriangle size={12} />
+          <span>{syncInfo.text} (&gt;24h)</span>
+        </div>
+      ) : (
+        <span className="ml-auto shrink-0 text-[10px] text-muted">{syncInfo.text}</span>
       )}
     </button>
   );

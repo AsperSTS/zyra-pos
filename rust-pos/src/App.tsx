@@ -68,6 +68,20 @@ export default function App() {
     };
   }, [load]);
 
+  // T4.5: Al volver a primer plano (especialmente en Android), forzar sincronización con los pares.
+  useEffect(() => {
+    const handleVisibility = () => {
+      if (document.visibilityState === "visible") {
+        void api.triggerSyncAll().catch(() => {});
+        void load();
+      }
+    };
+    document.addEventListener("visibilitychange", handleVisibility);
+    return () => {
+      document.removeEventListener("visibilitychange", handleVisibility);
+    };
+  }, [load]);
+
   if (loading || authLoading) {
     return (
       <div className="grid h-full place-items-center bg-ink text-paper">

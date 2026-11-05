@@ -1066,6 +1066,14 @@ async fn sync_now(state: State<'_, Arc<AppState>>, device_id: String) -> Result<
         .map_err(|e| e.to_string())?
 }
 
+#[tauri::command]
+fn trigger_sync_all(state: State<'_, Arc<AppState>>) -> Result<(), String> {
+    state
+        .trigger
+        .send(SyncTrigger::All)
+        .map_err(|e| e.to_string())
+}
+
 /// Motivos para revisar la sincronización. Se juntan y se procesan en lote.
 pub enum SyncTrigger {
     /// Este equipo guardó un hecho nuevo.
@@ -1425,6 +1433,7 @@ pub fn run() {
             list_quarantine,
             resolve_quarantine,
             sync_now,
+            trigger_sync_all,
             export_backup,
             seed_demo_data,
             rebuild_projections,
