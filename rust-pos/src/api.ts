@@ -320,6 +320,22 @@ export const api = {
   removePeer: (deviceId: string) =>
     call<{ removed: number }>("remove_peer", { deviceId }),
 
+  revokeDevice: (deviceId: string, reason: string) =>
+    call<any>("revoke_device", { deviceId, reason }),
+
+  listQuarantine: () =>
+    call<Array<{
+      quarantine_id: string;
+      device_id: string;
+      reason: string;
+      quarantined_at: number;
+      status: string;
+      resolution_note?: string | null;
+    }>>("list_quarantine"),
+
+  resolveQuarantine: (quarantineId: string, accept: boolean, note: string) =>
+    call<any>("resolve_quarantine", { quarantineId, accept, note }),
+
   linkState: () => call<{ state: string; detail: string }>("current_link"),
 
   syncNow: (deviceId: string) => call<SyncResult>("sync_now", { deviceId }),

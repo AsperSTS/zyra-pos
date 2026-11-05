@@ -958,6 +958,64 @@ fn remove_peer(state: State<'_, Arc<AppState>>, device_id: String) -> Result<Val
     Ok(json!({"removed": removed}))
 }
 
+#[tauri::command]
+fn revoke_device(
+    state: State<'_, Arc<AppState>>,
+    device_id: String,
+    reason: String,
+) -> Result<Value, String> {
+    let mut store = state.store.lock().map_err(|e| e.to_string())?;
+    Ok(json!(ops::revoke_device(
+        &current_actor(&state),
+        &mut store,
+        &device_id,
+        &reason,
+    )?))
+}
+
+#[tauri::command]
+fn list_quarantine(state: State<'_, Arc<AppState>>) -> Result<Value, String> {
+    let store = state.store.lock().map_err(|e| e.to_string())?;
+    let mut stmt = store
+        .conn
+        .prepare("SELECT quarantine_id, device_id, reason, quarantined_at, status, resolution_note FROM quarantine ORDER BY quarantined_at DESC")
+        .map_err(|e| e.to_string())?;
+    let rows = stmt
+        .query_map([], |r| {
+            Ok(json!({
+                "quarantine_id": r.get::<_, String>(0)?,
+                "device_id": r.get::<_, String>(1)?,
+                "reason": r.get::<_, String>(2)?,
+                "quarantined_at": r.get::<_, i64>(3)?,
+                "status": r.get::<_, String>(4)?,
+                "resolution_note": r.get::<_, Option<String>>(5)?,
+            }))
+        })
+        .map_err(|e| e.to_string())?;
+    let mut out = Vec::new();
+    for r in rows {
+        out.push(r.map_err(|e| e.to_string())?);
+    }
+    Ok(json!(out))
+}
+
+#[tauri::command]
+fn resolve_quarantine(
+    state: State<'_, Arc<AppState>>,
+    quarantine_id: String,
+    accept: bool,
+    note: String,
+) -> Result<Value, String> {
+    let mut store = state.store.lock().map_err(|e| e.to_string())?;
+    Ok(json!(ops::resolve_quarantine(
+        &current_actor(&state),
+        &mut store,
+        &quarantine_id,
+        accept,
+        &note,
+    )?))
+}
+
 /// Las bases creadas antes del emparejamiento no tienen la columna de clave.
 /// Un equipo sin clave no se sincroniza hasta emparejarse de nuevo.
 fn add_secret_column(conn: &Connection) -> rusqlite::Result<()> {
@@ -1363,6 +1421,9 @@ pub fn run() {
             start_pairing,
             pair_with,
             remove_peer,
+            revoke_device,
+            list_quarantine,
+            resolve_quarantine,
             sync_now,
             export_backup,
             seed_demo_data,

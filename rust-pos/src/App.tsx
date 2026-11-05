@@ -22,7 +22,7 @@ import { InventoryScreen } from "./features/inventory";
 import { CustomersScreen } from "./features/customers";
 import { CashScreen } from "./features/cash";
 import { ReportsScreen } from "./features/reports";
-import { Settings } from "./screens/Settings";
+import { SettingsScreen } from "./features/settings";
 
 type Tab = "vender" | "inventario" | "clientes" | "caja" | "reportes" | "ajustes";
 
@@ -219,7 +219,7 @@ export default function App() {
           {tab === "reportes" && (
             <ReportsScreen customers={data.customers} reload={load} />
           )}
-          {tab === "ajustes" && <Settings reload={load} />}
+          {tab === "ajustes" && <SettingsScreen reload={load} />}
         </main>
 
         {/* Navegación móvil */}
