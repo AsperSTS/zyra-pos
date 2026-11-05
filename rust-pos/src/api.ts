@@ -186,6 +186,45 @@ export const api = {
 
   getSale: (id: string) => call<SaleDetail | null>("get_sale", { id }),
 
+  getSaleForReturn: (id: string) =>
+    call<{
+      id: string;
+      folio: string;
+      created_at: number;
+      total_cents: number;
+      refunded_total_cents: number;
+      remaining_cents: number;
+      payment_method: string;
+      customer_id?: string | null;
+      customer_name: string;
+      items: Array<{
+        id: string;
+        product_id?: string | null;
+        name: string;
+        qty_milli: number;
+        available_qty_milli: number;
+        unit_price_cents: number;
+        paid_cents: number;
+        available_cents: number;
+      }>;
+    }>("get_sale_for_return", { id }),
+
+  registerRefund: (input: {
+    saleId: string;
+    items: Array<{
+      saleItemId: string;
+      qtyMilli: number;
+      restock: boolean;
+    }>;
+    reason: string;
+    reasonCode?: string;
+    method?: string | null;
+  }) =>
+    call<{ ok: boolean; refund_id: string; total_refund_cents: number }>("register_refund", { input }),
+
+  listRefunds: (limit = 20) =>
+    call<Array<any>>("list_refunds", { limit }),
+
   listCustomers: (query = "") =>
     call<Customer[]>("list_customers", { query }),
 

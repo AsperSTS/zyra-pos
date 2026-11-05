@@ -1,8 +1,10 @@
-import { Copy, MessageCircle, Plus, Printer, Share2, XCircle } from "lucide-react";
+import { useState } from "react";
+import { Copy, MessageCircle, Plus, Printer, RotateCcw, Share2, XCircle } from "lucide-react";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { api } from "../api";
 import { dateTime, money, paymentLabel, qty } from "../lib/format";
 import type { Customer, SaleDetail } from "../bindings";
+import { RefundModal } from "../features/returns";
 import { Button, Modal, useToast } from "./ui";
 
 export function Receipt({
@@ -21,6 +23,7 @@ export function Receipt({
   onCancel?: () => void;
 }) {
   const notify = useToast();
+  const [refundOpen, setRefundOpen] = useState(false);
 
   if (!sale) return null;
 
@@ -92,23 +95,32 @@ export function Receipt({
       title={sale.status === "cancelada" ? "Ticket cancelado" : "Venta cobrada"}
       subtitle={`${sale.folio} · ${money(sale.total_cents)}`}
       footer={
-        <div className="grid grid-cols-2 gap-2">
-          <Button variant="secondary" size="md" onClick={share}>
-            <Share2 size={16} /> Compartir
-          </Button>
-          <Button variant="secondary" size="md" onClick={whatsapp}>
-            <MessageCircle size={16} /> WhatsApp
-          </Button>
-          <Button variant="secondary" size="md" onClick={print}>
-            <Printer size={16} /> Imprimir
-          </Button>
-          {onCancel ? (
-            <Button variant="danger" size="md" onClick={onCancel}>
-              <XCircle size={16} /> Cancelar
+        <div className="space-y-2">
+          <div className="grid grid-cols-2 gap-2">
+            <Button variant="secondary" size="md" onClick={share}>
+              <Share2 size={16} /> Compartir
             </Button>
-          ) : (
+            <Button variant="secondary" size="md" onClick={whatsapp}>
+              <MessageCircle size={16} /> WhatsApp
+            </Button>
+            <Button variant="secondary" size="md" onClick={print}>
+              <Printer size={16} /> Imprimir
+            </Button>
+            {sale.status !== "cancelada" && (
+              <Button variant="secondary" size="md" onClick={() => setRefundOpen(true)}>
+                <RotateCcw size={16} /> Devolución
+              </Button>
+            )}
+          </div>
+          <div className="flex gap-2">
+            {onCancel && sale.status !== "cancelada" && (
+              <Button variant="danger" size="md" className="flex-1" onClick={onCancel}>
+                <XCircle size={16} /> Cancelar
+              </Button>
+            )}
             <Button
               size="md"
+              className="flex-1"
               onClick={() => {
                 onNewSale();
                 onClose();
@@ -116,7 +128,7 @@ export function Receipt({
             >
               <Plus size={16} /> Nueva venta
             </Button>
-          )}
+          </div>
         </div>
       }
     >
@@ -205,6 +217,17 @@ export function Receipt({
         <Copy size={12} />
         El ticket se arma en este dispositivo. No se sube a ningún servidor.
       </div>
+
+      <RefundModal
+        open={refundOpen}
+        saleId={sale.id}
+        onClose={() => setRefundOpen(false)}
+        onSaved={() => {
+          setRefundOpen(false);
+          onClose();
+          onCancel?.();
+        }}
+      />
     </Modal>
   );
 }
