@@ -306,6 +306,7 @@ fn abono_en_efectivo_entra_a_caja_automaticamente() {
             name: "DOÑA ROSA".to_string(),
             phone: None,
             note: None,
+            ..Default::default()
         },
     )
     .unwrap();

@@ -26,6 +26,7 @@ fn create_test_customer(actor: &Actor, store: &mut Store, name: &str) -> String 
             name: name.to_string(),
             phone: Some("5512345678".to_string()),
             note: None,
+            ..Default::default()
         },
     )
     .expect("crear cliente");

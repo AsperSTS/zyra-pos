@@ -217,6 +217,7 @@ fn pagos_mixtos_con_fiado_y_cliente_abre_credito_por_monto_exacto() {
             name: "María López".to_string(),
             phone: Some("5551234567".to_string()),
             note: None,
+            ..Default::default()
         },
     )
     .unwrap();
@@ -547,6 +548,7 @@ fn no_se_puede_cancelar_venta_a_fiado() {
             name: "Don Pedro".to_string(),
             phone: Some("5551112233".to_string()),
             note: None,
+            ..Default::default()
         },
     )
     .unwrap();

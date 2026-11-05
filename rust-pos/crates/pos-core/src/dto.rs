@@ -44,6 +44,14 @@ pub struct Customer {
     pub note: String,
     pub balance_cents: i64,
     pub last_sale: Option<i64>,
+    #[ts(optional)]
+    pub tax_id: Option<String>,
+    #[ts(optional)]
+    pub tax_name: Option<String>,
+    #[ts(optional)]
+    pub tax_zip: Option<String>,
+    #[ts(optional)]
+    pub tax_regime: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]

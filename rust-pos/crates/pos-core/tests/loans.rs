@@ -15,6 +15,7 @@ fn customer(actor: &Actor, store: &mut Store, name: &str) -> String {
             name: name.to_string(),
             phone: None,
             note: None,
+            ..Default::default()
         },
     )
     .unwrap();

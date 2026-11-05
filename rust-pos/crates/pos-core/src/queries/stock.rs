@@ -113,7 +113,7 @@ pub fn list_stock_moves(
         FROM stock_moves sm
         LEFT JOIN products p ON p.id = sm.product_id
         WHERE (?1 IS NULL OR sm.product_id = ?1)
-        ORDER BY sm.created_at DESC
+        ORDER BY sm.created_at DESC, sm.rowid DESC
         LIMIT ?2
     ";
     let mut stmt = conn.prepare(sql)?;

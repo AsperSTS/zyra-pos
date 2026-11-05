@@ -60,6 +60,10 @@ export type CustomerInput = {
   name: string;
   phone?: string;
   note?: string;
+  taxId?: string | null;
+  taxName?: string | null;
+  taxZip?: string | null;
+  taxRegime?: string | null;
 };
 
 export { AppError };

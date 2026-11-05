@@ -19,7 +19,8 @@ pub fn list_customers(conn: &Connection, query: &str) -> Result<Vec<Value>> {
                         WHERE p.customer_id = c.id), 0) AS balance_cents,
             (SELECT MAX(created_at) FROM sales s
              WHERE s.customer_id = c.id AND s.status = 'cerrada'
-               AND NOT EXISTS (SELECT 1 FROM sale_cancellations sc WHERE sc.sale_id = s.id)) AS last_sale
+               AND NOT EXISTS (SELECT 1 FROM sale_cancellations sc WHERE sc.sale_id = s.id)) AS last_sale,
+            c.tax_id, c.tax_name, c.tax_zip, c.tax_regime
          FROM customers c
          WHERE (?1 = '' OR c.name LIKE ?2 OR c.phone LIKE ?2)
          ORDER BY balance_cents DESC, c.name COLLATE NOCASE",
@@ -32,6 +33,10 @@ pub fn list_customers(conn: &Connection, query: &str) -> Result<Vec<Value>> {
             "note": row.get::<_, String>(3)?,
             "balance_cents": row.get::<_, i64>(4)?,
             "last_sale": row.get::<_, Option<i64>>(5)?,
+            "tax_id": row.get::<_, Option<String>>(6)?,
+            "tax_name": row.get::<_, Option<String>>(7)?,
+            "tax_zip": row.get::<_, Option<String>>(8)?,
+            "tax_regime": row.get::<_, Option<String>>(9)?,
         }))
     })?;
     let mut out = Vec::new();

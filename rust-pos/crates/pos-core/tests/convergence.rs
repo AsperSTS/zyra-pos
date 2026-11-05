@@ -204,6 +204,7 @@ fn exec_loan_op(tracker: &mut DevTracker, store: &mut Store, op: &Op) {
             name: format!("CLIENTE CAOS {}", c),
             phone: Some("5512345678".into()),
             note: None,
+            ..Default::default()
         };
         if let Ok(val) = upsert_customer(&tracker.actor, store, cust) {
             if let Some(cust_id) = val["id"].as_str() {

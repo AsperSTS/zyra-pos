@@ -270,6 +270,10 @@ pub fn seed_demo(store: &mut Store) -> Result<usize> {
                 name: name.to_string(),
                 phone: Some(phone.to_string()),
                 note: Some("Cliente de la prueba".to_string()),
+                tax_id: None,
+                tax_name: None,
+                tax_zip: None,
+                tax_regime: None,
             },
         )?;
     }

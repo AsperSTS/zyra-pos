@@ -12,13 +12,21 @@ use crate::now_ms;
 use crate::ops::cash::{cash_effect, open_session};
 use crate::store::Store;
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CustomerInput {
     pub id: Option<String>,
     pub name: String,
     pub phone: Option<String>,
     pub note: Option<String>,
+    #[serde(default)]
+    pub tax_id: Option<String>,
+    #[serde(default)]
+    pub tax_name: Option<String>,
+    #[serde(default)]
+    pub tax_zip: Option<String>,
+    #[serde(default)]
+    pub tax_regime: Option<String>,
 }
 
 pub fn upsert_customer(actor: &Actor, store: &mut Store, input: CustomerInput) -> Result<Value> {
@@ -33,6 +41,10 @@ pub fn upsert_customer(actor: &Actor, store: &mut Store, input: CustomerInput) -
         "name": input.name.trim(),
         "phone": input.phone.unwrap_or_default(),
         "note": input.note.unwrap_or_default(),
+        "tax_id": input.tax_id,
+        "tax_name": input.tax_name,
+        "tax_zip": input.tax_zip,
+        "tax_regime": input.tax_regime,
     });
 
     store.emit_batch(

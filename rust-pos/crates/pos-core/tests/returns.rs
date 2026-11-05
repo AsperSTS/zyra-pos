@@ -336,6 +336,7 @@ fn devolucion_de_venta_a_fiado_baja_deuda_y_bloquea_si_excede_saldo() {
             name: "DOÑA MARY".to_string(),
             phone: Some("5551234567".to_string()),
             note: None,
+            ..Default::default()
         },
     )
     .unwrap();
@@ -434,6 +435,7 @@ fn devolucion_con_pagos_mixtos_primero_baja_fiado_y_resto_en_efectivo() {
             name: "PEDRO PÉREZ".to_string(),
             phone: None,
             note: None,
+            ..Default::default()
         },
     )
     .unwrap();
