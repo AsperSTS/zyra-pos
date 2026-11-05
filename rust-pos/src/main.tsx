@@ -3,6 +3,7 @@ import ReactDOM from "react-dom/client";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { listen } from "@tauri-apps/api/event";
 import App from "./App";
+import { AuthProvider } from "./features/auth";
 import "./index.css";
 
 // En iOS el teclado tapa la parte baja de la pantalla. Se mide la altura que
@@ -50,7 +51,9 @@ function Root() {
 
   return (
     <QueryClientProvider client={queryClient}>
-      <App />
+      <AuthProvider>
+        <App />
+      </AuthProvider>
     </QueryClientProvider>
   );
 }

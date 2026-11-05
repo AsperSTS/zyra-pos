@@ -26,3 +26,5 @@ export * from "./SyncInfo";
 export * from "./SyncResult";
 export * from "./SyncStatus";
 export * from "./TopProduct";
+export * from "./AuthUser";
+export * from "./SetupBusinessInput";

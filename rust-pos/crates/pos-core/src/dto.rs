@@ -342,4 +342,24 @@ pub struct LoanTotals {
     pub overdue: i64,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct AuthUser {
+    pub id: String,
+    pub name: String,
+    pub username: String,
+    pub role: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct SetupBusinessInput {
+    pub business_name: String,
+    pub owner_name: String,
+    pub owner_username: Option<String>,
+    pub pin: String,
+    pub require_open_register: Option<bool>,
+    pub seed_demo_data: Option<bool>,
+}
+
 pub use crate::queries::*;

@@ -1,0 +1,215 @@
+import { useCallback, useEffect, useState } from "react";
+import { Delete, Lock, LogIn, ShieldAlert, User } from "lucide-react";
+import { api, AppError } from "../../api";
+import type { AuthUser } from "../../bindings";
+import { Badge, Button, Spinner, cn } from "../../components/ui";
+import { useAuth } from "./AuthContext";
+
+export function LoginScreen() {
+  const { login } = useAuth();
+  const [users, setUsers] = useState<AuthUser[]>([]);
+  const [selectedUser, setSelectedUser] = useState<AuthUser | null>(null);
+  const [pin, setPin] = useState("");
+  const [error, setError] = useState("");
+  const [submitting, setSubmitting] = useState(false);
+  const [loadingUsers, setLoadingUsers] = useState(true);
+
+  const loadUsers = useCallback(async () => {
+    try {
+      const list = await api.listLoginUsers();
+      setUsers(list);
+      if (list.length === 1 && list[0]) {
+        setSelectedUser(list[0]);
+      }
+    } catch (err) {
+      setError("No se pudieron cargar los usuarios.");
+    } finally {
+      setLoadingUsers(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadUsers();
+  }, [loadUsers]);
+
+  const handleDigit = useCallback(
+    (digit: string) => {
+      setError("");
+      setPin((prev) => (prev.length < 6 ? prev + digit : prev));
+    },
+    [],
+  );
+
+  const handleBackspace = useCallback(() => {
+    setError("");
+    setPin((prev) => prev.slice(0, -1));
+  }, []);
+
+  const handleClear = useCallback(() => {
+    setError("");
+    setPin("");
+  }, []);
+
+  const handleSubmit = useCallback(async () => {
+    if (!selectedUser) {
+      setError("Seleccione un usuario para ingresar.");
+      return;
+    }
+    if (pin.length < 4) {
+      setError("El PIN debe tener al menos 4 dígitos.");
+      return;
+    }
+    setSubmitting(true);
+    setError("");
+    try {
+      await login(selectedUser.username, pin);
+    } catch (err) {
+      if (err instanceof AppError) {
+        setError(err.message);
+      } else {
+        setError("Error al iniciar sesión.");
+      }
+      setPin("");
+    } finally {
+      setSubmitting(false);
+    }
+  }, [selectedUser, pin, login]);
+
+  // Soporte directo para teclado físico
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key >= "0" && e.key <= "9") {
+        handleDigit(e.key);
+      } else if (e.key === "Backspace") {
+        handleBackspace();
+      } else if (e.key === "Enter") {
+        void handleSubmit();
+      } else if (e.key === "Escape") {
+        handleClear();
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [handleDigit, handleBackspace, handleSubmit, handleClear]);
+
+  if (loadingUsers) {
+    return (
+      <div className="grid h-full place-items-center bg-ink text-paper">
+        <div className="flex items-center gap-2 text-sm text-muted">
+          <Spinner /> Cargando usuarios…
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="grid h-full place-items-center bg-ink p-4 text-paper">
+      <div className="w-full max-w-sm rounded-2xl border border-line bg-surface p-6 shadow-xl">
+        <div className="text-center">
+          <div className="mx-auto grid h-12 w-12 place-items-center rounded-2xl border border-line bg-card text-lime">
+            <Lock size={22} />
+          </div>
+          <h1 className="mt-3 text-lg font-bold tracking-tight">Acceso a terminal</h1>
+          <p className="mt-1 text-xs text-muted">
+            {selectedUser ? `PIN para ${selectedUser.name}` : "Seleccione su usuario"}
+          </p>
+        </div>
+
+        {/* Selector de usuarios si hay más de uno */}
+        {users.length > 1 && (
+          <div className="mt-4 flex gap-2 overflow-x-auto pb-1 no-scrollbar">
+            {users.map((u) => {
+              const active = selectedUser?.id === u.id;
+              return (
+                <button
+                  key={u.id}
+                  onClick={() => {
+                    setSelectedUser(u);
+                    setPin("");
+                    setError("");
+                  }}
+                  className={cn(
+                    "flex min-w-[90px] flex-1 flex-col items-center gap-1.5 rounded-xl border p-2.5 text-xs transition-colors",
+                    active
+                      ? "border-lime/40 bg-lime/10 text-paper font-semibold"
+                      : "border-line bg-card text-muted hover:text-paper",
+                  )}
+                >
+                  <User size={18} className={active ? "text-lime" : "text-muted"} />
+                  <span className="truncate max-w-[80px]">{u.name}</span>
+                  <Badge tone={active ? "lime" : "muted"}>{u.role}</Badge>
+                </button>
+              );
+            })}
+          </div>
+        )}
+
+        {/* Puntos de PIN */}
+        <div className="mt-5 flex justify-center gap-3">
+          {[0, 1, 2, 3, 4, 5].map((idx) => {
+            const filled = pin.length > idx;
+            return (
+              <span
+                key={idx}
+                className={cn(
+                  "h-3.5 w-3.5 rounded-full border transition-all duration-150",
+                  filled
+                    ? "scale-110 border-lime bg-lime shadow-[0_0_8px_rgba(198,242,78,0.5)]"
+                    : "border-line bg-card",
+                )}
+              />
+            );
+          })}
+        </div>
+
+        {/* Mensaje de error o bloqueo (R50) */}
+        {error && (
+          <div className="mt-4 flex items-center gap-2 rounded-xl border border-danger/30 bg-danger/10 px-3 py-2 text-xs text-danger">
+            <ShieldAlert size={16} className="shrink-0" />
+            <span>{error}</span>
+          </div>
+        )}
+
+        {/* Teclado numérico grande (mínimo 48px por botón) */}
+        <div className="mt-5 grid grid-cols-3 gap-2">
+          {["1", "2", "3", "4", "5", "6", "7", "8", "9"].map((num) => (
+            <button
+              key={num}
+              onClick={() => handleDigit(num)}
+              className="h-13 rounded-xl border border-line bg-card text-lg font-bold text-paper transition-colors hover:bg-line-soft active:scale-[0.97]"
+            >
+              {num}
+            </button>
+          ))}
+          <button
+            onClick={handleClear}
+            className="h-13 rounded-xl border border-line bg-card text-xs font-semibold text-muted hover:bg-line-soft hover:text-paper"
+          >
+            Limpiar
+          </button>
+          <button
+            onClick={() => handleDigit("0")}
+            className="h-13 rounded-xl border border-line bg-card text-lg font-bold text-paper hover:bg-line-soft active:scale-[0.97]"
+          >
+            0
+          </button>
+          <button
+            onClick={handleBackspace}
+            aria-label="Borrar dígito"
+            className="grid h-13 place-items-center rounded-xl border border-line bg-card text-muted hover:bg-line-soft hover:text-paper"
+          >
+            <Delete size={20} />
+          </button>
+        </div>
+
+        <Button
+          onClick={() => void handleSubmit()}
+          disabled={submitting || pin.length < 4 || !selectedUser}
+          className="mt-4 w-full h-12"
+        >
+          {submitting ? <Spinner /> : <LogIn size={18} />} Entrar
+        </Button>
+      </div>
+    </div>
+  );
+}

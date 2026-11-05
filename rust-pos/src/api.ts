@@ -1,5 +1,6 @@
 import { call, AppError } from "./api/client";
 import type {
+  AuthUser,
   Bootstrap,
   CashStatus,
   Customer,
@@ -11,6 +12,7 @@ import type {
   SaleDetail,
   SaleResult,
   SaleSummary,
+  SetupBusinessInput,
   SyncResult,
   SyncStatus,
 } from "./bindings";
@@ -56,6 +58,22 @@ export type CustomerInput = {
 export { AppError };
 
 export const api = {
+  needsInitialSetup: () => call<boolean>("needs_initial_setup"),
+
+  initialSetup: (input: SetupBusinessInput) =>
+    call<AuthUser>("initial_setup", { input }),
+
+  listLoginUsers: () => call<AuthUser[]>("list_login_users"),
+
+  login: (username: string, pin: string) =>
+    call<AuthUser>("login", { username, pin }),
+
+  logout: () => call<void>("logout"),
+
+  currentSession: () => call<AuthUser | null>("current_session"),
+
+  reauthStepUp: (pin: string) => call<void>("reauth_step_up", { pin }),
+
   bootstrap: () => call<Bootstrap>("bootstrap"),
 
   listProducts: (

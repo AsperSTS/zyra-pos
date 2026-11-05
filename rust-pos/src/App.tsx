@@ -2,13 +2,13 @@ import { useCallback, useEffect, useState } from "react";
 import {
   AlertTriangle,
   BarChart3,
+  LogOut,
   Package,
   RefreshCw,
   Settings as SettingsIcon,
   ShoppingCart,
   Users,
   Wallet,
-  WifiOff,
 } from "lucide-react";
 import { api } from "./api";
 import type { Bootstrap } from "./bindings";
@@ -16,6 +16,7 @@ import { ToastProvider, Badge, Button, Spinner, cn } from "./components/ui";
 import { ActivityToasts } from "./components/Activity";
 import { LinkBar } from "./components/LinkBar";
 import { listen } from "@tauri-apps/api/event";
+import { useAuth, LoginScreen, SetupWizard } from "./features/auth";
 import { Sell } from "./screens/Sell";
 import { Inventory } from "./screens/Inventory";
 import { Customers } from "./screens/Customers";
@@ -35,6 +36,7 @@ const NAV: { id: Tab; label: string; short: string; icon: typeof ShoppingCart }[
 ];
 
 export default function App() {
+  const { user, needsSetup, loading: authLoading, logout } = useAuth();
   const [tab, setTab] = useState<Tab>("vender");
   const [data, setData] = useState<Bootstrap | null>(null);
   const [error, setError] = useState("");
@@ -66,7 +68,7 @@ export default function App() {
     };
   }, [load]);
 
-  if (loading) {
+  if (loading || authLoading) {
     return (
       <div className="grid h-full place-items-center bg-ink text-paper">
         <div className="flex flex-col items-center gap-3">
@@ -74,11 +76,19 @@ export default function App() {
             <ShoppingCart size={22} />
           </div>
           <div className="flex items-center gap-2 text-sm text-muted">
-            <Spinner /> Abriendo caja…
+            <Spinner /> Abriendo terminal…
           </div>
         </div>
       </div>
     );
+  }
+
+  if (needsSetup) {
+    return <SetupWizard />;
+  }
+
+  if (!user) {
+    return <LoginScreen />;
   }
 
   if (error || !data) {
@@ -158,21 +168,31 @@ export default function App() {
             ))}
           </nav>
 
-          <div className="border-t border-line px-4 py-4">
+          <div className="border-t border-line px-4 py-3.5">
             <div className="flex items-center justify-between">
-              <span className="text-[11px] font-semibold text-paper">
-                {data.device.name}
+              <div className="min-w-0 flex-1">
+                <div className="truncate text-xs font-semibold text-paper">
+                  {user.name}
+                </div>
+                <div className="text-[10px] capitalize text-muted">
+                  {user.role} · {data.device.name}
+                </div>
+              </div>
+              <button
+                onClick={() => void logout()}
+                title="Cerrar sesión"
+                className="grid h-8 w-8 shrink-0 place-items-center rounded-lg text-muted hover:bg-card hover:text-danger"
+              >
+                <LogOut size={15} />
+              </button>
+            </div>
+            <div className="mt-2 flex items-center justify-between">
+              <span className="text-[10px] text-muted font-mono">
+                {data.device.short_code} · {data.device.events} ev.
               </span>
               <Badge tone={cashOpen ? "lime" : "muted"}>
                 {cashOpen ? "caja abierta" : "caja cerrada"}
               </Badge>
-            </div>
-            <div className="mt-1 flex items-center gap-1 text-[10px] text-muted">
-              <WifiOff size={11} />
-              local · {data.device.events} eventos
-            </div>
-            <div className="mt-0.5 font-mono text-[10px] text-muted/60">
-              {data.device.short_code} · {data.sync.ip || "sin red"}:{data.sync.port}
             </div>
           </div>
         </aside>

@@ -1,0 +1,221 @@
+import { useState } from "react";
+import { ArrowRight, Database, Sparkles, Store, Upload } from "lucide-react";
+import { validateSetup } from "../../lib/validation";
+import { Button, Input, Spinner, cn } from "../../components/ui";
+import { useAuth } from "./AuthContext";
+
+type PathChoice = "zero" | "eleventa";
+
+export function SetupWizard() {
+  const { completeSetup } = useAuth();
+  const [choice, setChoice] = useState<PathChoice>("zero");
+  const [businessName, setBusinessName] = useState("");
+  const [ownerName, setOwnerName] = useState("");
+  const [pin, setPin] = useState("");
+  const [requireCash, setRequireCash] = useState(true);
+  const [seedDemo, setSeedDemo] = useState(true);
+  const [errors, setErrors] = useState<Record<string, string>>({});
+  const [submitting, setSubmitting] = useState(false);
+  const [eleventaFile, setEleventaFile] = useState<string | null>(null);
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (choice === "eleventa") {
+      // Para Eleventa, se requiere al menos nombre de negocio y PIN para el dueño
+      const val = validateSetup({
+        businessName: businessName || "Mi Tienda",
+        ownerName: ownerName || "Dueño",
+        pin,
+      });
+      if (!val.success) {
+        setErrors(val.errors);
+        return;
+      }
+      setSubmitting(true);
+      try {
+        await completeSetup({
+          business_name: val.data.businessName,
+          owner_name: val.data.ownerName,
+          owner_username: "dueno",
+          pin: val.data.pin,
+          require_open_register: requireCash,
+          seed_demo_data: false,
+        });
+      } catch {
+        setSubmitting(false);
+      }
+      return;
+    }
+
+    const val = validateSetup({ businessName, ownerName, pin });
+    if (!val.success) {
+      setErrors(val.errors);
+      return;
+    }
+
+    setSubmitting(true);
+    setErrors({});
+    try {
+      await completeSetup({
+        business_name: val.data.businessName,
+        owner_name: val.data.ownerName,
+        owner_username: "dueno",
+        pin: val.data.pin,
+        require_open_register: requireCash,
+        seed_demo_data: seedDemo,
+      });
+    } catch {
+      setSubmitting(false);
+    }
+  };
+
+  return (
+    <div className="grid min-h-full place-items-center bg-ink p-4 text-paper">
+      <div className="w-full max-w-lg rounded-2xl border border-line bg-surface p-6 shadow-2xl">
+        <div className="flex items-center gap-3">
+          <div className="grid h-10 w-10 place-items-center rounded-xl bg-lime text-ink">
+            <Store size={20} strokeWidth={2.5} />
+          </div>
+          <div>
+            <h1 className="text-base font-bold tracking-tight">Bienvenido a Zyra</h1>
+            <p className="text-xs text-muted">Configuración inicial del negocio</p>
+          </div>
+        </div>
+
+        {/* Selector de camino (T3.5) */}
+        <div className="mt-5 grid grid-cols-2 gap-3">
+          <button
+            type="button"
+            onClick={() => setChoice("zero")}
+            className={cn(
+              "flex flex-col items-start gap-2 rounded-xl border p-3.5 text-left transition-colors",
+              choice === "zero"
+                ? "border-lime/50 bg-lime/10"
+                : "border-line bg-card text-muted hover:border-line hover:text-paper",
+            )}
+          >
+            <div className={cn("grid h-7 w-7 place-items-center rounded-lg", choice === "zero" ? "bg-lime text-ink" : "bg-surface text-muted")}>
+              <Sparkles size={16} />
+            </div>
+            <div>
+              <div className="text-xs font-bold text-paper">Empezar de cero</div>
+              <div className="mt-0.5 text-[11px] text-muted">Nuevo negocio o catálogo limpio</div>
+            </div>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setChoice("eleventa")}
+            className={cn(
+              "flex flex-col items-start gap-2 rounded-xl border p-3.5 text-left transition-colors",
+              choice === "eleventa"
+                ? "border-lime/50 bg-lime/10"
+                : "border-line bg-card text-muted hover:border-line hover:text-paper",
+            )}
+          >
+            <div className={cn("grid h-7 w-7 place-items-center rounded-lg", choice === "eleventa" ? "bg-lime text-ink" : "bg-surface text-muted")}>
+              <Database size={16} />
+            </div>
+            <div>
+              <div className="text-xs font-bold text-paper">Traer datos de Eleventa</div>
+              <div className="mt-0.5 text-[11px] text-muted">Importar catálogo, clientes y fiados</div>
+            </div>
+          </button>
+        </div>
+
+        <form onSubmit={handleSubmit} className="mt-5 space-y-4">
+          {choice === "eleventa" ? (
+            <div className="rounded-xl border border-line bg-card p-4 text-xs text-muted">
+              <div className="flex items-center gap-2 font-semibold text-paper">
+                <Upload size={16} className="text-lime" /> Respaldo de Eleventa
+              </div>
+              <p className="mt-1 leading-relaxed">
+                Seleccione el archivo de base de datos de Eleventa (<span className="font-mono text-paper">.fdb</span> o copia <span className="font-mono text-paper">.db</span>) para migrar existencias y clientes automáticamente.
+              </p>
+              <div className="mt-3 flex items-center gap-3">
+                <input
+                  type="file"
+                  accept=".fdb,.db"
+                  id="eleventa-file"
+                  className="hidden"
+                  onChange={(e) => setEleventaFile(e.target.files?.[0]?.name ?? null)}
+                />
+                <label
+                  htmlFor="eleventa-file"
+                  className="cursor-pointer rounded-lg border border-line bg-surface px-3 py-1.5 font-semibold text-paper hover:bg-line-soft"
+                >
+                  Examinar archivo…
+                </label>
+                <span className="truncate text-[11px] text-paper">
+                  {eleventaFile ?? "Ningún archivo seleccionado"}
+                </span>
+              </div>
+            </div>
+          ) : null}
+
+          <div>
+            <label className="text-xs font-semibold text-paper">Nombre de su negocio</label>
+            <Input
+              value={businessName}
+              onChange={(e) => setBusinessName(e.target.value)}
+              placeholder="Ej. Abarrotes La Tiendita"
+              className="mt-1.5"
+            />
+            {errors.businessName && <p className="mt-1 text-xs text-danger">{errors.businessName}</p>}
+          </div>
+
+          <div>
+            <label className="text-xs font-semibold text-paper">Nombre del dueño</label>
+            <Input
+              value={ownerName}
+              onChange={(e) => setOwnerName(e.target.value)}
+              placeholder="Ej. María López"
+              className="mt-1.5"
+            />
+            {errors.ownerName && <p className="mt-1 text-xs text-danger">{errors.ownerName}</p>}
+          </div>
+
+          <div>
+            <label className="text-xs font-semibold text-paper">PIN de seguridad (4 a 6 dígitos)</label>
+            <Input
+              type="password"
+              maxLength={6}
+              value={pin}
+              onChange={(e) => setPin(e.target.value)}
+              placeholder="••••"
+              className="mt-1.5"
+            />
+            {errors.pin && <p className="mt-1 text-xs text-danger">{errors.pin}</p>}
+          </div>
+
+          <div className="space-y-2 pt-2 border-t border-line">
+            <label className="flex items-center gap-2.5 text-xs text-paper cursor-pointer">
+              <input
+                type="checkbox"
+                checked={requireCash}
+                onChange={(e) => setRequireCash(e.target.checked)}
+                className="rounded border-line bg-card text-lime accent-lime"
+              />
+              Exigir apertura de caja antes de registrar ventas
+            </label>
+            {choice === "zero" && (
+              <label className="flex items-center gap-2.5 text-xs text-paper cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={seedDemo}
+                  onChange={(e) => setSeedDemo(e.target.checked)}
+                  className="rounded border-line bg-card text-lime accent-lime"
+                />
+                Cargar productos de prueba para demostración
+              </label>
+            )}
+          </div>
+
+          <Button type="submit" disabled={submitting} className="mt-5 w-full h-11">
+            {submitting ? <Spinner /> : <ArrowRight size={18} />} Completar inicio
+          </Button>
+        </form>
+      </div>
+    </div>
+  );
+}

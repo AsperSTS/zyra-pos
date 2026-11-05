@@ -39,6 +39,8 @@ fn export_bindings() {
         "LoanDetail.ts",
         "LoanTotals.ts",
         "Head.ts",
+        "AuthUser.ts",
+        "SetupBusinessInput.ts",
     ];
 
     for file in &required {

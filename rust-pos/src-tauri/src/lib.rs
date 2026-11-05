@@ -42,6 +42,8 @@ pub struct AppState {
     pub online: Mutex<std::collections::HashSet<String>>,
     /// Contador de fallos consecutivos por equipo para modo apagón (R77).
     pub sync_failures: Mutex<std::collections::HashMap<String, u32>>,
+    /// Usuario / actor autenticado actualmente en la terminal.
+    pub current_actor: Mutex<Option<Actor>>,
 }
 
 /// Idle state for the traffic light: no network, no pairs, or waiting to connect.
@@ -179,21 +181,186 @@ fn find_product(state: State<'_, Arc<AppState>>, code: String) -> Result<Value, 
     Ok(json!(dto::find_product(&store.conn, &code)?))
 }
 
-fn current_actor() -> Actor {
+fn current_actor(state: &AppState) -> Actor {
+    if let Ok(guard) = state.current_actor.lock() {
+        if let Some(actor) = guard.as_ref() {
+            let now = pos_core::now_ms();
+            if now.saturating_sub(actor.last_seen_ms) <= pos_core::auth::SESSION_TIMEOUT_MS {
+                return actor.clone();
+            }
+        }
+    }
     Actor::system()
+}
+
+#[tauri::command]
+fn needs_initial_setup(state: State<'_, Arc<AppState>>) -> Result<bool, AppError> {
+    let store = state
+        .store
+        .lock()
+        .map_err(|e| AppError::internal(e.to_string()))?;
+    Ok(dto::needs_initial_setup(&store.conn)?)
+}
+
+#[tauri::command]
+fn initial_setup(
+    state: State<'_, Arc<AppState>>,
+    input: ops::InitialSetupInput,
+) -> Result<dto::AuthUser, AppError> {
+    let mut store = state
+        .store
+        .lock()
+        .map_err(|e| AppError::internal(e.to_string()))?;
+    let actor = ops::setup_business(&mut store, input)?;
+    *state.current_actor.lock().unwrap() = Some(actor.clone());
+    Ok(dto::AuthUser {
+        id: actor.user_id.clone(),
+        name: actor.name.clone(),
+        username: actor.user_id.clone(),
+        role: actor.role.as_str().to_string(),
+    })
+}
+
+#[tauri::command]
+fn list_login_users(state: State<'_, Arc<AppState>>) -> Result<Vec<dto::AuthUser>, AppError> {
+    let store = state
+        .store
+        .lock()
+        .map_err(|e| AppError::internal(e.to_string()))?;
+    let users = dto::list_users(&store.conn)?;
+    let list = users
+        .into_iter()
+        .filter(|u| u.active)
+        .map(|u| dto::AuthUser {
+            id: u.id,
+            name: u.name,
+            username: u.username,
+            role: u.role,
+        })
+        .collect();
+    Ok(list)
+}
+
+#[tauri::command]
+fn login(
+    state: State<'_, Arc<AppState>>,
+    username: String,
+    pin: String,
+) -> Result<dto::AuthUser, AppError> {
+    let store = state
+        .store
+        .lock()
+        .map_err(|e| AppError::internal(e.to_string()))?;
+    let now = pos_core::now_ms();
+    pos_core::auth::ensure_login_attempts_table(&store.conn)?;
+
+    // R50: verificar bloqueo por intentos fallidos
+    let failures = pos_core::auth::recent_failures(&store.conn, &username, now)?;
+    if failures >= 5 {
+        return Err(AppError::new(
+            "account_locked",
+            "Cuenta bloqueada temporalmente por 5 intentos fallidos. Espere 5 minutos.",
+        ));
+    }
+
+    let user = dto::get_user_by_username(&store.conn, &username)?
+        .or_else(|| dto::get_user_by_id(&store.conn, &username).ok().flatten())
+        .ok_or_else(|| AppError::new("user_not_found", "Usuario no encontrado."))?;
+
+    if !user.active {
+        return Err(AppError::new(
+            "account_inactive",
+            "La cuenta se encuentra inactiva.",
+        ));
+    }
+
+    if !pos_core::auth::verify_pin(&pin, &user.pin_hash) {
+        let _ = pos_core::auth::record_login_attempt(&store.conn, &user.username, false, now);
+        return Err(AppError::new("invalid_pin", "PIN incorrecto."));
+    }
+
+    let _ = pos_core::auth::record_login_attempt(&store.conn, &user.username, true, now);
+    let role = match user.role.to_lowercase().as_str() {
+        "owner" | "dueño" => pos_core::auth::Role::Owner,
+        "admin" | "administrador" => pos_core::auth::Role::Admin,
+        _ => pos_core::auth::Role::Cashier,
+    };
+    let actor = Actor::new(&user.id, &user.name, role, now).with_step_up(now);
+    *state.current_actor.lock().unwrap() = Some(actor);
+
+    Ok(dto::AuthUser {
+        id: user.id,
+        name: user.name,
+        username: user.username,
+        role: user.role,
+    })
+}
+
+#[tauri::command]
+fn logout(state: State<'_, Arc<AppState>>) -> Result<(), AppError> {
+    *state.current_actor.lock().unwrap() = None;
+    Ok(())
+}
+
+#[tauri::command]
+fn current_session(state: State<'_, Arc<AppState>>) -> Result<Option<dto::AuthUser>, AppError> {
+    let guard = state.current_actor.lock().unwrap();
+    let now = pos_core::now_ms();
+    if let Some(actor) = guard.as_ref() {
+        if now.saturating_sub(actor.last_seen_ms) > pos_core::auth::SESSION_TIMEOUT_MS {
+            return Ok(None);
+        }
+        return Ok(Some(dto::AuthUser {
+            id: actor.user_id.clone(),
+            name: actor.name.clone(),
+            username: actor.user_id.clone(),
+            role: actor.role.as_str().to_string(),
+        }));
+    }
+    Ok(None)
+}
+
+#[tauri::command]
+fn reauth_step_up(state: State<'_, Arc<AppState>>, pin: String) -> Result<(), AppError> {
+    let store = state
+        .store
+        .lock()
+        .map_err(|e| AppError::internal(e.to_string()))?;
+    let mut guard = state.current_actor.lock().unwrap();
+    let actor = guard
+        .as_mut()
+        .ok_or_else(|| AppError::new("unauthorized", "Inicie sesión primero."))?;
+    let user = dto::get_user_by_id(&store.conn, &actor.user_id)?
+        .ok_or_else(|| AppError::new("user_not_found", "Usuario no encontrado."))?;
+
+    if !pos_core::auth::verify_pin(&pin, &user.pin_hash) {
+        return Err(AppError::new(
+            "invalid_pin",
+            "PIN de reautenticación incorrecto.",
+        ));
+    }
+
+    let now = pos_core::now_ms();
+    actor.renew_step_up(now);
+    actor.touch(now);
+    Ok(())
 }
 
 #[tauri::command]
 fn save_product(state: State<'_, Arc<AppState>>, input: ProductInput) -> Result<Value, String> {
     let mut store = state.store.lock().map_err(|e| e.to_string())?;
-    Ok(ops::upsert_product(&current_actor(), &mut store, input)?)
+    Ok(ops::upsert_product(
+        &current_actor(&state),
+        &mut store,
+        input,
+    )?)
 }
 
 #[tauri::command]
 fn add_stock(state: State<'_, Arc<AppState>>, input: StockInput) -> Result<Value, String> {
     let mut store = state.store.lock().map_err(|e| e.to_string())?;
     Ok(ops::add_stock(
-        &current_actor(),
+        &current_actor(&state),
         &mut store,
         &input.product_id,
         input.delta_milli,
@@ -208,19 +375,27 @@ fn receive_stock(
     input: ReceiveStockInput,
 ) -> Result<Value, String> {
     let mut store = state.store.lock().map_err(|e| e.to_string())?;
-    Ok(ops::receive_stock(&current_actor(), &mut store, input)?)
+    Ok(ops::receive_stock(
+        &current_actor(&state),
+        &mut store,
+        input,
+    )?)
 }
 
 #[tauri::command]
 fn loss_stock(state: State<'_, Arc<AppState>>, input: LossStockInput) -> Result<Value, String> {
     let mut store = state.store.lock().map_err(|e| e.to_string())?;
-    Ok(ops::loss_stock(&current_actor(), &mut store, input)?)
+    Ok(ops::loss_stock(&current_actor(&state), &mut store, input)?)
 }
 
 #[tauri::command]
 fn adjust_stock(state: State<'_, Arc<AppState>>, input: AdjustStockInput) -> Result<Value, String> {
     let mut store = state.store.lock().map_err(|e| e.to_string())?;
-    Ok(ops::adjust_stock(&current_actor(), &mut store, input)?)
+    Ok(ops::adjust_stock(
+        &current_actor(&state),
+        &mut store,
+        input,
+    )?)
 }
 
 #[tauri::command]
@@ -233,7 +408,7 @@ fn change_price(
 ) -> Result<Value, String> {
     let mut store = state.store.lock().map_err(|e| e.to_string())?;
     Ok(ops::change_price(
-        &current_actor(),
+        &current_actor(&state),
         &mut store,
         &product_id,
         price_cents,
@@ -249,7 +424,7 @@ fn cancel_pending_price(
 ) -> Result<Value, String> {
     let mut store = state.store.lock().map_err(|e| e.to_string())?;
     Ok(ops::cancel_pending_price(
-        &current_actor(),
+        &current_actor(&state),
         &mut store,
         &product_id,
     )?)
@@ -286,7 +461,7 @@ fn list_price_changes(
 #[tauri::command]
 fn create_sale(state: State<'_, Arc<AppState>>, input: SaleInput) -> Result<Value, String> {
     let mut store = state.store.lock().map_err(|e| e.to_string())?;
-    Ok(ops::create_sale(&current_actor(), &mut store, input)?)
+    Ok(ops::create_sale(&current_actor(&state), &mut store, input)?)
 }
 
 #[tauri::command]
@@ -297,7 +472,7 @@ fn cancel_sale(
 ) -> Result<Value, String> {
     let mut store = state.store.lock().map_err(|e| e.to_string())?;
     Ok(ops::cancel_sale(
-        &current_actor(),
+        &current_actor(&state),
         &mut store,
         &id,
         &reason,
@@ -376,7 +551,11 @@ fn register_refund(
     input: ops::RegisterRefundInput,
 ) -> Result<Value, String> {
     let mut store = state.store.lock().map_err(|e| e.to_string())?;
-    Ok(ops::register_refund(&current_actor(), &mut store, input)?)
+    Ok(ops::register_refund(
+        &current_actor(&state),
+        &mut store,
+        input,
+    )?)
 }
 
 #[tauri::command]
@@ -394,14 +573,18 @@ fn list_customers(state: State<'_, Arc<AppState>>, query: String) -> Result<Valu
 #[tauri::command]
 fn save_customer(state: State<'_, Arc<AppState>>, input: CustomerInput) -> Result<Value, String> {
     let mut store = state.store.lock().map_err(|e| e.to_string())?;
-    Ok(ops::upsert_customer(&current_actor(), &mut store, input)?)
+    Ok(ops::upsert_customer(
+        &current_actor(&state),
+        &mut store,
+        input,
+    )?)
 }
 
 #[tauri::command]
 fn add_payment(state: State<'_, Arc<AppState>>, input: PaymentInput) -> Result<Value, String> {
     let mut store = state.store.lock().map_err(|e| e.to_string())?;
     Ok(ops::add_payment(
-        &current_actor(),
+        &current_actor(&state),
         &mut store,
         &input.customer_id,
         input.amount_cents,
@@ -420,7 +603,7 @@ fn cash_status(state: State<'_, Arc<AppState>>) -> Result<Value, String> {
 fn open_cash(state: State<'_, Arc<AppState>>, input: CashOpenInput) -> Result<Value, String> {
     let mut store = state.store.lock().map_err(|e| e.to_string())?;
     Ok(ops::open_cash(
-        &current_actor(),
+        &current_actor(&state),
         &mut store,
         input.opening_cents,
         &input.note,
@@ -431,7 +614,7 @@ fn open_cash(state: State<'_, Arc<AppState>>, input: CashOpenInput) -> Result<Va
 fn close_cash(state: State<'_, Arc<AppState>>, input: CashCloseInput) -> Result<Value, String> {
     let mut store = state.store.lock().map_err(|e| e.to_string())?;
     Ok(ops::close_cash(
-        &current_actor(),
+        &current_actor(&state),
         &mut store,
         input.counted_cents.map(pos_core::Cents),
         &input.note,
@@ -442,7 +625,7 @@ fn close_cash(state: State<'_, Arc<AppState>>, input: CashCloseInput) -> Result<
 fn add_cash_move(state: State<'_, Arc<AppState>>, input: CashMoveInput) -> Result<Value, String> {
     let mut store = state.store.lock().map_err(|e| e.to_string())?;
     Ok(ops::add_cash_move(
-        &current_actor(),
+        &current_actor(&state),
         &mut store,
         &input.kind,
         input.amount_cents,
@@ -454,7 +637,7 @@ fn add_cash_move(state: State<'_, Arc<AppState>>, input: CashMoveInput) -> Resul
 fn add_expense(state: State<'_, Arc<AppState>>, input: ExpenseInput) -> Result<Value, String> {
     let mut store = state.store.lock().map_err(|e| e.to_string())?;
     Ok(ops::add_expense(
-        &current_actor(),
+        &current_actor(&state),
         &mut store,
         &input.category,
         input.amount_cents,
@@ -517,7 +700,7 @@ fn loan_totals(state: State<'_, Arc<AppState>>) -> Result<Value, String> {
 fn grant_loan(state: State<'_, Arc<AppState>>, input: LoanInput) -> Result<Value, String> {
     let mut store = state.store.lock().map_err(|e| e.to_string())?;
     Ok(ops::grant_loan(
-        &current_actor(),
+        &current_actor(&state),
         &mut store,
         &input.customer_id,
         input.amount_cents,
@@ -534,7 +717,7 @@ fn add_loan_payment(
 ) -> Result<Value, String> {
     let mut store = state.store.lock().map_err(|e| e.to_string())?;
     Ok(ops::add_loan_payment(
-        &current_actor(),
+        &current_actor(&state),
         &mut store,
         &input.loan_id,
         input.amount_cents,
@@ -1015,6 +1198,7 @@ pub fn run() {
                 }),
                 online: Mutex::new(Default::default()),
                 sync_failures: Mutex::new(Default::default()),
+                current_actor: Mutex::new(None),
             });
             let _ = state.app.set(app.handle().clone());
             app.manage(state.clone());
@@ -1079,6 +1263,13 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             bootstrap,
+            needs_initial_setup,
+            initial_setup,
+            list_login_users,
+            login,
+            logout,
+            current_session,
+            reauth_step_up,
             list_products,
             find_product,
             save_product,
@@ -1160,6 +1351,7 @@ mod e2e {
             }),
             online: Mutex::new(Default::default()),
             sync_failures: Mutex::new(Default::default()),
+            current_actor: Mutex::new(None),
         });
         let served = state.clone();
         std::thread::spawn(move || {
@@ -1237,7 +1429,7 @@ mod e2e {
             .query_row("SELECT id FROM products LIMIT 1", [], |r| r.get(0))
             .unwrap();
         ops::add_stock(
-            &current_actor(),
+            &current_actor(&phone),
             &mut phone.store.lock().unwrap(),
             &product_id,
             2000,
