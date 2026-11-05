@@ -1,9 +1,15 @@
 import { useCallback, useEffect, useState } from "react";
-import { Delete, Lock, LogIn, ShieldAlert, User } from "lucide-react";
+import { Delete, Fingerprint, Lock, LogIn, ShieldAlert, User } from "lucide-react";
 import { api, AppError } from "../../api";
 import type { AuthUser } from "../../bindings";
 import { Badge, Button, Spinner, cn } from "../../components/ui";
 import { useAuth } from "./AuthContext";
+import {
+  authenticateBiometric,
+  checkBiometricSupport,
+  isBiometricEnabled,
+  setBiometricEnabled,
+} from "../../lib/biometric";
 
 export function LoginScreen() {
   const { login } = useAuth();
@@ -13,6 +19,18 @@ export function LoginScreen() {
   const [error, setError] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [loadingUsers, setLoadingUsers] = useState(true);
+  const [bioAvailable, setBioAvailable] = useState(false);
+  const [enableBioCheckbox, setEnableBioCheckbox] = useState(false);
+
+  useEffect(() => {
+    void checkBiometricSupport().then(setBioAvailable);
+  }, []);
+
+  useEffect(() => {
+    if (selectedUser) {
+      setEnableBioCheckbox(isBiometricEnabled(selectedUser.id));
+    }
+  }, [selectedUser]);
 
   const loadUsers = useCallback(async () => {
     try {
@@ -31,6 +49,15 @@ export function LoginScreen() {
   useEffect(() => {
     void loadUsers();
   }, [loadUsers]);
+
+  const handleBiometricAuth = async () => {
+    if (!selectedUser) return;
+    setError("");
+    const res = await authenticateBiometric(selectedUser.id, "Acceso a terminal");
+    if (res.error) {
+      setError(res.error);
+    }
+  };
 
   const handleDigit = useCallback(
     (digit: string) => {
@@ -63,6 +90,9 @@ export function LoginScreen() {
     setError("");
     try {
       await login(selectedUser.username, pin);
+      if (selectedUser) {
+        setBiometricEnabled(selectedUser.id, enableBioCheckbox);
+      }
     } catch (err) {
       if (err instanceof AppError) {
         setError(err.message);
@@ -202,13 +232,45 @@ export function LoginScreen() {
           </button>
         </div>
 
-        <Button
-          onClick={() => void handleSubmit()}
-          disabled={submitting || pin.length < 4 || !selectedUser}
-          className="mt-4 w-full h-12"
-        >
-          {submitting ? <Spinner /> : <LogIn size={18} />} Entrar
-        </Button>
+        <div className="mt-4 flex flex-col gap-2">
+          {selectedUser && isBiometricEnabled(selectedUser.id) && (
+            <Button
+              type="button"
+              variant="secondary"
+              onClick={() => void handleBiometricAuth()}
+              className="w-full"
+            >
+              <Fingerprint size={16} className="text-lime" /> Entrar con huella
+            </Button>
+          )}
+
+          <Button
+            onClick={() => void handleSubmit()}
+            disabled={submitting || pin.length < 4 || !selectedUser}
+            className="w-full h-12"
+          >
+            {submitting ? <Spinner /> : <LogIn size={18} />} Entrar
+          </Button>
+
+          {/* Opción de huella si está habilitada (T4.6) */}
+          {selectedUser && (isBiometricEnabled(selectedUser.id) || bioAvailable) && (
+            <label className="flex items-center justify-center gap-2 pt-2 text-xs text-muted cursor-pointer">
+              <input
+                type="checkbox"
+                checked={enableBioCheckbox}
+                onChange={(e) => {
+                  setEnableBioCheckbox(e.target.checked);
+                  if (selectedUser) {
+                    setBiometricEnabled(selectedUser.id, e.target.checked);
+                  }
+                }}
+                className="rounded border-line bg-card text-lime focus:ring-0"
+              />
+              <Fingerprint size={14} className="text-lime" />
+              <span>Usar huella para entrar en este equipo</span>
+            </label>
+          )}
+        </div>
       </div>
     </div>
   );
