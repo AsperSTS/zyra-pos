@@ -58,8 +58,18 @@ export { AppError };
 export const api = {
   bootstrap: () => call<Bootstrap>("bootstrap"),
 
-  listProducts: (query = "", all = false) =>
-    call<Product[]>("list_products", { query, all }),
+  listProducts: (
+    query = "",
+    all = false,
+    limit = 50,
+    cursor?: string | null,
+  ) =>
+    call<Product[]>("list_products", {
+      query,
+      all,
+      limit,
+      cursor: cursor ?? null,
+    }),
 
   findProduct: (code: string) => call<Product | null>("find_product", { code }),
 
@@ -78,8 +88,18 @@ export const api = {
   cancelSale: (id: string, reason: string) =>
     call("cancel_sale", { id, reason }),
 
-  listSales: (from: number, to: number, limit = 100) =>
-    call<SaleSummary[]>("list_sales", { from, to, limit }),
+  listSales: (
+    from: number,
+    to: number,
+    limit = 50,
+    cursor?: string | null,
+  ) =>
+    call<SaleSummary[]>("list_sales", {
+      from,
+      to,
+      limit,
+      cursor: cursor ?? null,
+    }),
 
   getSale: (id: string) => call<SaleDetail | null>("get_sale", { id }),
 

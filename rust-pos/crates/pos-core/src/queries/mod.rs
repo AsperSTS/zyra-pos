@@ -17,14 +17,17 @@ pub mod units;
 pub mod users;
 
 pub use cash::{cash_status, combined_cash_status};
-pub use catalog::{find_product, get_product, list_code_conflicts, list_products, matches_by_code};
+pub use catalog::{
+    find_product, get_product, list_code_conflicts, list_products, list_products_cursor,
+    matches_by_code,
+};
 pub use credits::{credit_detail, credit_totals, list_credits};
 pub use customers::list_customers;
 pub use expenses::{list_expenses, month_summary, totals_by_category};
 pub use loans::{list_loans, loan_detail, loan_status, loan_totals};
 pub use reports::{bootstrap, export_sales_csv, report};
 pub use returns::{list_refunds, sale_for_return};
-pub use sales::{get_sale, list_sales};
+pub use sales::{get_sale, list_sales, list_sales_cursor};
 pub use settings::{get_all_settings, get_setting};
 pub use stock::{
     get_current_stock, get_effective_price, get_price_info, list_pending_price_schedules,

@@ -33,25 +33,40 @@ const PRODUCT_COLUMNS: &str = "
               FROM product_barcodes pb WHERE pb.product_id = p.id), '[]')
 ";
 
-pub fn list_products(
+pub fn list_products_cursor(
     conn: &Connection,
     query: &str,
     include_inactive: bool,
     limit: i64,
+    cursor_name: Option<&str>,
+    cursor_id: Option<&str>,
 ) -> Result<Vec<Value>> {
     let needle = normalize(query);
     let like = format!("%{needle}%");
+    let has_cursor = cursor_name.is_some() && cursor_id.is_some();
+    let c_name = cursor_name.unwrap_or_default();
+    let c_id = cursor_id.unwrap_or_default();
+
     let sql = format!(
         "SELECT {PRODUCT_COLUMNS}
          FROM products p
          WHERE (?1 = 0 OR p.active = 1)
            AND (?2 = '' OR p.search_name LIKE ?3 OR p.barcode LIKE ?3 OR p.internal_code LIKE ?3)
-         ORDER BY p.name COLLATE NOCASE
+           AND (?5 = 0 OR (p.name COLLATE NOCASE > ?6 OR (p.name COLLATE NOCASE = ?6 AND p.id > ?7)))
+         ORDER BY p.name COLLATE NOCASE, p.id
          LIMIT ?4"
     );
     let mut stmt = conn.prepare(&sql)?;
     let rows = stmt.query_map(
-        params![include_inactive as i64, needle, like, limit],
+        params![
+            include_inactive as i64,
+            needle,
+            like,
+            limit,
+            has_cursor as i64,
+            c_name,
+            c_id
+        ],
         product_row,
     )?;
     let mut out = Vec::new();
@@ -60,6 +75,15 @@ pub fn list_products(
         out.push(p);
     }
     Ok(out)
+}
+
+pub fn list_products(
+    conn: &Connection,
+    query: &str,
+    include_inactive: bool,
+    limit: i64,
+) -> Result<Vec<Value>> {
+    list_products_cursor(conn, query, include_inactive, limit, None, None)
 }
 
 fn enrich_price_info(conn: &Connection, mut prod: Value) -> Value {

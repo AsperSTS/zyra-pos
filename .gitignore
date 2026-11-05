@@ -1,4 +1,5 @@
 # Compilación y dependencias
+.pnpm-store/
 rust-pos/target/
 rust-pos/src-tauri/target/
 rust-pos/node_modules/

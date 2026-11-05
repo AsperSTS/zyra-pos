@@ -147,11 +147,30 @@ fn bootstrap(state: State<'_, Arc<AppState>>) -> Result<Value, String> {
 #[tauri::command]
 fn list_products(
     state: State<'_, Arc<AppState>>,
-    query: String,
-    all: bool,
+    query: Option<String>,
+    all: Option<bool>,
+    limit: Option<i64>,
+    cursor: Option<String>,
 ) -> Result<Value, String> {
     let store = state.store.lock().map_err(|e| e.to_string())?;
-    Ok(json!(dto::list_products(&store.conn, &query, all, 500)?))
+    let q = query.unwrap_or_default();
+    let include_inactive = all.unwrap_or(false);
+    let lim = limit.unwrap_or(50).clamp(1, 500);
+    let (c_name, c_id) = match cursor.as_deref() {
+        Some(c) => match c.split_once('\t') {
+            Some((name, id)) => (Some(name), Some(id)),
+            None => (None, None),
+        },
+        None => (None, None),
+    };
+    Ok(json!(dto::list_products_cursor(
+        &store.conn,
+        &q,
+        include_inactive,
+        lim,
+        c_name,
+        c_id,
+    )?))
 }
 
 #[tauri::command]
@@ -317,10 +336,26 @@ fn list_sales(
     state: State<'_, Arc<AppState>>,
     from: i64,
     to: i64,
-    limit: i64,
+    limit: Option<i64>,
+    cursor: Option<String>,
 ) -> Result<Value, String> {
     let store = state.store.lock().map_err(|e| e.to_string())?;
-    Ok(json!(dto::list_sales(&store.conn, from, to, limit)?))
+    let lim = limit.unwrap_or(50).clamp(1, 500);
+    let (c_time, c_id) = match cursor.as_deref() {
+        Some(c) => match c.split_once('\t') {
+            Some((time_str, id)) => (time_str.parse::<i64>().ok(), Some(id)),
+            None => (None, None),
+        },
+        None => (None, None),
+    };
+    Ok(json!(dto::list_sales_cursor(
+        &store.conn,
+        from,
+        to,
+        lim,
+        c_time,
+        c_id,
+    )?))
 }
 
 #[tauri::command]

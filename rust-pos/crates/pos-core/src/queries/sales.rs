@@ -5,9 +5,19 @@ use serde_json::{json, Value};
 
 use crate::error::Result;
 
-pub fn list_sales(conn: &Connection, from: i64, to: i64, limit: i64) -> Result<Vec<Value>> {
-    let mut stmt = conn.prepare(
-        "SELECT s.id, s.folio, s.device_id, s.created_at, s.subtotal_cents,
+pub fn list_sales_cursor(
+    conn: &Connection,
+    from: i64,
+    to: i64,
+    limit: i64,
+    cursor_created_at: Option<i64>,
+    cursor_id: Option<&str>,
+) -> Result<Vec<Value>> {
+    let has_cursor = cursor_created_at.is_some() && cursor_id.is_some();
+    let c_time = cursor_created_at.unwrap_or_default();
+    let c_id = cursor_id.unwrap_or_default();
+
+    let sql = "SELECT s.id, s.folio, s.device_id, s.created_at, s.subtotal_cents,
                 s.discount_cents, s.total_cents, s.paid_cents, s.change_cents,
                 s.payment_method, s.customer_id,
                 CASE WHEN sc.sale_id IS NOT NULL THEN 'cancelada' ELSE s.status END AS status,
@@ -18,34 +28,42 @@ pub fn list_sales(conn: &Connection, from: i64, to: i64, limit: i64) -> Result<V
          FROM sales s
          LEFT JOIN sale_cancellations sc ON sc.sale_id = s.id
          WHERE s.created_at >= ?1 AND s.created_at <= ?2
-         ORDER BY s.created_at DESC
-         LIMIT ?3",
+           AND (?4 = 0 OR (s.created_at < ?5 OR (s.created_at = ?5 AND s.id < ?6)))
+         ORDER BY s.created_at DESC, s.id DESC
+         LIMIT ?3";
+    let mut stmt = conn.prepare(sql)?;
+    let rows = stmt.query_map(
+        params![from, to, limit, has_cursor as i64, c_time, c_id],
+        |row| {
+            Ok(json!({
+                "id": row.get::<_, String>(0)?,
+                "folio": row.get::<_, String>(1)?,
+                "device_id": row.get::<_, String>(2)?,
+                "created_at": row.get::<_, i64>(3)?,
+                "subtotal_cents": row.get::<_, i64>(4)?,
+                "discount_cents": row.get::<_, i64>(5)?,
+                "total_cents": row.get::<_, i64>(6)?,
+                "paid_cents": row.get::<_, i64>(7)?,
+                "change_cents": row.get::<_, i64>(8)?,
+                "payment_method": row.get::<_, String>(9)?,
+                "customer_id": row.get::<_, Option<String>>(10)?,
+                "status": row.get::<_, String>(11)?,
+                "note": row.get::<_, String>(12)?,
+                "cancel_reason": row.get::<_, String>(13)?,
+                "items": row.get::<_, i64>(14)?,
+                "summary": row.get::<_, Option<String>>(15)?,
+            }))
+        },
     )?;
-    let rows = stmt.query_map(params![from, to, limit], |row| {
-        Ok(json!({
-            "id": row.get::<_, String>(0)?,
-            "folio": row.get::<_, String>(1)?,
-            "device_id": row.get::<_, String>(2)?,
-            "created_at": row.get::<_, i64>(3)?,
-            "subtotal_cents": row.get::<_, i64>(4)?,
-            "discount_cents": row.get::<_, i64>(5)?,
-            "total_cents": row.get::<_, i64>(6)?,
-            "paid_cents": row.get::<_, i64>(7)?,
-            "change_cents": row.get::<_, i64>(8)?,
-            "payment_method": row.get::<_, String>(9)?,
-            "customer_id": row.get::<_, Option<String>>(10)?,
-            "status": row.get::<_, String>(11)?,
-            "note": row.get::<_, String>(12)?,
-            "cancel_reason": row.get::<_, String>(13)?,
-            "items": row.get::<_, i64>(14)?,
-            "summary": row.get::<_, Option<String>>(15)?,
-        }))
-    })?;
     let mut out = Vec::new();
     for row in rows {
         out.push(row?);
     }
     Ok(out)
+}
+
+pub fn list_sales(conn: &Connection, from: i64, to: i64, limit: i64) -> Result<Vec<Value>> {
+    list_sales_cursor(conn, from, to, limit, None, None)
 }
 
 pub fn get_sale(conn: &Connection, id: &str) -> Result<Option<Value>> {

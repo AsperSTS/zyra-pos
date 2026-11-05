@@ -1,4 +1,5 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { useVirtualizer } from "@tanstack/react-virtual";
 import {
   AlertTriangle,
   ArrowDownUp,
@@ -9,6 +10,7 @@ import {
 } from "lucide-react";
 import { money, qty } from "../lib/format";
 import type { Product } from "../bindings";
+import { useProductsInfinite } from "../hooks";
 import { ProductForm } from "../components/ProductForm";
 import { StockModal } from "../components/StockModal";
 import {
@@ -17,6 +19,7 @@ import {
   Card,
   Empty,
   Input,
+  Spinner,
   Stat,
   cn,
 } from "../components/ui";
@@ -24,7 +27,7 @@ import {
 type Filter = "todos" | "bajo" | "sobregiro" | "inactivos";
 
 export function Inventory({
-  products,
+  products: initialProducts,
   reload,
 }: {
   products: Product[];
@@ -36,9 +39,24 @@ export function Inventory({
   const [editing, setEditing] = useState<Product | null>(null);
   const [stockFor, setStockFor] = useState<Product | null>(null);
 
+  const {
+    data,
+    fetchNextPage,
+    hasNextPage,
+    isFetchingNextPage,
+  } = useProductsInfinite(query.trim(), filter === "inactivos", 50);
+
+  const allProducts = useMemo(() => {
+    if (data?.pages && data.pages.length > 0) {
+      const flattened = data.pages.flat();
+      if (flattened.length > 0) return flattened;
+    }
+    return initialProducts;
+  }, [data, initialProducts]);
+
   const filtered = useMemo(() => {
     const needle = query.trim().toLowerCase();
-    return products.filter((product) => {
+    return allProducts.filter((product) => {
       if (filter === "inactivos" && product.active) return false;
       if (filter !== "inactivos" && !product.active) return false;
       if (filter === "bajo" && product.stock_milli >= product.stock_min_milli)
@@ -52,10 +70,10 @@ export function Inventory({
         product.category.toLowerCase().includes(needle)
       );
     });
-  }, [products, query, filter]);
+  }, [allProducts, query, filter]);
 
   const totals = useMemo(() => {
-    const active = products.filter((product) => product.active);
+    const active = allProducts.filter((product) => product.active);
     let value = 0;
     let low = 0;
     let oversold = 0;
@@ -65,7 +83,7 @@ export function Inventory({
       if (product.stock_milli < 0) oversold += 1;
     }
     return { value, low, oversold, count: active.length };
-  }, [products]);
+  }, [allProducts]);
 
   const filters: { id: Filter; label: string; count?: number }[] = [
     { id: "todos", label: "Todos", count: totals.count },
@@ -73,6 +91,29 @@ export function Inventory({
     { id: "sobregiro", label: "Sobregiro", count: totals.oversold },
     { id: "inactivos", label: "Inactivos" },
   ];
+
+  const parentRef = useRef<HTMLDivElement>(null);
+
+  const virtualizer = useVirtualizer({
+    count: filtered.length,
+    getScrollElement: () => parentRef.current,
+    estimateSize: () => 125,
+    overscan: 5,
+  });
+
+  const virtualItems = virtualizer.getVirtualItems();
+
+  useEffect(() => {
+    const lastItem = virtualItems[virtualItems.length - 1];
+    if (!lastItem) return;
+    if (
+      lastItem.index >= filtered.length - 1 &&
+      hasNextPage &&
+      !isFetchingNextPage
+    ) {
+      void fetchNextPage();
+    }
+  }, [virtualItems, filtered.length, hasNextPage, isFetchingNextPage, fetchNextPage]);
 
   return (
     <div className="flex h-full min-h-0 flex-col">
@@ -148,7 +189,7 @@ export function Inventory({
         </div>
       </div>
 
-      <div className="flex-1 overflow-y-auto px-4 py-4 md:px-6">
+      <div ref={parentRef} className="flex-1 overflow-y-auto px-4 py-4 md:px-6">
         {filtered.length === 0 ? (
           <Empty
             icon={<Boxes size={20} />}
@@ -172,83 +213,110 @@ export function Inventory({
             }
           />
         ) : (
-          <div className="space-y-2">
-            {filtered.map((product) => {
+          <div
+            style={{
+              height: `${virtualizer.getTotalSize()}px`,
+              width: "100%",
+              position: "relative",
+            }}
+          >
+            {virtualizer.getVirtualItems().map((virtualRow) => {
+              const product = filtered[virtualRow.index];
+              if (!product) return null;
               const low =
                 product.stock_milli >= 0 &&
                 product.stock_milli < product.stock_min_milli;
               const oversold = product.stock_milli < 0;
               return (
-                <Card key={product.id} className="px-3 py-3">
-                  <div className="flex items-start gap-3">
-                    <div className="grid h-10 w-10 shrink-0 place-items-center rounded-xl border border-line bg-ink text-[11px] font-bold text-muted">
-                      {product.internal_code || "—"}
+                <div
+                  key={product.id || virtualRow.key}
+                  data-index={virtualRow.index}
+                  ref={virtualizer.measureElement}
+                  style={{
+                    position: "absolute",
+                    top: 0,
+                    left: 0,
+                    width: "100%",
+                    transform: `translateY(${virtualRow.start}px)`,
+                    paddingBottom: "8px",
+                  }}
+                >
+                  <Card className="px-3 py-3">
+                    <div className="flex items-start gap-3">
+                      <div className="grid h-10 w-10 shrink-0 place-items-center rounded-xl border border-line bg-ink text-[11px] font-bold text-muted">
+                        {product.internal_code || "—"}
+                      </div>
+                      <div className="min-w-0 flex-1">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="truncate text-sm font-semibold">
+                            {product.name}
+                          </span>
+                          {!product.active && <Badge>Inactivo</Badge>}
+                          {oversold && (
+                            <Badge tone="danger">
+                              <AlertTriangle size={10} /> Sobregiro
+                            </Badge>
+                          )}
+                          {low && <Badge tone="warn">Bajo mínimo</Badge>}
+                        </div>
+                        <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-muted">
+                          <span className="font-mono">
+                            {product.barcode || "sin código"}
+                          </span>
+                          {product.category && <span>{product.category}</span>}
+                          <span>mín. {qty(product.stock_min_milli)}</span>
+                          {product.cost_cents != null && (
+                            <span>costo {money(product.cost_cents)}</span>
+                          )}
+                        </div>
+                      </div>
+                      <div className="text-right">
+                        <div className="text-sm font-semibold tabular-nums">
+                          {money(product.price_cents)}
+                        </div>
+                        <div
+                          className={cn(
+                            "text-[13px] font-semibold tabular-nums",
+                            oversold
+                              ? "text-danger"
+                              : low
+                                ? "text-warn"
+                                : "text-muted",
+                          )}
+                        >
+                          {qty(product.stock_milli)}
+                        </div>
+                      </div>
                     </div>
-                    <div className="min-w-0 flex-1">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <span className="truncate text-sm font-semibold">
-                          {product.name}
-                        </span>
-                        {!product.active && <Badge>Inactivo</Badge>}
-                        {oversold && (
-                          <Badge tone="danger">
-                            <AlertTriangle size={10} /> Sobregiro
-                          </Badge>
-                        )}
-                        {low && <Badge tone="warn">Bajo mínimo</Badge>}
-                      </div>
-                      <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-muted">
-                        <span className="font-mono">
-                          {product.barcode || "sin código"}
-                        </span>
-                        {product.category && <span>{product.category}</span>}
-                        <span>mín. {qty(product.stock_min_milli)}</span>
-                        {product.cost_cents != null && (
-                          <span>costo {money(product.cost_cents)}</span>
-                        )}
-                      </div>
-                    </div>
-                    <div className="text-right">
-                      <div className="text-sm font-semibold tabular-nums">
-                        {money(product.price_cents)}
-                      </div>
-                      <div
-                        className={cn(
-                          "text-[13px] font-semibold tabular-nums",
-                          oversold
-                            ? "text-danger"
-                            : low
-                              ? "text-warn"
-                              : "text-muted",
-                        )}
-                      >
-                        {qty(product.stock_milli)}
-                      </div>
-                    </div>
-                  </div>
 
-                  <div className="mt-2.5 flex items-center justify-end gap-1.5">
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      onClick={() => setStockFor(product)}
-                    >
-                      <ArrowDownUp size={14} /> Movimiento
-                    </Button>
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      onClick={() => {
-                        setEditing(product);
-                        setFormOpen(true);
-                      }}
-                    >
-                      <Pencil size={14} /> Editar
-                    </Button>
-                  </div>
-                </Card>
+                    <div className="mt-2.5 flex items-center justify-end gap-1.5">
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => setStockFor(product)}
+                      >
+                        <ArrowDownUp size={14} /> Movimiento
+                      </Button>
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => {
+                          setEditing(product);
+                          setFormOpen(true);
+                        }}
+                      >
+                        <Pencil size={14} /> Editar
+                      </Button>
+                    </div>
+                  </Card>
+                </div>
               );
             })}
+          </div>
+        )}
+        {isFetchingNextPage && (
+          <div className="py-2 text-center text-xs text-muted">
+            <Spinner /> Cargando más productos…
           </div>
         )}
       </div>
