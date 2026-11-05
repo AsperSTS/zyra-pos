@@ -39,7 +39,7 @@ expression = "MIT"
 license-files = []
 
 [licenses.private]
-ignore = false
+ignore = true
 
 [bans]
 multiple-versions = "warn"

@@ -1,0 +1,8 @@
+[package]
+name = "pos-import"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "Importación desde Eleventa: lector de Firebird 2.x (ODS 11) en Rust puro"
+
+[dependencies]
