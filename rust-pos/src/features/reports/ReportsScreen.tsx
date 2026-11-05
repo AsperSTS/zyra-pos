@@ -1,0 +1,182 @@
+import { useCallback, useEffect, useState } from "react";
+import { BarChart3, ReceiptText, TrendingUp } from "lucide-react";
+import { api } from "../../api";
+import { dateTime, dayEnd, dayStart, daysAgo, money, monthStart } from "../../lib/format";
+import type { Customer, Report, SaleDetail, SaleSummary } from "../../bindings";
+import { Receipt } from "../../components/Receipt";
+import { SalesChartSvg } from "./SalesChartSvg";
+import { PaymentMethodsChart } from "./PaymentMethodsChart";
+import { TopProductsList } from "./TopProductsList";
+import { Badge, Card, Empty, Spinner, Stat, cn, useToast } from "../../components/ui";
+
+type Range = "hoy" | "semana" | "mes" | "todo";
+
+const RANGES: { id: Range; label: string }[] = [
+  { id: "hoy", label: "Hoy" },
+  { id: "semana", label: "7 días" },
+  { id: "mes", label: "Este mes" },
+  { id: "todo", label: "Todo" },
+];
+
+function bounds(range: Range): [number, number] {
+  if (range === "hoy") return [dayStart(), dayEnd()];
+  if (range === "semana") return [daysAgo(6), dayEnd()];
+  if (range === "mes") return [monthStart(), dayEnd()];
+  return [0, Date.now() + 86_400_000];
+}
+
+export function ReportsScreen({ customers, reload }: { customers: Customer[]; reload: () => Promise<void> }) {
+  const notify = useToast();
+  const [range, setRange] = useState<Range>("hoy");
+  const [report, setReport] = useState<Report | null>(null);
+  const [sales, setSales] = useState<SaleSummary[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [detail, setDetail] = useState<SaleDetail | null>(null);
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    const [from, to] = bounds(range);
+    try {
+      const [nextReport, nextSales] = await Promise.all([
+        api.report(from, to),
+        api.listSales(from, to, 100),
+      ]);
+      setReport(nextReport);
+      setSales(nextSales);
+    } catch (err) {
+      notify(String(err), "error");
+    } finally {
+      setLoading(false);
+    }
+  }, [range, notify]);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  const openDetail = async (sale: SaleSummary) => {
+    const full = await api.getSale(sale.id);
+    if (full) setDetail(full);
+  };
+
+  const marginPct = report && report.total_cents > 0
+    ? Math.round((report.profit_cents / report.total_cents) * 100)
+    : 0;
+
+  return (
+    <div className="flex h-full min-h-0 flex-col">
+      <div className="border-b border-line px-4 pb-4 pt-5 md:px-6">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h1 className="text-lg font-semibold tracking-tight">Reportes</h1>
+            <p className="text-xs text-muted">Ventas, utilidad con costo congelado y gastos (R19, R35).</p>
+          </div>
+          <div className="flex gap-1.5">
+            {RANGES.map((item) => (
+              <button
+                key={item.id}
+                onClick={() => setRange(item.id)}
+                className={cn(
+                  "rounded-lg border px-2.5 py-2 text-[12px] font-semibold transition-colors",
+                  range === item.id ? "border-lime/40 bg-lime/10 text-lime" : "border-line bg-card text-muted hover:text-paper"
+                )}
+              >
+                {item.label}
+              </button>
+            ))}
+          </div>
+        </div>
+      </div>
+
+      <div className="flex-1 overflow-y-auto px-4 py-4 md:px-6">
+        {loading && !report ? (
+          <div className="flex items-center justify-center py-20 text-muted">
+            <Spinner /> <span className="ml-2 text-sm">Calculando reporte…</span>
+          </div>
+        ) : !report ? null : (
+          <div className="space-y-4">
+            {/* Tarjetas de cifras clave */}
+            <div className="grid grid-cols-2 gap-2.5 lg:grid-cols-4">
+              <Stat label="Total vendido" value={money(report.total_cents)} hint={`${report.tickets} tickets`} tone="lime" />
+              <Stat label="Ticket promedio" value={money(report.average_ticket_cents)} />
+              <Stat label="Utilidad bruta" value={money(report.profit_cents)} hint={`Margen: ${marginPct}%`} />
+              <Stat
+                label="Utilidad neta"
+                value={money(report.net_cents)}
+                hint={`Gastos: ${money(report.expenses_cents)}`}
+                tone={report.net_cents < 0 ? "danger" : undefined}
+              />
+            </div>
+
+            <div className="grid gap-4 lg:grid-cols-2">
+              <Card className="p-4">
+                <div className="mb-3 flex items-center gap-2 text-sm font-semibold">
+                  <TrendingUp size={16} className="text-lime" /> Ventas por día
+                </div>
+                <SalesChartSvg data={report.by_day} />
+              </Card>
+
+              <Card className="p-4">
+                <div className="mb-3 flex items-center gap-2 text-sm font-semibold">
+                  <BarChart3 size={16} className="text-lime" /> Formas de pago
+                </div>
+                <PaymentMethodsChart methods={report.by_method} />
+              </Card>
+            </div>
+
+            <Card className="p-4">
+              <div className="mb-2 text-sm font-semibold">Productos más vendidos</div>
+              <TopProductsList products={report.top_products} />
+            </Card>
+
+            <Card className="overflow-hidden">
+              <div className="flex items-center justify-between border-b border-line px-4 py-3">
+                <div className="text-sm font-semibold">Tickets del periodo</div>
+                <Badge>{sales.length}</Badge>
+              </div>
+              {sales.length === 0 ? (
+                <Empty icon={<ReceiptText size={20} />} title="Sin ventas" hint="Los tickets registrados aparecerán aquí." />
+              ) : (
+                <div className="divide-y divide-line">
+                  {sales.map((sale) => (
+                    <button
+                      key={sale.id}
+                      onClick={() => void openDetail(sale)}
+                      className="flex w-full items-center gap-3 px-4 py-3 text-left transition-colors hover:bg-card"
+                    >
+                      <div className="grid h-9 w-9 shrink-0 place-items-center rounded-lg border border-line bg-ink text-muted">
+                        <ReceiptText size={15} />
+                      </div>
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center gap-2">
+                          <span className="font-mono text-xs font-semibold">{sale.folio}</span>
+                          {sale.status === "cancelada" && <Badge tone="danger">Cancelada</Badge>}
+                        </div>
+                        <div className="mt-0.5 text-[11px] text-muted">
+                          {dateTime(sale.created_at)} · {sale.items} artículos
+                        </div>
+                      </div>
+                      <div className="text-right">
+                        <div className="text-sm font-bold tabular-nums">{money(sale.total_cents)}</div>
+                        <div className="text-[10px] uppercase text-muted">{sale.payment_method}</div>
+                      </div>
+                    </button>
+                  ))}
+                </div>
+              )}
+            </Card>
+          </div>
+        )}
+      </div>
+
+      <Receipt
+        open={Boolean(detail)}
+        sale={detail}
+        customers={customers}
+        onClose={() => setDetail(null)}
+        onNewSale={() => setDetail(null)}
+        onCancel={() => { setDetail(null); void load(); void reload(); }}
+      />
+    </div>
+  );
+}

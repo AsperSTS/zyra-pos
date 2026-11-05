@@ -21,7 +21,7 @@ import { SellScreen } from "./features/sell";
 import { InventoryScreen } from "./features/inventory";
 import { CustomersScreen } from "./features/customers";
 import { CashScreen } from "./features/cash";
-import { Reports } from "./screens/Reports";
+import { ReportsScreen } from "./features/reports";
 import { Settings } from "./screens/Settings";
 
 type Tab = "vender" | "inventario" | "clientes" | "caja" | "reportes" | "ajustes";
@@ -217,7 +217,7 @@ export default function App() {
             <CashScreen cash={data.cash} reload={load} />
           )}
           {tab === "reportes" && (
-            <Reports customers={data.customers} reload={load} />
+            <ReportsScreen customers={data.customers} reload={load} />
           )}
           {tab === "ajustes" && <Settings reload={load} />}
         </main>
