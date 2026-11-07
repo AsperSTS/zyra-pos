@@ -3020,6 +3020,14 @@ dependencies = [
 [[package]]
 name = "pos-import"
 version = "0.1.0"
+dependencies = [
+ "hex",
+ "pos-core",
+ "rusqlite",
+ "serde_json",
+ "sha2",
+ "tempfile",
+]
 
 [[package]]
 name = "potential_utf"
