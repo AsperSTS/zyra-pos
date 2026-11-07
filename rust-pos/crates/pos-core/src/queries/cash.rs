@@ -53,6 +53,7 @@ pub fn cash_status(conn: &Connection, device_id: &str) -> Result<Value> {
     let cash_sales: i64 = conn.query_row(
         "SELECT COALESCE(SUM(total_cents), 0) FROM sales
          WHERE cash_session_id = ?1 AND payment_method = 'efectivo'
+           AND (order_id IS NULL OR order_id = '')
            AND status = 'cerrada'
            AND NOT EXISTS (SELECT 1 FROM sale_cancellations sc WHERE sc.sale_id = sales.id)",
         params![session_id],

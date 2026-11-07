@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import {
   AlertTriangle,
   BarChart3,
+  ClipboardList,
   LogOut,
   Package,
   RefreshCw,
@@ -20,15 +21,17 @@ import { useAuth, LoginScreen, SetupWizard } from "./features/auth";
 import { SellScreen } from "./features/sell";
 import { InventoryScreen } from "./features/inventory";
 import { CustomersScreen } from "./features/customers";
+import { OrdersScreen } from "./features/orders";
 import { CashScreen } from "./features/cash";
 import { ReportsScreen } from "./features/reports";
 import { SettingsScreen } from "./features/settings";
 
-type Tab = "vender" | "inventario" | "clientes" | "caja" | "reportes" | "ajustes";
+type Tab = "vender" | "inventario" | "pedidos" | "clientes" | "caja" | "reportes" | "ajustes";
 
 const NAV: { id: Tab; label: string; short: string; icon: typeof ShoppingCart }[] = [
   { id: "vender", label: "Vender", short: "Vender", icon: ShoppingCart },
   { id: "inventario", label: "Inventario", short: "Stock", icon: Package },
+  { id: "pedidos", label: "Pedidos", short: "Pedidos", icon: ClipboardList },
   { id: "clientes", label: "Clientes", short: "Clientes", icon: Users },
   { id: "caja", label: "Caja", short: "Caja", icon: Wallet },
   { id: "reportes", label: "Reportes", short: "Reportes", icon: BarChart3 },
@@ -224,6 +227,13 @@ export default function App() {
           {tab === "inventario" && (
             <InventoryScreen products={data.products} reload={load} />
           )}
+          {tab === "pedidos" && (
+            <OrdersScreen
+              products={data.products}
+              customers={data.customers}
+              reloadBootstrap={load}
+            />
+          )}
           {tab === "clientes" && (
             <CustomersScreen customers={data.customers} reload={load} />
           )}
@@ -238,7 +248,7 @@ export default function App() {
 
         {/* Navegación móvil */}
         <nav className="safe-bottom fixed inset-x-0 bottom-0 z-30 border-t border-line bg-surface/95 backdrop-blur md:hidden">
-          <div className="grid grid-cols-6">
+          <div className="grid grid-cols-7">
             {NAV.map(({ id, short, icon: Icon }) => (
               <button
                 key={id}

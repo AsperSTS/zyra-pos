@@ -6,6 +6,7 @@ pub mod cash;
 pub mod catalog;
 pub mod credit;
 pub mod customers;
+pub mod orders;
 pub mod sales;
 pub mod stock;
 pub mod users;
@@ -30,6 +31,12 @@ pub const PROJECTION_TABLES: &[&str] = &[
     "expenses",
     "loan_payments",
     "loans",
+    "order_cancellations",
+    "order_deliveries",
+    "order_deposits",
+    "order_items",
+    "order_ready",
+    "orders",
     "payments",
     "price_changes",
     "price_schedules",
@@ -104,6 +111,13 @@ pub fn apply(conn: &Connection, event: &Event) -> Result<()> {
         "session.ended" => users::apply_session_ended(conn, event),
         "device.revoked" => users::apply_device_revocation(conn, event),
         "settings.updated" => users::apply_setting_updated(conn, event),
+
+        // Pedidos y encargos (R68–R70)
+        "order.created" => orders::apply_order_created(conn, event),
+        "order.deposit_added" => orders::apply_order_deposit_added(conn, event),
+        "order.ready" => orders::apply_order_ready(conn, event),
+        "order.delivered" => orders::apply_order_delivered(conn, event),
+        "order.cancelled" => orders::apply_order_cancelled(conn, event),
 
         // Eventos futuros o de nivel D sin proyección
         _ => Ok(()),

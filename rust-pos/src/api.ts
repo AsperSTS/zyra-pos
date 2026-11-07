@@ -16,6 +16,27 @@ import type {
   SyncResult,
   SyncStatus,
 } from "./bindings";
+import type { OrderDetail } from "./bindings/OrderDetail";
+import type { OrderItem } from "./bindings/OrderItem";
+import type { OrderDeposit } from "./bindings/OrderDeposit";
+import type { CreateOrderInput } from "./bindings/CreateOrderInput";
+import type { AddDepositInput } from "./bindings/AddDepositInput";
+import type { DeliverOrderInput } from "./bindings/DeliverOrderInput";
+import type { CancelOrderInput } from "./bindings/CancelOrderInput";
+import type { OrderItemInput } from "./bindings/OrderItemInput";
+import type { OrderPaymentPartInput } from "./bindings/OrderPaymentPartInput";
+
+export type {
+  OrderDetail,
+  OrderItem,
+  OrderDeposit,
+  CreateOrderInput,
+  AddDepositInput,
+  DeliverOrderInput,
+  CancelOrderInput,
+  OrderItemInput,
+  OrderPaymentPartInput,
+};
 
 export type ProductInput = {
   id?: string | null;
@@ -359,6 +380,39 @@ export const api = {
     call<{ name: string }>("rename_device", { name }),
 
   printTicket: () => call<string>("print_ticket"),
+
+  listOrders: (status?: string | null, kind?: string | null) =>
+    call<OrderDetail[]>("list_orders", {
+      status: status ?? null,
+      kind: kind ?? null,
+    }),
+
+  getOrder: (orderId: string) =>
+    call<OrderDetail | null>("get_order", { orderId }),
+
+  listOrdersDueToday: (startMs: number, endMs: number) =>
+    call<OrderDetail[]>("list_orders_due_today", { startMs, endMs }),
+
+  createOrder: (input: CreateOrderInput) =>
+    call<OrderDetail>("create_order", { input }),
+
+  addOrderDeposit: (input: AddDepositInput) =>
+    call<void>("add_order_deposit", { input }),
+
+  markOrderReady: (orderId: string, note?: string | null) =>
+    call<void>("mark_order_ready", { orderId, note: note ?? null }),
+
+  deliverOrder: (input: DeliverOrderInput) =>
+    call<{
+      orderId: string;
+      saleId: string;
+      folio: string;
+      totalCents: number;
+      paidCents: number;
+    }>("deliver_order", { input }),
+
+  cancelOrder: (input: CancelOrderInput) =>
+    call<void>("cancel_order", { input }),
 
   checkCompatibility: () =>
     call<{

@@ -33,6 +33,10 @@ pub struct Product {
     pub next_price_cents: Option<i64>,
     #[ts(optional = nullable)]
     pub next_price_at_stock_milli: Option<i64>,
+    #[ts(optional)]
+    pub reserved_milli: Option<i64>,
+    #[ts(optional)]
+    pub available_milli: Option<i64>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
@@ -369,5 +373,8 @@ pub struct SetupBusinessInput {
     pub require_open_register: Option<bool>,
     pub seed_demo_data: Option<bool>,
 }
+
+pub mod orders;
+pub use orders::*;
 
 pub use crate::queries::*;

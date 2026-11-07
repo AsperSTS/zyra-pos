@@ -599,6 +599,100 @@ fn list_refunds(state: State<'_, Arc<AppState>>, limit: i64) -> Result<Value, St
 }
 
 #[tauri::command]
+fn list_orders(
+    state: State<'_, Arc<AppState>>,
+    status: Option<String>,
+    kind: Option<String>,
+) -> Result<Vec<dto::OrderDetail>, String> {
+    let store = state.store.lock().map_err(|e| e.to_string())?;
+    Ok(pos_core::queries::list_orders(
+        &store.conn,
+        status.as_deref(),
+        kind.as_deref(),
+        500,
+    )?)
+}
+
+#[tauri::command]
+fn get_order(
+    state: State<'_, Arc<AppState>>,
+    order_id: String,
+) -> Result<Option<dto::OrderDetail>, String> {
+    let store = state.store.lock().map_err(|e| e.to_string())?;
+    Ok(pos_core::queries::get_order(&store.conn, &order_id)?)
+}
+
+#[tauri::command]
+fn list_orders_due_today(
+    state: State<'_, Arc<AppState>>,
+    start_ms: i64,
+    end_ms: i64,
+) -> Result<Vec<dto::OrderDetail>, String> {
+    let store = state.store.lock().map_err(|e| e.to_string())?;
+    Ok(pos_core::queries::list_orders_due_today(
+        &store.conn,
+        start_ms,
+        end_ms,
+    )?)
+}
+
+#[tauri::command]
+fn create_order(
+    state: State<'_, Arc<AppState>>,
+    input: dto::CreateOrderInput,
+) -> Result<dto::OrderDetail, String> {
+    let mut store = state.store.lock().map_err(|e| e.to_string())?;
+    let order = ops::orders::create_order(&current_actor(&state), &mut store, input)?;
+    notify_data_changed(&state);
+    Ok(order)
+}
+
+#[tauri::command]
+fn add_order_deposit(
+    state: State<'_, Arc<AppState>>,
+    input: dto::AddDepositInput,
+) -> Result<(), String> {
+    let mut store = state.store.lock().map_err(|e| e.to_string())?;
+    ops::orders::add_deposit(&current_actor(&state), &mut store, input)?;
+    notify_data_changed(&state);
+    Ok(())
+}
+
+#[tauri::command]
+fn mark_order_ready(
+    state: State<'_, Arc<AppState>>,
+    order_id: String,
+    note: Option<String>,
+) -> Result<(), String> {
+    let mut store = state.store.lock().map_err(|e| e.to_string())?;
+    ops::orders::mark_ready(&current_actor(&state), &mut store, &order_id, note)?;
+    notify_data_changed(&state);
+    Ok(())
+}
+
+#[tauri::command]
+fn deliver_order(
+    state: State<'_, Arc<AppState>>,
+    input: dto::DeliverOrderInput,
+) -> Result<Value, String> {
+    let mut store = state.store.lock().map_err(|e| e.to_string())?;
+    let res = ops::orders::deliver_order(&current_actor(&state), &mut store, input)?;
+    notify_data_changed(&state);
+    Ok(res)
+}
+
+#[tauri::command]
+fn cancel_order(
+    state: State<'_, Arc<AppState>>,
+    input: dto::CancelOrderInput,
+) -> Result<(), String> {
+    let mut store = state.store.lock().map_err(|e| e.to_string())?;
+    ops::orders::cancel_order(&current_actor(&state), &mut store, input)?;
+    notify_data_changed(&state);
+    Ok(())
+}
+
+#[tauri::command]
 fn list_customers(state: State<'_, Arc<AppState>>, query: String) -> Result<Value, String> {
     let store = state.store.lock().map_err(|e| e.to_string())?;
     Ok(json!(dto::list_customers(&store.conn, &query)?))
@@ -1415,6 +1509,14 @@ pub fn run() {
             get_sale_for_return,
             register_refund,
             list_refunds,
+            list_orders,
+            get_order,
+            list_orders_due_today,
+            create_order,
+            add_order_deposit,
+            mark_order_ready,
+            deliver_order,
+            cancel_order,
             list_customers,
             save_customer,
             add_payment,

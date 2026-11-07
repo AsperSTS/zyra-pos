@@ -14,6 +14,23 @@ pub fn get_current_stock(conn: &Connection, product_id: &str) -> Result<i64> {
     Ok(stock)
 }
 
+/// R68: Disponible = stock - SUM(piezas apartadas en pedidos no entregados ni cancelados).
+pub fn get_available_stock(conn: &Connection, product_id: &str) -> Result<i64> {
+    let stock = get_current_stock(conn, product_id)?;
+    let reserved: i64 = conn.query_row(
+        "SELECT COALESCE(SUM(i.qty_milli), 0)
+         FROM order_items i
+         JOIN orders o ON o.id = i.order_id
+         WHERE i.product_id = ?1
+           AND o.kind = 'layaway'
+           AND NOT EXISTS (SELECT 1 FROM order_deliveries od WHERE od.order_id = o.id)
+           AND NOT EXISTS (SELECT 1 FROM order_cancellations oc WHERE oc.order_id = o.id)",
+        params![product_id],
+        |r| r.get(0),
+    )?;
+    Ok(stock - reserved)
+}
+
 pub fn get_price_info(conn: &Connection, product_id: &str) -> Result<Value> {
     let mut base_stmt = conn.prepare("SELECT price_cents FROM products WHERE id = ?1")?;
     let mut base_rows = base_stmt.query_map(params![product_id], |r| r.get::<_, i64>(0))?;

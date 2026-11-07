@@ -41,6 +41,15 @@ fn export_bindings() {
         "Head.ts",
         "AuthUser.ts",
         "SetupBusinessInput.ts",
+        "OrderItem.ts",
+        "OrderDeposit.ts",
+        "OrderDetail.ts",
+        "OrderItemInput.ts",
+        "OrderPaymentPartInput.ts",
+        "CreateOrderInput.ts",
+        "AddDepositInput.ts",
+        "DeliverOrderInput.ts",
+        "CancelOrderInput.ts",
     ];
 
     for file in &required {

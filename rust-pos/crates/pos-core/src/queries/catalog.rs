@@ -8,6 +8,9 @@ use crate::normalize;
 
 fn product_row(row: &Row<'_>) -> rusqlite::Result<Value> {
     let barcodes: String = row.get(11)?;
+    let stock_milli: i64 = row.get(9)?;
+    let reserved_milli: i64 = row.get(12)?;
+    let available_milli = stock_milli - reserved_milli;
     Ok(json!({
         "id": row.get::<_, String>(0)?,
         "barcode": row.get::<_, String>(1)?,
@@ -18,7 +21,9 @@ fn product_row(row: &Row<'_>) -> rusqlite::Result<Value> {
         "cost_cents": row.get::<_, Option<i64>>(6)?,
         "unit": row.get::<_, String>(7)?,
         "stock_min_milli": row.get::<_, i64>(8)?,
-        "stock_milli": row.get::<_, i64>(9)?,
+        "stock_milli": stock_milli,
+        "reserved_milli": reserved_milli,
+        "available_milli": available_milli,
         "active": row.get::<_, i64>(10)? != 0,
         "barcodes": serde_json::from_str::<Value>(&barcodes).unwrap_or_else(|_| json!([])),
     }))
@@ -30,7 +35,11 @@ const PRODUCT_COLUMNS: &str = "
     COALESCE((SELECT SUM(m.delta_milli) FROM stock_moves m WHERE m.product_id = p.id), 0),
     p.active,
     COALESCE((SELECT json_group_array(json_object('barcode', pb.barcode, 'label', pb.label))
-              FROM product_barcodes pb WHERE pb.product_id = p.id), '[]')
+              FROM product_barcodes pb WHERE pb.product_id = p.id), '[]'),
+    COALESCE((SELECT SUM(i.qty_milli) FROM order_items i JOIN orders o ON o.id = i.order_id
+              WHERE i.product_id = p.id AND o.kind = 'layaway'
+                AND NOT EXISTS (SELECT 1 FROM order_deliveries od WHERE od.order_id = o.id)
+                AND NOT EXISTS (SELECT 1 FROM order_cancellations oc WHERE oc.order_id = o.id)), 0)
 ";
 
 pub fn list_products_cursor(

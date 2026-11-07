@@ -8,6 +8,7 @@ pub mod credits;
 pub mod customers;
 pub mod expenses;
 pub mod loans;
+pub mod orders;
 pub mod reports;
 pub mod returns;
 pub mod sales;
@@ -25,13 +26,14 @@ pub use credits::{credit_detail, credit_totals, list_credits};
 pub use customers::list_customers;
 pub use expenses::{list_expenses, month_summary, totals_by_category};
 pub use loans::{list_loans, loan_detail, loan_status, loan_totals};
+pub use orders::{get_order, list_orders, list_orders_due_today};
 pub use reports::{bootstrap, export_sales_csv, report};
 pub use returns::{list_refunds, sale_for_return};
 pub use sales::{get_sale, list_sales, list_sales_cursor};
 pub use settings::{get_all_settings, get_setting};
 pub use stock::{
-    get_current_stock, get_effective_price, get_price_info, list_pending_price_schedules,
-    list_price_changes, list_stock_moves, suggest_last_known_cost,
+    get_available_stock, get_current_stock, get_effective_price, get_price_info,
+    list_pending_price_schedules, list_price_changes, list_stock_moves, suggest_last_known_cost,
 };
 pub use units::{get_unit, list_units, UnitInfo};
 pub use users::{

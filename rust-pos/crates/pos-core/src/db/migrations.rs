@@ -5,7 +5,10 @@
 
 use rusqlite::Connection;
 
-pub const MIGRATIONS: &[(&str, &str)] = &[("M001_esquema_v2", SCHEMA_V2)];
+pub const MIGRATIONS: &[(&str, &str)] = &[
+    ("M001_esquema_v2", SCHEMA_V2),
+    ("M002_orders", SCHEMA_ORDERS),
+];
 
 const SCHEMA_V2: &str = r#"
 -- Metadatos del almacén local
@@ -467,6 +470,71 @@ CREATE TABLE IF NOT EXISTS peers (
 );
 "#;
 
+const SCHEMA_ORDERS: &str = r#"
+-- Pedidos y encargos (R68-R70)
+CREATE TABLE IF NOT EXISTS orders (
+    id                    TEXT PRIMARY KEY,
+    kind                  TEXT NOT NULL,
+    customer_id           TEXT NOT NULL,
+    total_cents           INTEGER NOT NULL,
+    initial_deposit_cents INTEGER NOT NULL DEFAULT 0,
+    due_date              INTEGER,
+    note                  TEXT NOT NULL DEFAULT '',
+    created_at            INTEGER NOT NULL,
+    device_id             TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS ix_orders_customer ON orders(customer_id);
+CREATE INDEX IF NOT EXISTS ix_orders_kind     ON orders(kind);
+CREATE INDEX IF NOT EXISTS ix_orders_created  ON orders(created_at);
+
+CREATE TABLE IF NOT EXISTS order_items (
+    id                TEXT PRIMARY KEY,
+    order_id          TEXT NOT NULL,
+    product_id        TEXT,
+    name              TEXT NOT NULL,
+    qty_milli         INTEGER NOT NULL,
+    unit_price_cents  INTEGER NOT NULL,
+    subtotal_cents    INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS ix_order_items_order   ON order_items(order_id);
+CREATE INDEX IF NOT EXISTS ix_order_items_product ON order_items(product_id);
+
+CREATE TABLE IF NOT EXISTS order_deposits (
+    id           TEXT PRIMARY KEY,
+    order_id     TEXT NOT NULL,
+    amount_cents INTEGER NOT NULL,
+    method       TEXT NOT NULL DEFAULT 'efectivo',
+    note         TEXT NOT NULL DEFAULT '',
+    created_at   INTEGER NOT NULL,
+    device_id    TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS ix_order_deposits_order ON order_deposits(order_id);
+
+CREATE TABLE IF NOT EXISTS order_ready (
+    order_id   TEXT PRIMARY KEY,
+    ready_at   INTEGER NOT NULL,
+    note       TEXT NOT NULL DEFAULT '',
+    device_id  TEXT NOT NULL DEFAULT ''
+);
+
+CREATE TABLE IF NOT EXISTS order_deliveries (
+    order_id     TEXT PRIMARY KEY,
+    delivered_at INTEGER NOT NULL,
+    sale_id      TEXT,
+    note         TEXT NOT NULL DEFAULT '',
+    device_id    TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS ix_order_deliveries_sale ON order_deliveries(sale_id);
+
+CREATE TABLE IF NOT EXISTS order_cancellations (
+    order_id            TEXT PRIMARY KEY,
+    cancelled_at        INTEGER NOT NULL,
+    reason              TEXT NOT NULL DEFAULT '',
+    refund_amount_cents INTEGER NOT NULL DEFAULT 0,
+    device_id           TEXT NOT NULL DEFAULT ''
+);
+"#;
+
 /// Ejecuta las migraciones pendientes en orden según `PRAGMA user_version`.
 pub fn migrate(conn: &Connection) -> rusqlite::Result<()> {
     let current_version: u32 = conn.query_row("PRAGMA user_version", [], |row| row.get(0))?;
@@ -513,7 +581,7 @@ mod tests {
         let final_ver: u32 = conn
             .query_row("PRAGMA user_version", [], |r| r.get(0))
             .unwrap();
-        assert_eq!(final_ver, 1);
+        assert_eq!(final_ver, MIGRATIONS.len() as u32);
     }
 
     #[test]
@@ -530,8 +598,8 @@ mod tests {
             .query_row("PRAGMA user_version", [], |r| r.get(0))
             .unwrap();
 
-        assert_eq!(first_ver, 1);
-        assert_eq!(second_ver, 1);
+        assert_eq!(first_ver, MIGRATIONS.len() as u32);
+        assert_eq!(second_ver, MIGRATIONS.len() as u32);
     }
 
     #[test]
@@ -571,6 +639,12 @@ mod tests {
             "quarantine",
             "settings",
             "peers",
+            "orders",
+            "order_items",
+            "order_deposits",
+            "order_ready",
+            "order_deliveries",
+            "order_cancellations",
         ];
 
         for table in tables {
