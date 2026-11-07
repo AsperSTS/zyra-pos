@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Copy, MessageCircle, Plus, Printer, RotateCcw, Share2, XCircle } from "lucide-react";
+import { Copy, DollarSign, MessageCircle, Plus, Printer, RotateCcw, Share2, XCircle } from "lucide-react";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { api } from "../api";
 import { dateTime, money, paymentLabel, qty } from "../lib/format";
@@ -78,6 +78,11 @@ export function Receipt({
 
   const print = async () => {
     try {
+      const res = await api.printSaleTicket(sale.id);
+      if (res.success) {
+        notify(res.message, "info");
+        return;
+      }
       const result = await api.printTicket();
       if (result === "no-disponible") {
         notify("En el teléfono comparte el ticket por WhatsApp o AirDrop.", "info");
@@ -85,6 +90,15 @@ export function Receipt({
     } catch {
       // Respaldo si la ruta nativa falla: el diálogo del WebView.
       window.print?.();
+    }
+  };
+
+  const openDrawer = async () => {
+    try {
+      const res = await api.openCashDrawer();
+      notify(res.message, res.success ? "success" : "info");
+    } catch (err) {
+      notify(err instanceof Error ? err.message : "Error abriendo cajón", "error");
     }
   };
 
@@ -105,6 +119,9 @@ export function Receipt({
             </Button>
             <Button variant="secondary" size="md" onClick={print}>
               <Printer size={16} /> Imprimir
+            </Button>
+            <Button variant="secondary" size="md" onClick={openDrawer}>
+              <DollarSign size={16} /> Abrir cajón
             </Button>
             {sale.status !== "cancelada" && (
               <Button variant="secondary" size="md" onClick={() => setRefundOpen(true)}>

@@ -4,6 +4,7 @@ pub mod compat;
 mod discovery;
 pub mod error;
 mod link;
+pub mod printer;
 mod security;
 mod server;
 pub mod sync;
@@ -1399,6 +1400,62 @@ fn print_ticket(window: tauri::WebviewWindow) -> Result<String, String> {
     }
 }
 
+#[tauri::command]
+fn get_printer_settings(
+    state: State<'_, Arc<AppState>>,
+) -> Result<printer::PrinterSettings, AppError> {
+    let store = state
+        .store
+        .lock()
+        .map_err(|e| AppError::internal(e.to_string()))?;
+    Ok(printer::get_printer_settings_from_db(&store.conn))
+}
+
+#[tauri::command]
+fn save_printer_settings(
+    state: State<'_, Arc<AppState>>,
+    settings: printer::PrinterSettings,
+) -> Result<printer::PrinterResult, AppError> {
+    let actor = current_actor(&state);
+    let mut store = state
+        .store
+        .lock()
+        .map_err(|e| AppError::internal(e.to_string()))?;
+    printer::save_printer_settings_in_db(&actor, &mut store, &settings)
+        .map_err(AppError::internal)?;
+    Ok(printer::PrinterResult {
+        success: true,
+        message: "Configuración de impresora guardada.".to_string(),
+    })
+}
+
+#[tauri::command]
+fn test_printer(settings: printer::PrinterSettings) -> Result<printer::PrinterResult, AppError> {
+    printer::test_printer_connection(&settings.ip, settings.port, settings.paper_width)
+        .map_err(AppError::internal)
+}
+
+#[tauri::command]
+fn print_sale_ticket(
+    state: State<'_, Arc<AppState>>,
+    sale_id: String,
+) -> Result<printer::PrinterResult, AppError> {
+    let store = state
+        .store
+        .lock()
+        .map_err(|e| AppError::internal(e.to_string()))?;
+    printer::print_sale_ticket_job(&store.conn, &sale_id).map_err(AppError::internal)
+}
+
+#[tauri::command]
+fn open_cash_drawer(state: State<'_, Arc<AppState>>) -> Result<printer::PrinterResult, AppError> {
+    let store = state
+        .store
+        .lock()
+        .map_err(|e| AppError::internal(e.to_string()))?;
+    printer::open_cash_drawer_job(&store.conn).map_err(AppError::internal)
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let builder = tauri::Builder::default().plugin(tauri_plugin_opener::init());
@@ -1593,6 +1650,11 @@ pub fn run() {
             current_link,
             check_compatibility,
             print_ticket,
+            get_printer_settings,
+            save_printer_settings,
+            test_printer,
+            print_sale_ticket,
+            open_cash_drawer,
         ])
         .run(tauri::generate_context!())
         .expect("error al arrancar Zyra");

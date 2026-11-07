@@ -34,6 +34,11 @@ expression = "MIT"
 license-files = []
 
 [[licenses.clarify]]
+crate = "pos-print"
+expression = "MIT"
+license-files = []
+
+[[licenses.clarify]]
 crate = "rust-pos"
 expression = "MIT"
 license-files = []

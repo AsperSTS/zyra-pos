@@ -29,6 +29,8 @@ import type { PromotionItem } from "./bindings/PromotionItem";
 import type { CreatePromotionInput } from "./bindings/CreatePromotionInput";
 import type { EndPromotionInput } from "./bindings/EndPromotionInput";
 import type { SetCustomerPriceInput } from "./bindings/SetCustomerPriceInput";
+import type { PrinterSettings } from "./bindings/PrinterSettings";
+import type { PrinterResult } from "./bindings/PrinterResult";
 
 export type {
   OrderDetail,
@@ -44,6 +46,8 @@ export type {
   CreatePromotionInput,
   EndPromotionInput,
   SetCustomerPriceInput,
+  PrinterSettings,
+  PrinterResult,
 };
 
 export type ProductInput = {
@@ -404,6 +408,19 @@ export const api = {
     call<{ name: string }>("rename_device", { name }),
 
   printTicket: () => call<string>("print_ticket"),
+
+  getPrinterSettings: () => call<PrinterSettings>("get_printer_settings"),
+
+  savePrinterSettings: (settings: PrinterSettings) =>
+    call<PrinterResult>("save_printer_settings", { settings }),
+
+  testPrinter: (settings: PrinterSettings) =>
+    call<PrinterResult>("test_printer", { settings }),
+
+  printSaleTicket: (saleId: string) =>
+    call<PrinterResult>("print_sale_ticket", { saleId }),
+
+  openCashDrawer: () => call<PrinterResult>("open_cash_drawer"),
 
   listOrders: (status?: string | null, kind?: string | null) =>
     call<OrderDetail[]>("list_orders", {
