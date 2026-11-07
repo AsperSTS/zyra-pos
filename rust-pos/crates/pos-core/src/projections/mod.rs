@@ -7,6 +7,7 @@ pub mod catalog;
 pub mod credit;
 pub mod customers;
 pub mod orders;
+pub mod promotions;
 pub mod sales;
 pub mod stock;
 pub mod users;
@@ -26,6 +27,7 @@ pub const PROJECTION_TABLES: &[&str] = &[
     "credit_installments",
     "credit_payments",
     "credits",
+    "customer_special_prices",
     "customers",
     "device_revocations",
     "expenses",
@@ -43,6 +45,10 @@ pub const PROJECTION_TABLES: &[&str] = &[
     "product_barcodes",
     "product_fields_hlc",
     "products",
+    "promotion_ends",
+    "promotion_products",
+    "promotion_updates",
+    "promotions",
     "quarantine",
     "sale_cancellations",
     "sale_items",
@@ -118,6 +124,12 @@ pub fn apply(conn: &Connection, event: &Event) -> Result<()> {
         "order.ready" => orders::apply_order_ready(conn, event),
         "order.delivered" => orders::apply_order_delivered(conn, event),
         "order.cancelled" => orders::apply_order_cancelled(conn, event),
+
+        // Promociones (R71)
+        "promo.created" => promotions::apply_promo_created(conn, event),
+        "promo.updated" => promotions::apply_promo_updated(conn, event),
+        "promo.ended" => promotions::apply_promo_ended(conn, event),
+        "customer.price_set" => promotions::apply_customer_price_set(conn, event),
 
         // Eventos futuros o de nivel D sin proyección
         _ => Ok(()),

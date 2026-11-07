@@ -105,11 +105,23 @@ pub fn get_sale(conn: &Connection, id: &str) -> Result<Option<Value>> {
     };
 
     let mut stmt = conn.prepare(
-        "SELECT id, product_id, code, name, qty_milli, unit_price_cents,
-                unit_cost_cents, discount_cents, subtotal_cents
-         FROM sale_items WHERE sale_id = ?1 ORDER BY rowid",
+        "SELECT si.id, si.product_id, si.code, si.name, si.qty_milli, si.unit_price_cents,
+                si.unit_cost_cents, si.discount_cents, si.subtotal_cents, si.promo_id,
+                p.name AS promo_name
+         FROM sale_items si
+         LEFT JOIN promotions p ON p.id = si.promo_id
+         WHERE si.sale_id = ?1 ORDER BY si.rowid",
     )?;
     let rows = stmt.query_map(params![id], |row| {
+        let promo_id: Option<String> = row.get(9)?;
+        let mut promo_name: Option<String> = row.get(10)?;
+        if promo_name.is_none()
+            && promo_id
+                .as_deref()
+                .is_some_and(|pid| pid.starts_with("cust_special:"))
+        {
+            promo_name = Some("Precio especial cliente".to_string());
+        }
         Ok(json!({
             "id": row.get::<_, String>(0)?,
             "product_id": row.get::<_, Option<String>>(1)?,
@@ -120,6 +132,8 @@ pub fn get_sale(conn: &Connection, id: &str) -> Result<Option<Value>> {
             "unit_cost_cents": row.get::<_, Option<i64>>(6)?,
             "discount_cents": row.get::<_, i64>(7)?,
             "subtotal_cents": row.get::<_, i64>(8)?,
+            "promo_id": promo_id,
+            "promo_name": promo_name,
         }))
     })?;
     let mut items = Vec::new();

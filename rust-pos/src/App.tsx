@@ -8,6 +8,7 @@ import {
   RefreshCw,
   Settings as SettingsIcon,
   ShoppingCart,
+  Tag,
   Users,
   Wallet,
 } from "lucide-react";
@@ -22,16 +23,18 @@ import { SellScreen } from "./features/sell";
 import { InventoryScreen } from "./features/inventory";
 import { CustomersScreen } from "./features/customers";
 import { OrdersScreen } from "./features/orders";
+import { PromotionsScreen } from "./features/promotions";
 import { CashScreen } from "./features/cash";
 import { ReportsScreen } from "./features/reports";
 import { SettingsScreen } from "./features/settings";
 
-type Tab = "vender" | "inventario" | "pedidos" | "clientes" | "caja" | "reportes" | "ajustes";
+type Tab = "vender" | "inventario" | "pedidos" | "promociones" | "clientes" | "caja" | "reportes" | "ajustes";
 
 const NAV: { id: Tab; label: string; short: string; icon: typeof ShoppingCart }[] = [
   { id: "vender", label: "Vender", short: "Vender", icon: ShoppingCart },
   { id: "inventario", label: "Inventario", short: "Stock", icon: Package },
   { id: "pedidos", label: "Pedidos", short: "Pedidos", icon: ClipboardList },
+  { id: "promociones", label: "Promociones", short: "Promos", icon: Tag },
   { id: "clientes", label: "Clientes", short: "Clientes", icon: Users },
   { id: "caja", label: "Caja", short: "Caja", icon: Wallet },
   { id: "reportes", label: "Reportes", short: "Reportes", icon: BarChart3 },
@@ -229,6 +232,13 @@ export default function App() {
           )}
           {tab === "pedidos" && (
             <OrdersScreen
+              products={data.products}
+              customers={data.customers}
+              reloadBootstrap={load}
+            />
+          )}
+          {tab === "promociones" && (
+            <PromotionsScreen
               products={data.products}
               customers={data.customers}
               reloadBootstrap={load}

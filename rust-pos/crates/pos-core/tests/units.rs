@@ -108,6 +108,7 @@ fn test_cotizacion_rechaza_decimales_en_pza() {
             unit: Some("PZA".into()),
         }],
         cart_discount: None,
+        customer_id: None,
     };
 
     let err = quote_cart(&store.conn, &input).unwrap_err();
@@ -153,6 +154,7 @@ fn test_cotizacion_acepta_decimales_en_kg_y_unidad_personalizada() {
             },
         ],
         cart_discount: None,
+        customer_id: None,
     };
 
     let res = quote_cart(&store.conn, &input).expect("cotizar items fraccionarios");
@@ -245,6 +247,7 @@ fn test_unidad_personalizada_entera_rechaza_decimales() {
             unit: Some("PAR".into()),
         }],
         cart_discount: None,
+        customer_id: None,
     };
 
     let err = quote_cart(&store.conn, &input).unwrap_err();

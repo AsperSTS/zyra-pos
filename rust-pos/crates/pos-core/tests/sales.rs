@@ -323,6 +323,7 @@ fn quote_cart_reparte_descuentos_por_resto_mayor_exacto() {
                 percent: Some(10.0),
                 amount_cents: None,
             }),
+            customer_id: None,
         },
     )
     .unwrap();
@@ -368,6 +369,7 @@ fn quote_cart_rechaza_descuento_que_deja_linea_en_cero() {
                 unit: None,
             }],
             cart_discount: None,
+            customer_id: None,
         },
     )
     .unwrap_err();
@@ -402,6 +404,7 @@ fn quote_cart_rechaza_decimales_en_unidad_pieza() {
                 unit: Some("PIEZA".to_string()),
             }],
             cart_discount: None,
+            customer_id: None,
         },
     )
     .unwrap_err();

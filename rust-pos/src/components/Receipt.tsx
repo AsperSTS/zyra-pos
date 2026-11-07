@@ -35,10 +35,10 @@ export function Receipt({
       `Ticket ${sale.folio}`,
       dateTime(sale.created_at),
       "------------------------------",
-      ...sale.items.map(
-        (item) =>
-          `${qty(item.qty_milli)} x ${item.name}  ${money(item.subtotal_cents)}`,
-      ),
+      ...sale.items.map((item) => {
+        const promo = item.promo_name ? ` (Promoción: ${item.promo_name})` : "";
+        return `${qty(item.qty_milli)} x ${item.name}${promo}  ${money(item.subtotal_cents)}`;
+      }),
       "------------------------------",
       `Total: ${money(sale.total_cents)}`,
       `Pago: ${paymentLabel(sale.payment_method)}`,
@@ -164,6 +164,11 @@ export function Receipt({
                 </span>
                 <span className="shrink-0">{money(item.subtotal_cents)}</span>
               </div>
+              {item.promo_name && (
+                <div className="text-[10px] font-medium text-emerald-700">
+                  Promoción: {item.promo_name}
+                </div>
+              )}
               {item.qty_milli > 1000 && (
                 <div className="text-[10px] text-neutral-500">
                   {money(item.unit_price_cents)} c/u

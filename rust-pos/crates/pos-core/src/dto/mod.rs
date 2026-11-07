@@ -70,6 +70,12 @@ pub struct SaleItem {
     pub unit_cost_cents: Option<i64>,
     pub discount_cents: i64,
     pub subtotal_cents: i64,
+    #[serde(default)]
+    #[ts(optional)]
+    pub promo_id: Option<String>,
+    #[serde(default)]
+    #[ts(optional)]
+    pub promo_name: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
@@ -375,6 +381,8 @@ pub struct SetupBusinessInput {
 }
 
 pub mod orders;
+pub mod promotions;
 pub use orders::*;
+pub use promotions::*;
 
 pub use crate::queries::*;

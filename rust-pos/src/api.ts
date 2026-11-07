@@ -25,6 +25,10 @@ import type { DeliverOrderInput } from "./bindings/DeliverOrderInput";
 import type { CancelOrderInput } from "./bindings/CancelOrderInput";
 import type { OrderItemInput } from "./bindings/OrderItemInput";
 import type { OrderPaymentPartInput } from "./bindings/OrderPaymentPartInput";
+import type { PromotionItem } from "./bindings/PromotionItem";
+import type { CreatePromotionInput } from "./bindings/CreatePromotionInput";
+import type { EndPromotionInput } from "./bindings/EndPromotionInput";
+import type { SetCustomerPriceInput } from "./bindings/SetCustomerPriceInput";
 
 export type {
   OrderDetail,
@@ -36,6 +40,10 @@ export type {
   CancelOrderInput,
   OrderItemInput,
   OrderPaymentPartInput,
+  PromotionItem,
+  CreatePromotionInput,
+  EndPromotionInput,
+  SetCustomerPriceInput,
 };
 
 export type ProductInput = {
@@ -137,9 +145,25 @@ export const api = {
       unit?: string | null;
     }[];
     cartDiscount?: { percent?: number; amountCents?: number } | null;
+    customerId?: string | null;
   }) =>
     call<{
-      lines: any[];
+      lines: Array<{
+        productId?: string | null;
+        code?: string | null;
+        name?: string | null;
+        unit: string;
+        qtyMilli: number;
+        unitPriceCents: number;
+        grossCents: number;
+        discountCents: number;
+        subtotalCents: number;
+        promoId?: string | null;
+        promoName?: string | null;
+        promoKind?: string | null;
+        cartDiscountAllocatedCents: number;
+        netCents: number;
+      }>;
       grossCents: number;
       lineDiscountCents: number;
       cartDiscountCents: number;
@@ -413,6 +437,17 @@ export const api = {
 
   cancelOrder: (input: CancelOrderInput) =>
     call<void>("cancel_order", { input }),
+
+  listPromotions: () => call<PromotionItem[]>("list_promotions"),
+
+  createPromotion: (input: CreatePromotionInput) =>
+    call<{ id: string }>("create_promotion", { input }),
+
+  endPromotion: (input: EndPromotionInput) =>
+    call<{ id: string }>("end_promotion", { input }),
+
+  setCustomerSpecialPrice: (input: SetCustomerPriceInput) =>
+    call<{ success: boolean }>("set_customer_special_price", { input }),
 
   checkCompatibility: () =>
     call<{

@@ -50,6 +50,12 @@ fn export_bindings() {
         "AddDepositInput.ts",
         "DeliverOrderInput.ts",
         "CancelOrderInput.ts",
+        "PromotionItem.ts",
+        "CustomerSpecialPriceItem.ts",
+        "CreatePromotionInput.ts",
+        "EndPromotionInput.ts",
+        "SetCustomerPriceInput.ts",
+        "LinePromotionResult.ts",
     ];
 
     for file in &required {

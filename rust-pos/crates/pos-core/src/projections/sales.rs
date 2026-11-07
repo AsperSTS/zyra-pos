@@ -151,12 +151,13 @@ fn insert_sale_items_and_stock(conn: &Connection, event: &Event, sale_id: &str) 
             .and_then(Value::as_i64);
         let discount = i64_or(item, "discount_cents", i64_or(item, "discount", 0));
         let subtotal = i64_or(item, "subtotal_cents", i64_or(item, "subtotal", 0));
+        let promo_id = item.get("promo_id").and_then(Value::as_str);
 
         conn.execute(
             "INSERT OR IGNORE INTO sale_items
                 (id, sale_id, product_id, code, name, unit, qty_milli, list_price_cents,
-                 unit_price_cents, unit_cost_cents, discount_cents, subtotal_cents)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)",
+                 unit_price_cents, unit_cost_cents, discount_cents, subtotal_cents, promo_id)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)",
             params![
                 item_id,
                 sale_id,
@@ -169,7 +170,8 @@ fn insert_sale_items_and_stock(conn: &Connection, event: &Event, sale_id: &str) 
                 unit_price,
                 unit_cost,
                 discount,
-                subtotal
+                subtotal,
+                promo_id,
             ],
         )?;
 

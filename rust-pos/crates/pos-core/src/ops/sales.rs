@@ -64,7 +64,8 @@ pub fn create_sale(actor: &Actor, store: &mut Store, input: SaleInput) -> Result
     }
 
     let cash_session_id = check_open_register_requirement(store)?;
-    let (items_payload, gross_sum, line_disc_sum) = prepare_sale_items(store, &input.items)?;
+    let (items_payload, gross_sum, line_disc_sum) =
+        prepare_sale_items(store, &input.items, input.customer_id.as_deref())?;
 
     let subtotal_after_lines = gross_sum - line_disc_sum;
     let cart_disc = input.discount_cents;
@@ -115,7 +116,7 @@ pub fn create_sale(actor: &Actor, store: &mut Store, input: SaleInput) -> Result
 }
 
 fn check_device_not_revoked(store: &Store) -> Result<()> {
-    let is_revoked: bool = store
+    let is_revoked = store
         .conn
         .query_row(
             "SELECT 1 FROM device_revocations WHERE device_id = ?1",
@@ -132,7 +133,7 @@ fn check_device_not_revoked(store: &Store) -> Result<()> {
 }
 
 fn check_open_register_requirement(store: &Store) -> Result<Option<String>> {
-    let req_open: bool = store
+    let req_open = store
         .conn
         .query_row(
             "SELECT value FROM settings WHERE key = 'require_open_register'",
@@ -159,11 +160,13 @@ struct PreparedItem {
     gross: i64,
     line_disc: i64,
     subtotal: i64,
+    promo_id: Option<String>,
 }
 
 fn prepare_sale_items(
     store: &Store,
     items: &[SaleItemInput],
+    customer_id: Option<&str>,
 ) -> Result<(Vec<PreparedItem>, i64, i64)> {
     let mut prepared = Vec::new();
     let mut gross_sum: i64 = 0;
@@ -195,7 +198,23 @@ fn prepare_sale_items(
         }
 
         let gross = line_total(Milli(item.qty_milli), Cents(item.unit_price_cents))?.0;
-        let line_disc = item.discount_cents.unwrap_or(0);
+        let mut promo_id = None;
+        let mut line_disc = item.discount_cents.unwrap_or(0);
+
+        if item.discount_cents.is_none() {
+            if let Ok(Some(res)) = crate::queries::promotions::evaluate_line_promotions(
+                &store.conn,
+                item.product_id.as_deref(),
+                item.qty_milli,
+                item.unit_price_cents,
+                customer_id,
+                store.clock.now_ms(),
+            ) {
+                promo_id = Some(res.promo_id);
+                line_disc = res.discount_cents;
+            }
+        }
+
         if line_disc < 0 || (gross - line_disc) <= 0 {
             return Err(CoreError::msg(
                 "Un descuento no puede dejar una línea en cero o menos.",
@@ -214,6 +233,7 @@ fn prepare_sale_items(
             gross,
             line_disc,
             subtotal,
+            promo_id,
         });
     }
     Ok((prepared, gross_sum, line_disc_sum))
@@ -229,20 +249,10 @@ fn fetch_product_data(
                 .query_row(
                     "SELECT name, barcode, unit, cost_cents FROM products WHERE id = ?1",
                     params![product_id],
-                    |row| {
-                        Ok((
-                            row.get::<_, String>(0)?,
-                            row.get::<_, String>(1)?,
-                            row.get::<_, String>(2)?,
-                            row.get::<_, Option<i64>>(3)?,
-                        ))
-                    },
+                    |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
                 )
                 .optional()?;
-            match found {
-                Some((name, code, unit, cost)) => Ok((name, code, unit, cost)),
-                None => Err(CoreError::msg("Uno de los productos ya no existe.")),
-            }
+            found.ok_or_else(|| CoreError::msg("Uno de los productos ya no existe."))
         }
         None => Ok((
             item.name.clone().unwrap_or_else(|| "Producto".to_string()),
@@ -281,6 +291,7 @@ fn apply_cart_discount(
             "unit_cost_cents": p.cost,
             "discount_cents": disc,
             "subtotal_cents": p.gross - disc,
+            "promo_id": p.promo_id,
         }));
     }
     Ok(out)
@@ -303,10 +314,7 @@ fn parse_payments(input: &SaleInput, total: i64) -> Result<(Vec<PaymentPartInput
         }
     };
 
-    let mut non_cash = 0;
-    let mut cash = 0;
-    let mut fiado = 0;
-
+    let (mut non_cash, mut cash, mut fiado) = (0, 0, 0);
     for p in &raw {
         match p.method.as_str() {
             PAYMENT_CASH => cash += p.amount_cents,

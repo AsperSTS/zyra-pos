@@ -693,6 +693,45 @@ fn cancel_order(
 }
 
 #[tauri::command]
+fn list_promotions(state: State<'_, Arc<AppState>>) -> Result<Vec<dto::PromotionItem>, String> {
+    let store = state.store.lock().map_err(|e| e.to_string())?;
+    Ok(pos_core::queries::list_promotions(&store.conn)?)
+}
+
+#[tauri::command]
+fn create_promotion(
+    state: State<'_, Arc<AppState>>,
+    input: dto::CreatePromotionInput,
+) -> Result<Value, String> {
+    let mut store = state.store.lock().map_err(|e| e.to_string())?;
+    let res = ops::promotions::create_promotion(&current_actor(&state), &mut store, input)?;
+    notify_data_changed(&state);
+    Ok(res)
+}
+
+#[tauri::command]
+fn end_promotion(
+    state: State<'_, Arc<AppState>>,
+    input: dto::EndPromotionInput,
+) -> Result<Value, String> {
+    let mut store = state.store.lock().map_err(|e| e.to_string())?;
+    let res = ops::promotions::end_promotion(&current_actor(&state), &mut store, input)?;
+    notify_data_changed(&state);
+    Ok(res)
+}
+
+#[tauri::command]
+fn set_customer_special_price(
+    state: State<'_, Arc<AppState>>,
+    input: dto::SetCustomerPriceInput,
+) -> Result<Value, String> {
+    let mut store = state.store.lock().map_err(|e| e.to_string())?;
+    let res = ops::promotions::set_customer_price(&current_actor(&state), &mut store, input)?;
+    notify_data_changed(&state);
+    Ok(res)
+}
+
+#[tauri::command]
 fn list_customers(state: State<'_, Arc<AppState>>, query: String) -> Result<Value, String> {
     let store = state.store.lock().map_err(|e| e.to_string())?;
     Ok(json!(dto::list_customers(&store.conn, &query)?))
@@ -1517,6 +1556,10 @@ pub fn run() {
             mark_order_ready,
             deliver_order,
             cancel_order,
+            list_promotions,
+            create_promotion,
+            end_promotion,
+            set_customer_special_price,
             list_customers,
             save_customer,
             add_payment,

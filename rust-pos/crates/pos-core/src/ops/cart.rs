@@ -7,6 +7,7 @@ use serde_json::{json, Value};
 use crate::error::{CoreError, Result};
 use crate::money::{allocate, line_total, Cents, Milli};
 use crate::now_ms;
+use crate::queries::promotions::evaluate_line_promotions;
 use crate::queries::stock::get_effective_price;
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
@@ -33,6 +34,8 @@ pub struct QuoteItemInput {
 pub struct QuoteCartInput {
     pub items: Vec<QuoteItemInput>,
     pub cart_discount: Option<QuoteDiscountInput>,
+    #[serde(default)]
+    pub customer_id: Option<String>,
 }
 
 pub fn calculate_discount(base: i64, d: &QuoteDiscountInput) -> Result<i64> {
@@ -69,7 +72,8 @@ pub fn quote_cart(conn: &Connection, input: &QuoteCartInput) -> Result<Value> {
     let mut line_disc_sum: i64 = 0;
 
     for item in &input.items {
-        let (gross, line_disc, subtotal, line_val) = process_quote_item(conn, item)?;
+        let (gross, line_disc, subtotal, line_val) =
+            process_quote_item(conn, item, input.customer_id.as_deref())?;
         gross_sum += gross;
         line_disc_sum += line_disc;
         line_subtotals.push(subtotal);
@@ -151,32 +155,41 @@ fn resolve_item_unit(conn: &Connection, item: &QuoteItemInput) -> Result<String>
     Ok(unit)
 }
 
-fn process_quote_item(conn: &Connection, item: &QuoteItemInput) -> Result<(i64, i64, i64, Value)> {
+fn process_quote_item(
+    conn: &Connection,
+    item: &QuoteItemInput,
+    customer_id: Option<&str>,
+) -> Result<(i64, i64, i64, Value)> {
     if item.qty_milli <= 0 {
         return Err(CoreError::msg("La cantidad debe ser mayor que cero."));
     }
     let unit = resolve_item_unit(conn, item)?;
-
-    let unit_price = match &item.product_id {
-        Some(pid) => match item.price_override_cents {
-            Some(ov) => ov,
-            None => get_effective_price(conn, pid)?,
-        },
-        None => item
-            .price_override_cents
-            .ok_or_else(|| CoreError::msg("Falta el precio del artículo."))?,
-    };
-
-    if unit_price <= 0 {
-        return Err(CoreError::msg(
-            "El precio unitario debe ser mayor que cero.",
-        ));
-    }
-
+    let unit_price = resolve_item_price(conn, item)?;
     let gross = line_total(Milli(item.qty_milli), Cents(unit_price))?.0;
-    let line_disc = match &item.discount {
+
+    let manual_disc = match &item.discount {
         Some(d) => calculate_discount(gross, d)?,
         None => 0,
+    };
+
+    let promo_res = evaluate_line_promotions(
+        conn,
+        item.product_id.as_deref(),
+        item.qty_milli,
+        unit_price,
+        customer_id,
+        now_ms(),
+    )?;
+
+    // R71: Elige la promoción que deja el precio más bajo (mayor descuento)
+    let (line_disc, promo_id, promo_name, promo_kind) = match promo_res {
+        Some(p) if p.discount_cents >= manual_disc => (
+            p.discount_cents,
+            Some(p.promo_id),
+            Some(p.promo_name),
+            Some(p.promo_kind),
+        ),
+        _ => (manual_disc, None, None, None),
     };
 
     if gross - line_disc <= 0 {
@@ -196,9 +209,31 @@ fn process_quote_item(conn: &Connection, item: &QuoteItemInput) -> Result<(i64, 
         "grossCents": gross,
         "discountCents": line_disc,
         "subtotalCents": subtotal,
+        "promoId": promo_id,
+        "promoName": promo_name,
+        "promoKind": promo_kind,
     });
 
     Ok((gross, line_disc, subtotal, line_val))
+}
+
+fn resolve_item_price(conn: &Connection, item: &QuoteItemInput) -> Result<i64> {
+    let unit_price = match &item.product_id {
+        Some(pid) => match item.price_override_cents {
+            Some(ov) => ov,
+            None => get_effective_price(conn, pid)?,
+        },
+        None => item
+            .price_override_cents
+            .ok_or_else(|| CoreError::msg("Falta el precio del artículo."))?,
+    };
+
+    if unit_price <= 0 {
+        return Err(CoreError::msg(
+            "El precio unitario debe ser mayor que cero.",
+        ));
+    }
+    Ok(unit_price)
 }
 
 // R27: Carritos pendientes locales

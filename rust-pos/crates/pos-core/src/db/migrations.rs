@@ -8,6 +8,7 @@ use rusqlite::Connection;
 pub const MIGRATIONS: &[(&str, &str)] = &[
     ("M001_esquema_v2", SCHEMA_V2),
     ("M002_orders", SCHEMA_ORDERS),
+    ("M003_promotions", SCHEMA_PROMOTIONS),
 ];
 
 const SCHEMA_V2: &str = r#"
@@ -535,6 +536,56 @@ CREATE TABLE IF NOT EXISTS order_cancellations (
 );
 "#;
 
+const SCHEMA_PROMOTIONS: &str = r#"
+-- Promociones (R71)
+CREATE TABLE IF NOT EXISTS promotions (
+    id            TEXT PRIMARY KEY,
+    name          TEXT NOT NULL,
+    kind          TEXT NOT NULL,
+    rule_payload  TEXT NOT NULL,
+    start_at      INTEGER,
+    end_at        INTEGER,
+    created_at    INTEGER NOT NULL,
+    device_id     TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS ix_promotions_kind ON promotions(kind);
+CREATE INDEX IF NOT EXISTS ix_promotions_created ON promotions(created_at);
+
+CREATE TABLE IF NOT EXISTS promotion_products (
+    promo_id    TEXT NOT NULL,
+    product_id  TEXT NOT NULL,
+    PRIMARY KEY (promo_id, product_id)
+);
+CREATE INDEX IF NOT EXISTS ix_promotion_products_prod ON promotion_products(product_id);
+
+CREATE TABLE IF NOT EXISTS promotion_ends (
+    promo_id    TEXT PRIMARY KEY,
+    ended_at    INTEGER NOT NULL,
+    reason      TEXT NOT NULL DEFAULT '',
+    created_at  INTEGER NOT NULL,
+    device_id   TEXT NOT NULL DEFAULT ''
+);
+
+CREATE TABLE IF NOT EXISTS promotion_updates (
+    event_id    TEXT PRIMARY KEY,
+    promo_id    TEXT NOT NULL,
+    fields      TEXT NOT NULL,
+    created_at  INTEGER NOT NULL,
+    device_id   TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS ix_promotion_updates_promo ON promotion_updates(promo_id);
+
+CREATE TABLE IF NOT EXISTS customer_special_prices (
+    event_id            TEXT PRIMARY KEY,
+    customer_id         TEXT NOT NULL,
+    product_id          TEXT NOT NULL,
+    special_price_cents INTEGER NOT NULL,
+    created_at          INTEGER NOT NULL,
+    device_id           TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS ix_cust_special_prices ON customer_special_prices(customer_id, product_id, created_at DESC);
+"#;
+
 /// Ejecuta las migraciones pendientes en orden según `PRAGMA user_version`.
 pub fn migrate(conn: &Connection) -> rusqlite::Result<()> {
     let current_version: u32 = conn.query_row("PRAGMA user_version", [], |row| row.get(0))?;
@@ -645,6 +696,11 @@ mod tests {
             "order_ready",
             "order_deliveries",
             "order_cancellations",
+            "promotions",
+            "promotion_products",
+            "promotion_ends",
+            "promotion_updates",
+            "customer_special_prices",
         ];
 
         for table in tables {

@@ -1,0 +1,1 @@
+export { PromotionsScreen } from "./PromotionsScreen";
