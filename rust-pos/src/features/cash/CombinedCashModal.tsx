@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Monitor, Smartphone } from "lucide-react";
-import { api } from "../../api";
+import { api, type CombinedCashStatus } from "../../api";
 import { dateTime, money } from "../../lib/format";
 import { Button, Modal, Spinner } from "../../components/ui";
 
@@ -10,12 +10,7 @@ interface CombinedCashModalProps {
 }
 
 export function CombinedCashModal({ open, onClose }: CombinedCashModalProps) {
-  const [data, setData] = useState<{
-    open_boxes_count: number;
-    total_expected_cents: number;
-    total_opening_cents: number;
-    boxes: any[];
-  } | null>(null);
+  const [data, setData] = useState<CombinedCashStatus | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
 

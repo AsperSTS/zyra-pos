@@ -109,6 +109,81 @@ export type CustomerInput = {
 
 export { AppError };
 
+/** Una caja abierta, tal como la devuelve `combined_cash_status`. */
+export interface CashBox {
+  device_id: string;
+  opened_at: number;
+  opening_cents: number;
+  expected_cents: number;
+}
+
+export interface CombinedCashStatus {
+  open_boxes_count: number;
+  total_expected_cents: number;
+  total_opening_cents: number;
+  boxes: CashBox[];
+}
+
+export interface SaleForReturnItem {
+  id: string;
+  product_id?: string | null;
+  name: string;
+  qty_milli: number;
+  available_qty_milli: number;
+  unit_price_cents: number;
+  paid_cents: number;
+  available_cents: number;
+}
+
+/** Venta lista para devolver, con lo que todavía se puede devolver por línea. */
+export interface SaleForReturn {
+  id: string;
+  folio: string;
+  created_at: number;
+  total_cents: number;
+  refunded_total_cents: number;
+  remaining_cents: number;
+  payment_method: string;
+  customer_id?: string | null;
+  customer_name: string;
+  items: SaleForReturnItem[];
+}
+
+/** Cierre de caja del historial. */
+export interface CashClose {
+  session_id: string;
+  device_id: string;
+  opened_at: number;
+  closed_at: number;
+  opening_cents: number;
+  declared_cents?: number | null;
+  expected_cents?: number | null;
+  difference_cents?: number | null;
+  note?: string | null;
+}
+
+/** Equipo en cuarentena esperando decisión del dueño (R62). */
+export interface QuarantineItem {
+  quarantine_id: string;
+  device_id: string;
+  reason: string;
+  quarantined_at: number;
+  status: string;
+  resolution_note?: string | null;
+}
+
+/** Devolución del historial. El backend la manda en camelCase. */
+export interface RefundRow {
+  refundId: string;
+  saleId: string;
+  folio: string;
+  amountCents: number;
+  method: string;
+  note: string;
+  createdAt: number;
+  deviceId: string;
+}
+
 export const api = {
   needsInitialSetup: () => call<boolean>("needs_initial_setup"),
 
@@ -244,27 +319,7 @@ export const api = {
   getSale: (id: string) => call<SaleDetail | null>("get_sale", { id }),
 
   getSaleForReturn: (id: string) =>
-    call<{
-      id: string;
-      folio: string;
-      created_at: number;
-      total_cents: number;
-      refunded_total_cents: number;
-      remaining_cents: number;
-      payment_method: string;
-      customer_id?: string | null;
-      customer_name: string;
-      items: Array<{
-        id: string;
-        product_id?: string | null;
-        name: string;
-        qty_milli: number;
-        available_qty_milli: number;
-        unit_price_cents: number;
-        paid_cents: number;
-        available_cents: number;
-      }>;
-    }>("get_sale_for_return", { id }),
+    call<SaleForReturn>("get_sale_for_return", { id }),
 
   registerRefund: (input: {
     saleId: string;
@@ -280,7 +335,7 @@ export const api = {
     call<{ ok: boolean; refund_id: string; total_refund_cents: number }>("register_refund", { input }),
 
   listRefunds: (limit = 20) =>
-    call<Array<any>>("list_refunds", { limit }),
+    call<RefundRow[]>("list_refunds", { limit }),
 
   listCustomers: (query = "") =>
     call<Customer[]>("list_customers", { query }),
@@ -327,25 +382,9 @@ export const api = {
     call("close_cash", { input }),
 
   listCashCloses: (limit = 20) =>
-    call<Array<{
-      session_id: string;
-      device_id: string;
-      opened_at: number;
-      closed_at: number;
-      opening_cents: number;
-      declared_cents?: number | null;
-      expected_cents?: number | null;
-      difference_cents?: number | null;
-      note?: string | null;
-    }>>("list_cash_closes", { limit }),
+    call<CashClose[]>("list_cash_closes", { limit }),
 
-  combinedCashStatus: () =>
-    call<{
-      open_boxes_count: number;
-      total_expected_cents: number;
-      total_opening_cents: number;
-      boxes: any[];
-    }>("combined_cash_status"),
+  combinedCashStatus: () => call<CombinedCashStatus>("combined_cash_status"),
 
   addCashMove: (input: {
     kind: "in" | "out";
@@ -378,20 +417,12 @@ export const api = {
     call<{ removed: number }>("remove_peer", { deviceId }),
 
   revokeDevice: (deviceId: string, reason: string) =>
-    call<any>("revoke_device", { deviceId, reason }),
+    call<unknown>("revoke_device", { deviceId, reason }),
 
-  listQuarantine: () =>
-    call<Array<{
-      quarantine_id: string;
-      device_id: string;
-      reason: string;
-      quarantined_at: number;
-      status: string;
-      resolution_note?: string | null;
-    }>>("list_quarantine"),
+  listQuarantine: () => call<QuarantineItem[]>("list_quarantine"),
 
   resolveQuarantine: (quarantineId: string, accept: boolean, note: string) =>
-    call<any>("resolve_quarantine", { quarantineId, accept, note }),
+    call<unknown>("resolve_quarantine", { quarantineId, accept, note }),
 
   linkState: () => call<{ state: string; detail: string }>("current_link"),
 

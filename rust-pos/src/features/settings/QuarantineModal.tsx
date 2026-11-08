@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Check, ShieldAlert, X } from "lucide-react";
-import { api } from "../../api";
+import { api, type QuarantineItem } from "../../api";
 import { dateTime } from "../../lib/format";
 import { Badge, Button, Modal, Spinner, useToast } from "../../components/ui";
 
@@ -12,7 +12,7 @@ interface QuarantineModalProps {
 
 export function QuarantineModal({ open, onClose, onResolved }: QuarantineModalProps) {
   const notify = useToast();
-  const [items, setItems] = useState<any[]>([]);
+  const [items, setItems] = useState<QuarantineItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [error, setError] = useState("");

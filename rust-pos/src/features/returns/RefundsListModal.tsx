@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { api } from "../../api";
+import { api, type RefundRow } from "../../api";
 import { dateTime, money } from "../../lib/format";
 import { Button, Modal, Spinner } from "../../components/ui";
 
@@ -9,7 +9,7 @@ interface RefundsListModalProps {
 }
 
 export function RefundsListModal({ open, onClose }: RefundsListModalProps) {
-  const [refunds, setRefunds] = useState<any[]>([]);
+  const [refunds, setRefunds] = useState<RefundRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
 
@@ -51,17 +51,17 @@ export function RefundsListModal({ open, onClose }: RefundsListModalProps) {
         ) : (
           <div className="space-y-2">
             {refunds.map((ref, idx) => (
-              <div key={ref.id || idx} className="rounded-xl border border-line bg-card p-3 text-xs">
+              <div key={ref.refundId || idx} className="rounded-xl border border-line bg-card p-3 text-xs">
                 <div className="flex items-start justify-between">
                   <div>
-                    <span className="font-semibold text-paper">Ticket {ref.folio || ref.sale_id}</span>
+                    <span className="font-semibold text-paper">Ticket {ref.folio || ref.saleId}</span>
                     <div className="mt-0.5 text-[11px] text-muted">
-                      {dateTime(ref.created_at)} · {ref.reason || "Devolución"}
+                      {dateTime(ref.createdAt)} · {ref.note || "Devolución"}
                     </div>
                   </div>
                   <div className="text-right">
                     <div className="font-bold text-danger tabular-nums">
-                      -{money(ref.amount_cents || 0)}
+                      -{money(ref.amountCents)}
                     </div>
                     <div className="text-[10px] text-muted uppercase">
                       {ref.method || "Efectivo"}

@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { ArrowDownLeft, ArrowUpRight, Banknote, History, Layers, LockKeyhole, UnlockKeyhole, Wallet } from "lucide-react";
 import { dateTime, money } from "../../lib/format";
 import type { CashStatus } from "../../bindings";
-import { api } from "../../api";
+import { api, type CashClose } from "../../api";
 import { useAuth } from "../auth";
 import { OpenCashModal } from "./OpenCashModal";
 import { CloseCashModal } from "./CloseCashModal";
@@ -19,7 +19,7 @@ export function CashScreen({ cash, reload }: { cash: CashStatus; reload: () => P
   const [closeModal, setCloseModal] = useState(false);
   const [moveKind, setMoveKind] = useState<"in" | "out" | null>(null);
   const [combinedModal, setCombinedModal] = useState(false);
-  const [history, setHistory] = useState<any[]>([]);
+  const [history, setHistory] = useState<CashClose[]>([]);
 
   const isOwner = user?.role === "dueño";
 

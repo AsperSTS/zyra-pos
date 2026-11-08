@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { AlertCircle } from "lucide-react";
-import { api } from "../../api";
+import { api, type SaleForReturn } from "../../api";
 import { money, qty } from "../../lib/format";
 import { Button, Field, Input, Modal, Select, Spinner, useToast } from "../../components/ui";
 
@@ -13,7 +13,7 @@ interface RefundModalProps {
 
 export function RefundModal({ open, saleId, onClose, onSaved }: RefundModalProps) {
   const notify = useToast();
-  const [sale, setSale] = useState<any | null>(null);
+  const [sale, setSale] = useState<SaleForReturn | null>(null);
   const [loading, setLoading] = useState(true);
   const [returnQtys, setReturnQtys] = useState<Record<string, number>>({});
   const [restockMap, setRestockMap] = useState<Record<string, boolean>>({});
@@ -143,7 +143,7 @@ export function RefundModal({ open, saleId, onClose, onSaved }: RefundModalProps
 
             <div className="space-y-2">
               <div className="text-xs font-semibold text-muted">Artículos de la venta (cantidades a devolver)</div>
-              {sale.items.map((item: any) => {
+              {sale.items.map((item) => {
                 const maxQty = item.available_qty_milli / 1000;
                 const currentQty = (returnQtys[item.id] || 0) / 1000;
                 const isRestock = restockMap[item.id] ?? true;
