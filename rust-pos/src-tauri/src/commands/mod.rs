@@ -6,6 +6,7 @@ pub mod biometric;
 pub mod cash;
 pub mod catalog;
 pub mod customers;
+pub mod drive;
 pub mod pairing;
 pub mod printing;
 pub mod sales;
@@ -138,6 +139,11 @@ pub fn register() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static
         sync::sync_now,
         sync::trigger_sync_all,
         system::export_backup,
+        drive::drive_status,
+        drive::drive_configure,
+        drive::drive_connect,
+        drive::drive_disconnect,
+        drive::drive_backup_now,
         system::seed_demo_data,
         system::rebuild_projections,
         system::debug_state,

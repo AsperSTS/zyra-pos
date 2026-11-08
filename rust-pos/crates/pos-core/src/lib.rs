@@ -5,6 +5,7 @@
 
 pub mod auth;
 pub mod backup;
+pub mod backup_crypto;
 pub mod biometric;
 pub mod clock;
 pub mod db;

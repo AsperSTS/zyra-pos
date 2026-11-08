@@ -28,6 +28,23 @@ import type { OrderPaymentPartInput } from "./bindings/OrderPaymentPartInput";
 import type { PromotionItem } from "./bindings/PromotionItem";
 import type { CreatePromotionInput } from "./bindings/CreatePromotionInput";
 import type { EndPromotionInput } from "./bindings/EndPromotionInput";
+
+export type DriveFrequency = "daily" | "weekly" | "monthly";
+
+export interface DriveStatus {
+  hasClient: boolean;
+  connected: boolean;
+  enabled: boolean;
+  frequency: DriveFrequency;
+  lastBackupMs: number | null;
+}
+
+export interface DriveConfigInput {
+  clientId: string;
+  clientSecret: string;
+  frequency: DriveFrequency;
+  enabled: boolean;
+}
 import type { SetCustomerPriceInput } from "./bindings/SetCustomerPriceInput";
 import type { PrinterSettings } from "./bindings/PrinterSettings";
 import type { PrinterResult } from "./bindings/PrinterResult";
@@ -479,6 +496,17 @@ export const api = {
   triggerSyncAll: () => call<void>("trigger_sync_all"),
 
   exportBackup: () => call<{ path: string }>("export_backup"),
+
+  driveStatus: () => call<DriveStatus>("drive_status"),
+
+  driveConfigure: (input: DriveConfigInput) => call<void>("drive_configure", { input }),
+
+  driveConnect: () => call<{ recoveryCode: string | null }>("drive_connect"),
+
+  driveDisconnect: () => call<void>("drive_disconnect"),
+
+  driveBackupNow: () => call<{ name: string }>("drive_backup_now"),
+
 
   importEleventa: (input: { fdbBase64?: string | null; fdbPath?: string | null }) =>
     call<{ ok: boolean; products: number }>("import_eleventa", { input }),

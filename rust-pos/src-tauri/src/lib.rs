@@ -3,6 +3,7 @@
 pub mod commands;
 pub mod compat;
 mod discovery;
+pub mod drive;
 pub mod error;
 pub mod labels;
 mod link;
@@ -133,6 +134,11 @@ fn setup_app(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     let worker_state = state.clone();
     let worker_app = app.handle().clone();
     std::thread::spawn(move || commands::sync::sync_worker(sync_rx, worker_state, worker_app));
+    #[cfg(desktop)]
+    {
+        let drive_state = state.clone();
+        std::thread::spawn(move || commands::drive::auto_backup_loop(drive_state));
+    }
     // Al abrir la app, se revisa a los equipos conocidos una vez.
     let _ = sync_tx.send(SyncTrigger::All);
     Ok(())
