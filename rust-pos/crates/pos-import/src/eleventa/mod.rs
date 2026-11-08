@@ -76,7 +76,15 @@ pub fn import_catalog_file(db: &FdbFile, store: &mut Store) -> Result<catalog::C
     })
 }
 
-/// Importa un archivo Firebird `PDVDATA.FDB` hacia una nueva base de datos `target_path`.
+/// Importa las tablas de un `FdbFile` ya abierto dentro de un `Store` existente.
+pub fn import_eleventa_into_store(db: &FdbFile, store: &mut Store) -> Result<usize> {
+    let src = load_sources(db)?;
+    let clock = Arc::new(FixedClock::new(0));
+    let mut changes = ChangesTracker::default();
+    ChangesTracker::init_table(&store.conn)?;
+    convert::convert_all(db, &src, store, &clock, &mut changes, &|_, _| {})?;
+    Ok(src.prods.len())
+}
 pub fn import_eleventa(
     fdb_path: impl AsRef<Path>,
     target_path: impl AsRef<Path>,
@@ -114,15 +122,15 @@ fn prepare_fdb(fdb_p: &Path, temp_copy: &Path) -> Result<(String, u64)> {
     Ok((sha256, size))
 }
 
-struct SourceData {
-    prods: Vec<source::Product>,
-    bals: Vec<source::Balance>,
-    sales: Vec<source::SaleTicket>,
-    articles: Vec<source::SaleTicketArticle>,
-    shifts: Vec<source::Shift>,
-    refunds: Vec<source::Refund>,
-    history: Vec<source::StockHistory>,
-    moves: Vec<source::CashMovement>,
+pub(crate) struct SourceData {
+    pub(crate) prods: Vec<source::Product>,
+    pub(crate) bals: Vec<source::Balance>,
+    pub(crate) sales: Vec<source::SaleTicket>,
+    pub(crate) articles: Vec<source::SaleTicketArticle>,
+    pub(crate) shifts: Vec<source::Shift>,
+    pub(crate) refunds: Vec<source::Refund>,
+    pub(crate) history: Vec<source::StockHistory>,
+    pub(crate) moves: Vec<source::CashMovement>,
 }
 
 fn load_sources(db: &FdbFile) -> Result<SourceData> {
@@ -215,6 +223,7 @@ fn reconcile_import(
 
 fn execute_conversion(
     db: &FdbFile,
+    src: &SourceData,
     partial_p: &Path,
     progress: &impl Fn(f32, &str),
 ) -> Result<(Store, ChangesTracker)> {
@@ -222,7 +231,7 @@ fn execute_conversion(
     let mut store = Store::open_with_clock(partial_p, "import-eleventa", clock.clone())?;
     let mut changes = ChangesTracker::default();
     ChangesTracker::init_table(&store.conn)?;
-    convert::convert_all(db, &mut store, &clock, &mut changes, progress)?;
+    convert::convert_all(db, src, &mut store, &clock, &mut changes, progress)?;
     Ok((store, changes))
 }
 
@@ -270,11 +279,18 @@ pub fn import_eleventa_progress(
     validate_paths(fdb_p, target_p)?;
 
     let (sha256, size, temp_copy, ods, db) = open_source_fdb(fdb_p, target_p, &progress)?;
+    let src = match load_sources(&db) {
+        Ok(res) => res,
+        Err(e) => {
+            let _ = fs::remove_file(&temp_copy);
+            return Err(e);
+        }
+    };
 
     let partial_p = target_p.with_file_name(format!("partial-{}.sqlite", std::process::id()));
     let _ = fs::remove_file(&partial_p);
 
-    let (store, changes) = match execute_conversion(&db, &partial_p, &progress) {
+    let (store, changes) = match execute_conversion(&db, &src, &partial_p, &progress) {
         Ok(res) => res,
         Err(e) => {
             let _ = fs::remove_file(&temp_copy);
@@ -284,7 +300,6 @@ pub fn import_eleventa_progress(
     };
 
     progress(0.95, "Calculando controles de conciliación");
-    let src = load_sources(&db)?;
     let rec = match reconcile_import(&store.conn, &db, &src) {
         Ok(res) => res,
         Err(e) => {

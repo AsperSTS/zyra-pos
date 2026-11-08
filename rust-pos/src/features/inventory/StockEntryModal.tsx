@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { api } from "../../api";
 import { money, parseMoney, parseQty, qty } from "../../lib/format";
+import { stockReceiveSchema } from "../../schemas";
 import type { Product } from "../../bindings";
 import { Button, Field, Input, Modal, Select, useToast } from "../../components/ui";
 
@@ -27,6 +28,7 @@ export function StockEntryModal({
   const [note, setNote] = useState("");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
+  const [confirmPriceChange, setConfirmPriceChange] = useState(false);
 
   useEffect(() => {
     if (!open || !product) return;
@@ -38,6 +40,7 @@ export function StockEntryModal({
     setReference("");
     setNote("");
     setError("");
+    setConfirmPriceChange(false);
   }, [open, product]);
 
   if (!product) return null;
@@ -48,12 +51,20 @@ export function StockEntryModal({
   const parsedNewPriceCents = newPrice.trim() ? parseMoney(newPrice) : product.price_cents;
 
   const handleReceive = async () => {
-    if (parsedQtyMilli <= 0) {
-      setError("La cantidad debe ser mayor a cero.");
+    const validation = stockReceiveSchema.safeParse({
+      productId: product.id,
+      qtyMilli: parsedQtyMilli,
+      unitCostCents: parsedCostCents,
+      priceStrategy: strategy,
+      newPriceCents: strategy === "KEEP" ? null : parsedNewPriceCents,
+    });
+    if (!validation.success) {
+      setError(validation.error);
       return;
     }
-    if (strategy !== "KEEP" && (!parsedNewPriceCents || parsedNewPriceCents <= 0)) {
-      setError("Indica el nuevo precio de venta.");
+    // R17: Exigir confirmación antes → después cuando la entrada cambia el precio
+    if (strategy !== "KEEP" && parsedNewPriceCents !== product.price_cents && !confirmPriceChange) {
+      setConfirmPriceChange(true);
       return;
     }
 
@@ -85,19 +96,36 @@ export function StockEntryModal({
     <Modal
       open={open}
       onClose={onClose}
-      title="Entrada de mercancía"
+      title={confirmPriceChange ? "Confirmar cambio de precio (R17)" : "Entrada de mercancía"}
       subtitle={product.name}
       footer={
         <div className="flex gap-2">
-          <Button variant="secondary" className="flex-1" onClick={onClose} disabled={saving}>
+          <Button
+            variant="secondary"
+            className="flex-1"
+            onClick={confirmPriceChange ? () => setConfirmPriceChange(false) : onClose}
+            disabled={saving}
+          >
             Cancelar
           </Button>
           <Button className="flex-1" onClick={handleReceive} disabled={saving}>
-            {saving ? "Registrando…" : "Recibir mercancía"}
+            {saving ? "Registrando…" : confirmPriceChange ? "Confirmar entrada y precio" : "Recibir mercancía"}
           </Button>
         </div>
       }
     >
+      {confirmPriceChange ? (
+        <div className="rounded-xl border border-line bg-ink p-4 text-center space-y-2">
+          <div className="text-xs uppercase tracking-wider text-muted">Precio de venta antes → después (R17)</div>
+          <div className="text-2xl font-bold tabular-nums">
+            <span className="text-muted line-through">{money(product.price_cents)}</span> →{" "}
+            <span className="text-lime">{money(parsedNewPriceCents)}</span>
+          </div>
+          <div className="text-xs text-muted">
+            Stock: {qty(product.stock_milli)} → <span className="font-bold text-paper">{qty(stockAfter)}</span> ({strategy === "ALL" ? "aplica a todo el stock" : "aplica al agotar stock anterior"})
+          </div>
+        </div>
+      ) : (
       <div className="space-y-3.5">
         {error && (
           <div className="rounded-xl border border-danger/30 bg-danger/10 px-3 py-2 text-xs text-danger">
@@ -195,6 +223,7 @@ export function StockEntryModal({
           />
         </Field>
       </div>
+      )}
     </Modal>
   );
 }

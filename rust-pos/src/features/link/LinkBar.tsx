@@ -32,7 +32,8 @@ export type LinkState =
   | "pending"
   | "conn_error"
   | "sync_error"
-  | "revoked";
+  | "revoked"
+  | "apagon";
 
 type Look = {
   label: string;
@@ -60,6 +61,7 @@ const LOOK: Record<LinkState, Look> = {
   conn_error: { label: "Error de conexión", icon: Unplug, tone: "text-hot-red", motion: "lk-blink" },
   sync_error: { label: "Error de sincronización", icon: AlertTriangle, tone: "text-hot-red", motion: "lk-shake" },
   revoked: { label: "Vuelve a emparejar", icon: KeyRound, tone: "text-hot-red", motion: "lk-blink-fast" },
+  apagon: { label: "Modo apagón", icon: AlertTriangle, tone: "text-hot-amber", motion: "lk-blink" },
 };
 
 export function formatLastSync(lastMs: number | null, now: number = Date.now()): { text: string; isWarning: boolean } {
@@ -110,29 +112,45 @@ export function LinkBar({ onOpen }: { onOpen: () => void }) {
     };
   }, []);
 
+  useEffect(() => {
+    if (link.state !== "apagon") return;
+    const timer = window.setInterval(() => {
+      void api.triggerSyncAll();
+    }, 60_000);
+    return () => window.clearInterval(timer);
+  }, [link.state]);
+
   const look = LOOK[link.state] ?? LOOK.offline;
   const Icon = look.icon;
   const syncInfo = formatLastSync(lastSync);
 
   return (
-    <button
-      onClick={onOpen}
-      className="flex w-full items-center gap-2 border-b border-line bg-surface px-3 py-1.5 text-left"
-      aria-label={`Estado: ${look.label}`}
-    >
-      <Icon size={14} strokeWidth={2.6} className={cn("shrink-0", look.tone, look.motion)} aria-hidden="true" />
-      <span className={cn("shrink-0 text-[11px] font-bold", look.tone)}>{look.label}</span>
-      {link.detail && (
-        <span className="min-w-0 flex-1 truncate text-[11px] text-paper/50">· {link.detail}</span>
-      )}
-      {syncInfo.isWarning ? (
-        <div className="ml-auto flex shrink-0 items-center gap-1.5 rounded-lg border border-warn/30 bg-warn/15 px-2 py-0.5 text-[10px] font-semibold text-warn">
-          <AlertTriangle size={12} />
-          <span>{syncInfo.text} (&gt;24h)</span>
+    <div className="flex w-full flex-col">
+      {link.state === "apagon" && (
+        <div className="flex w-full items-center gap-2 border-b border-warn/40 bg-warn/20 px-3 py-1.5 text-xs font-semibold text-warn">
+          <AlertTriangle size={14} className="shrink-0" />
+          <span>Sin conexión con la PC — guardando ventas en este teléfono (reintento cada 60 s)</span>
         </div>
-      ) : (
-        <span className="ml-auto shrink-0 text-[10px] text-muted">{syncInfo.text}</span>
       )}
-    </button>
+      <button
+        onClick={onOpen}
+        className="flex w-full items-center gap-2 border-b border-line bg-surface px-3 py-1.5 text-left"
+        aria-label={`Estado: ${look.label}`}
+      >
+        <Icon size={14} strokeWidth={2.6} className={cn("shrink-0", look.tone, look.motion)} aria-hidden="true" />
+        <span className={cn("shrink-0 text-[11px] font-bold", look.tone)}>{look.label}</span>
+        {link.detail && (
+          <span className="min-w-0 flex-1 truncate text-[11px] text-paper/50">· {link.detail}</span>
+        )}
+        {syncInfo.isWarning ? (
+          <div className="ml-auto flex shrink-0 items-center gap-1.5 rounded-lg border border-warn/30 bg-warn/15 px-2 py-0.5 text-[10px] font-semibold text-warn">
+            <AlertTriangle size={12} />
+            <span>{syncInfo.text} (&gt;24h)</span>
+          </div>
+        ) : (
+          <span className="ml-auto shrink-0 text-[10px] text-muted">{syncInfo.text}</span>
+        )}
+      </button>
+    </div>
   );
 }

@@ -18,7 +18,7 @@ use crate::store::Store;
 use crate::text;
 
 #[derive(Debug, Clone, Default, Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
 pub struct BarcodeInput {
     pub barcode: String,
     #[serde(default)]
@@ -26,7 +26,7 @@ pub struct BarcodeInput {
 }
 
 #[derive(Debug, Clone, Default, Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
 pub struct ProductInput {
     pub id: Option<String>,
     pub barcode: Option<String>,

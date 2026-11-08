@@ -24,7 +24,7 @@ pub const EXPENSE_CATEGORIES: &[&str] = &[
 ];
 
 #[derive(Debug, Deserialize, Serialize)]
-#[serde(rename_all = "camelCase")]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
 pub struct ExpenseInput {
     pub description: String,
     pub amount_cents: i64,

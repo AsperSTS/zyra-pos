@@ -198,6 +198,33 @@ export interface RefundRow {
   deviceId: string;
 }
 
+export interface QuoteLineResult {
+  productId?: string | null;
+  code?: string | null;
+  name?: string | null;
+  unit: string;
+  qtyMilli: number;
+  unitPriceCents: number;
+  grossCents: number;
+  discountCents: number;
+  subtotalCents: number;
+  promoId?: string | null;
+  promoName?: string | null;
+  promoKind?: string | null;
+  cartDiscountAllocatedCents: number;
+  netCents: number;
+}
+
+export interface QuoteCartResponse {
+  lines: QuoteLineResult[];
+  grossCents: number;
+  lineDiscountCents: number;
+  cartDiscountCents: number;
+  totalDiscountCents: number;
+  subtotalCents: number;
+  totalCents: number;
+}
+
 export const api = {
   needsInitialSetup: () => call<boolean>("needs_initial_setup"),
 
@@ -452,6 +479,9 @@ export const api = {
   triggerSyncAll: () => call<void>("trigger_sync_all"),
 
   exportBackup: () => call<{ path: string }>("export_backup"),
+
+  importEleventa: (input: { fdbBase64?: string | null; fdbPath?: string | null }) =>
+    call<{ ok: boolean; products: number }>("import_eleventa", { input }),
 
   seedDemo: () => call<{ created: number }>("seed_demo_data"),
 

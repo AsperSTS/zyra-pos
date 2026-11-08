@@ -18,7 +18,7 @@ use crate::ops::cash::{cash_effect, open_session, CASH_MOVE_IN, CASH_MOVE_OUT};
 use crate::store::Store;
 
 #[derive(Debug, Default, Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
 pub struct CustomerInput {
     pub id: Option<String>,
     pub name: String,

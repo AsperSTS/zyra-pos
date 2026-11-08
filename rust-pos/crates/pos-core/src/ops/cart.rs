@@ -10,14 +10,14 @@ use crate::queries::promotions::evaluate_line_promotions;
 use crate::queries::stock::get_effective_price;
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
-#[serde(rename_all = "camelCase")]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
 pub struct QuoteDiscountInput {
     pub percent: Option<f64>,
     pub amount_cents: Option<i64>,
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
-#[serde(rename_all = "camelCase")]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
 pub struct QuoteItemInput {
     pub product_id: Option<String>,
     pub code: Option<String>,
@@ -29,7 +29,7 @@ pub struct QuoteItemInput {
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
-#[serde(rename_all = "camelCase")]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
 pub struct QuoteCartInput {
     pub items: Vec<QuoteItemInput>,
     pub cart_discount: Option<QuoteDiscountInput>,

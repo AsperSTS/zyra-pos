@@ -25,7 +25,7 @@ pub const REFUND_REASON_BILLING_ERROR: &str = "error_cobro";
 pub const REFUND_REASON_OTHER: &str = "otro";
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
-#[serde(rename_all = "camelCase")]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
 pub struct RefundItemInput {
     pub sale_item_id: String,
     pub qty_milli: i64,
@@ -33,7 +33,7 @@ pub struct RefundItemInput {
 }
 
 #[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
 pub struct RegisterRefundInput {
     pub sale_id: String,
     pub items: Vec<RefundItemInput>,

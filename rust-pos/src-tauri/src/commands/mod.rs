@@ -46,8 +46,8 @@ use pos_core::Actor;
 /// Usuario autenticado en esta terminal. Cada uso renueva la ventana de inactividad (R59).
 /// Sin sesión, o con la sesión vencida, devuelve `SessionExpired`: nunca un actor con privilegios.
 pub(crate) fn current_actor(state: &AppState) -> Result<Actor, pos_core::CoreError> {
-    let mut guard = lock(&state.current_actor);
     let now = lock(&state.store).clock.now_ms();
+    let mut guard = lock(&state.current_actor);
     match guard.as_mut() {
         Some(actor)
             if now.saturating_sub(actor.last_seen_ms) <= pos_core::auth::SESSION_TIMEOUT_MS =>
@@ -141,6 +141,7 @@ pub fn register() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static
         system::seed_demo_data,
         system::rebuild_projections,
         system::debug_state,
+        system::import_eleventa,
         sync::rename_device,
         sync::current_link,
         system::check_compatibility,
@@ -328,6 +329,55 @@ mod tests {
         assert!(
             sin_validar.is_empty(),
             "comandos sin sesión ni permiso: {sin_validar:?}"
+        );
+    }
+
+    // B35: ningún comando bloquea state.store antes de llamar a current_actor/require_session
+    #[test]
+    fn ningun_comando_bloquea_store_antes_de_current_actor() {
+        let fuentes = [
+            ("auth.rs", include_str!("auth.rs")),
+            ("biometric.rs", include_str!("biometric.rs")),
+            ("cash.rs", include_str!("cash.rs")),
+            ("catalog.rs", include_str!("catalog.rs")),
+            ("customers.rs", include_str!("customers.rs")),
+            ("pairing.rs", include_str!("pairing.rs")),
+            ("printing.rs", include_str!("printing.rs")),
+            ("sales.rs", include_str!("sales.rs")),
+            ("sync.rs", include_str!("sync.rs")),
+            ("system.rs", include_str!("system.rs")),
+        ];
+        let mut violaciones = Vec::new();
+        for (archivo, fuente) in fuentes {
+            for bloque in fuente.split("#[tauri::command]").skip(1) {
+                let nombre = bloque
+                    .split("fn ")
+                    .nth(1)
+                    .and_then(|r| r.split('(').next())
+                    .unwrap_or("?")
+                    .trim();
+                let pos_store = bloque
+                    .find("state.store.lock()")
+                    .or_else(|| bloque.find("lock(&state.store)"));
+                let pos_actor = [
+                    "current_actor(",
+                    "require_session(",
+                    "require_permission(",
+                    "authorize(",
+                ]
+                .iter()
+                .filter_map(|m| bloque.find(m))
+                .min();
+                if let (Some(ps), Some(pa)) = (pos_store, pos_actor) {
+                    if ps < pa {
+                        violaciones.push(format!("{archivo}::{nombre}"));
+                    }
+                }
+            }
+        }
+        assert!(
+            violaciones.is_empty(),
+            "comandos con riesgo de deadlock (store antes de current_actor): {violaciones:?}"
         );
     }
 }

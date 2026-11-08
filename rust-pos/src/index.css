@@ -1,6 +1,26 @@
 @import "tailwindcss";
 
 @theme {
+  --color-ink: #f8faf8;
+  --color-surface: #ffffff;
+  --color-card: #f0f4f1;
+  --color-line: #d4ded9;
+  --color-line-soft: #e4ebe7;
+  --color-lime: #3d7a0a;
+  --color-lime-dim: #2f5e08;
+  --color-muted: #52635b;
+  --color-paper: #0f1714;
+  --color-danger: #c92a2a;
+  --color-warn: #b45309;
+  --color-info: #0369a1;
+  --color-hot-lime: #3d7a0a;
+  --color-hot-cyan: #0284c7;
+  --color-hot-amber: #d97706;
+  --color-hot-red: #dc2626;
+}
+
+:root[data-theme="dark"],
+.dark {
   --color-ink: #070b0a;
   --color-surface: #0d1311;
   --color-card: #121a17;
@@ -224,8 +244,8 @@ body,
   animation: lk-ring 2s ease-out infinite;
 }
 .lk-pop {
-  animation: lk-pop 0.5s ease-out both;
+  animation: lk-pop 180ms ease-out both;
 }
 .toast-in {
-  animation: toast-in 0.45s cubic-bezier(0.2, 0.9, 0.3, 1.2) both;
+  animation: toast-in 180ms ease-out both;
 }

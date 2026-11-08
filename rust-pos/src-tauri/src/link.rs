@@ -19,7 +19,7 @@ use crate::state::{lock, AppState};
 /// - error real (el equipo responde a la red pero no contesta, o rechaza datos):
 ///   `conn_error`, `sync_error`, `revoked`
 #[cfg_attr(not(test), allow(dead_code))]
-pub const LINK_STATES: [&str; 13] = [
+pub const LINK_STATES: [&str; 14] = [
     "unpaired",
     "offline",
     "away",
@@ -33,6 +33,7 @@ pub const LINK_STATES: [&str; 13] = [
     "conn_error",
     "sync_error",
     "revoked",
+    "apagon",
 ];
 
 pub use crate::state::LinkInfo;
@@ -88,7 +89,7 @@ pub fn is_important(kind: &str, tone: &str) -> bool {
     tone == "error"
         || matches!(
             kind,
-            "sale" | "inventory" | "cash" | "payment" | "loan" | "batch"
+            "sale" | "inventory" | "cash" | "payment" | "loan" | "batch" | "apagon"
         )
 }
 
@@ -321,6 +322,7 @@ mod tests {
         assert!(LINK_STATES.contains(&"connected"));
         assert!(LINK_STATES.contains(&"revoked"));
         assert!(LINK_STATES.contains(&"offline"));
-        assert_eq!(LINK_STATES.len(), 13);
+        assert!(LINK_STATES.contains(&"apagon"));
+        assert_eq!(LINK_STATES.len(), 14);
     }
 }

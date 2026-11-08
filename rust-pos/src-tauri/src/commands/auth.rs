@@ -96,8 +96,8 @@ pub(crate) fn current_session(
 }
 
 fn do_current_session(state: &AppState) -> Result<Option<dto::AuthUser>, AppError> {
-    let guard = lock(&state.current_actor);
     let now = lock(&state.store).clock.now_ms();
+    let guard = lock(&state.current_actor);
     let Some(actor) = guard.as_ref() else {
         return Ok(None);
     };
@@ -114,11 +114,11 @@ fn do_current_session(state: &AppState) -> Result<Option<dto::AuthUser>, AppErro
 
 #[tauri::command]
 pub(crate) fn reauth_step_up(state: State<'_, Arc<AppState>>, pin: String) -> Result<(), AppError> {
-    let mut guard = lock(&state.current_actor);
     let store = state
         .store
         .lock()
         .map_err(|e| AppError::internal(e.to_string()))?;
+    let mut guard = lock(&state.current_actor);
     reauth_step_up_inner(&mut guard, &store, &pin)
 }
 

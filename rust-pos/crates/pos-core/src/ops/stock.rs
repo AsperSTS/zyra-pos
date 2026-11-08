@@ -17,7 +17,7 @@ use crate::store::Store;
 use crate::NewEvent;
 
 #[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
 pub struct ReceiveStockInput {
     pub product_id: String,
     pub qty_milli: i64,
@@ -31,7 +31,7 @@ pub struct ReceiveStockInput {
 }
 
 #[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
 pub struct LossStockInput {
     pub product_id: String,
     pub qty_milli: i64,
@@ -40,7 +40,7 @@ pub struct LossStockInput {
 }
 
 #[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
 pub struct AdjustStockInput {
     pub product_id: String,
     pub counted_milli: i64,

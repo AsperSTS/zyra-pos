@@ -17,7 +17,7 @@ use crate::text;
 pub use crate::settings_keys::*;
 
 #[derive(Debug, Deserialize, Serialize)]
-#[serde(rename_all = "camelCase")]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
 pub struct InitialSetupInput {
     pub business_name: String,
     pub owner_name: String,

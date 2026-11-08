@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { ChevronDown, ChevronRight } from "lucide-react";
 import { api } from "../../api";
+import { customerSchema } from "../../schemas";
 import type { Customer } from "../../bindings";
 import { Button, Field, Input, Modal, useToast } from "../../components/ui";
 
@@ -38,8 +39,14 @@ export function CustomerModal({ open, onClose, customer, onSaved }: CustomerModa
   }, [open, customer]);
 
   const save = async () => {
-    if (!name.trim()) {
-      setError("Escribe el nombre del cliente.");
+    const validation = customerSchema.safeParse({
+      name,
+      phone,
+      taxId: taxId.trim() || null,
+      taxZip: taxZip.trim() || null,
+    });
+    if (!validation.success) {
+      setError(validation.error);
       return;
     }
     setSaving(true);

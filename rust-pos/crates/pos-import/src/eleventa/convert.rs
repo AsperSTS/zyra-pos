@@ -15,6 +15,7 @@ use super::changes::{Change, ChangesTracker};
 use super::normalize::timestamp_ms;
 use super::sales::import_sales;
 use super::source::{self, CashMovement, Refund, SaleTicket, SaleTicketArticle, Shift};
+use super::SourceData;
 use crate::fdb::FdbFile;
 
 pub fn product_id(elv_id: i64) -> String {
@@ -25,8 +26,9 @@ fn fail(e: impl std::fmt::Display) -> CoreError {
     CoreError::msg(e.to_string())
 }
 
-pub fn convert_all(
+pub(crate) fn convert_all(
     db: &FdbFile,
+    src: &SourceData,
     store: &mut Store,
     clock: &Arc<FixedClock>,
     changes: &mut ChangesTracker,
@@ -34,28 +36,20 @@ pub fn convert_all(
 ) -> Result<()> {
     progress(0.05, "Leyendo tablas del archivo Firebird");
     let depts = source::departments(db).map_err(fail)?;
-    let prods = source::products(db).map_err(fail)?;
-    let bals = source::balances(db).map_err(fail)?;
-    let t_sales = source::sales(db).map_err(fail)?;
-    let articles = source::sale_articles(db).map_err(fail)?;
-    let history = source::stock_history(db).map_err(fail)?;
-    let t_shifts = source::shifts(db).map_err(fail)?;
-    let moves = source::cash_movements(db).map_err(fail)?;
-    let t_refunds = source::refunds(db).map_err(fail)?;
     let u_list = source::users(db).map_err(fail)?;
 
     progress(0.15, "Normalizando categorías y usuarios");
     let users = map_users(&u_list);
     let category_of = map_categories(&store.conn, &depts, changes)?;
-    let first_seen = map_first_seen(&history, &prods);
-    let uncancelled_sales = map_uncancelled_sales(&t_sales, &articles);
+    let first_seen = map_first_seen(&src.history, &src.prods);
+    let uncancelled_sales = map_uncancelled_sales(&src.sales, &src.articles);
 
     progress(0.30, "Importando catálogo de productos y stock inicial");
     let code_to_pid = import_products(
         store,
         clock,
-        &prods,
-        &bals,
+        &src.prods,
+        &src.bals,
         &category_of,
         &first_seen,
         &uncancelled_sales,
@@ -63,20 +57,44 @@ pub fn convert_all(
     )?;
 
     progress(0.50, "Importando turnos y movimientos de caja");
-    import_cash(store, clock, &t_shifts, &moves, &users, changes)?;
+    import_cash(store, clock, &src.shifts, &src.moves, &users, changes)?;
 
     progress(0.70, "Importando ventas y cancelaciones");
-    import_sales(store, clock, &t_sales, &articles, &code_to_pid, changes)?;
+    import_sales(
+        store,
+        clock,
+        &src.sales,
+        &src.articles,
+        &code_to_pid,
+        &users,
+        changes,
+    )?;
 
     progress(0.90, "Importando devoluciones y generadores");
-    import_refunds(store, clock, &t_refunds)?;
+    import_refunds(store, clock, &src.refunds)?;
     save_generators(&store.conn, db)?;
+    sync_sale_seq(&store.conn)?;
 
     progress(1.0, "Importación completada");
     Ok(())
 }
 
-fn map_uncancelled_sales(
+pub(crate) fn sync_sale_seq(conn: &Connection) -> Result<()> {
+    let max_folio: i64 = conn
+        .query_row("SELECT COALESCE(MAX(sale_number), 0) FROM sales", [], |r| {
+            r.get(0)
+        })
+        .map_err(fail)?;
+    conn.execute(
+        "INSERT INTO meta (key, value) VALUES ('sale_seq', ?1)
+         ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+        rusqlite::params![max_folio.to_string()],
+    )
+    .map_err(fail)?;
+    Ok(())
+}
+
+pub(crate) fn map_uncancelled_sales(
     sales: &[SaleTicket],
     articles: &[SaleTicketArticle],
 ) -> HashMap<String, i64> {

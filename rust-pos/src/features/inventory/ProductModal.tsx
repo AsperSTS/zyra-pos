@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Plus, X } from "lucide-react";
 import { api } from "../../api";
 import { money, parseMoney, parseQty, qty } from "../../lib/format";
+import { productSchema } from "../../schemas";
 import type { Product } from "../../bindings";
 import { Button, Field, Input, Modal, Select, useToast } from "../../components/ui";
 
@@ -29,6 +30,7 @@ export function ProductModal({ open, onClose, product, onSaved }: ProductModalPr
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [confirmPriceChange, setConfirmPriceChange] = useState(false);
+  const [confirmCreate, setConfirmCreate] = useState(false);
 
   useEffect(() => {
     if (!open) return;
@@ -46,6 +48,7 @@ export function ProductModal({ open, onClose, product, onSaved }: ProductModalPr
     setActive(product?.active ?? true);
     setError("");
     setConfirmPriceChange(false);
+    setConfirmCreate(false);
   }, [open, product]);
 
   const handleAssignEan13 = async () => {
@@ -70,8 +73,21 @@ export function ProductModal({ open, onClose, product, onSaved }: ProductModalPr
   };
 
   const handleSave = async () => {
-    if (!name.trim()) return setError("Escribe el nombre del producto.");
-    if (!price.trim() || parsedPrice <= 0) return setError("Escribe un precio mayor que cero.");
+    const parsedCost = cost.trim() === "" ? null : parseMoney(cost);
+    const parsedStockMin = parseQty(stockMin);
+    const parsedInitialStock = product ? 0 : parseQty(initialStock);
+    const validation = productSchema.safeParse({
+      name,
+      priceCents: price.trim() ? parsedPrice : 0,
+      costCents: parsedCost,
+      stockMinMilli: parsedStockMin,
+      initialStockMilli: parsedInitialStock,
+      unit,
+    });
+    if (!validation.success) return setError(validation.error);
+    // R11: Alta de producto nuevo exige ventana de confirmación con nombre, código y precio
+    if (!product && !confirmCreate) return setConfirmCreate(true);
+    // R17: Cambio de precio en producto existente exige ventana de confirmación antes → después
     if (priceChanged && !confirmPriceChange) return setConfirmPriceChange(true);
 
     setSaving(true);
@@ -105,26 +121,81 @@ export function ProductModal({ open, onClose, product, onSaved }: ProductModalPr
     <Modal
       open={open}
       onClose={onClose}
-      title={confirmPriceChange ? "Confirmar cambio de precio" : product ? "Editar producto" : "Nuevo producto"}
-      subtitle={confirmPriceChange ? product?.name : product ? `Stock: ${qty(product.stock_milli)} ${product.unit}` : "Código interno auto si está vacío"}
+      title={
+        confirmPriceChange
+          ? "Confirmar cambio de precio (R17)"
+          : confirmCreate
+            ? "Confirmar alta de producto (R11)"
+            : product
+              ? "Editar producto"
+              : "Nuevo producto"
+      }
+      subtitle={
+        confirmPriceChange
+          ? product?.name
+          : confirmCreate
+            ? name.trim().toUpperCase()
+            : product
+              ? `Stock: ${qty(product.stock_milli)} ${product.unit}`
+              : "Código interno auto si está vacío"
+      }
       footer={
         <div className="flex gap-2">
-          <Button variant="secondary" className="flex-1" onClick={confirmPriceChange ? () => setConfirmPriceChange(false) : onClose} disabled={saving}>
+          <Button
+            variant="secondary"
+            className="flex-1"
+            onClick={
+              confirmPriceChange
+                ? () => setConfirmPriceChange(false)
+                : confirmCreate
+                  ? () => setConfirmCreate(false)
+                  : onClose
+            }
+            disabled={saving}
+          >
             Cancelar
           </Button>
           <Button className="flex-1" onClick={handleSave} disabled={saving}>
-            {saving ? "Guardando…" : confirmPriceChange ? "Cambiar precio" : product ? "Guardar cambios" : "Crear producto"}
+            {saving
+              ? "Guardando…"
+              : confirmPriceChange
+                ? "Confirmar precio"
+                : confirmCreate
+                  ? "Confirmar alta"
+                  : product
+                    ? "Guardar cambios"
+                    : "Crear producto"}
           </Button>
         </div>
       }
     >
       {confirmPriceChange && product ? (
         <div className="rounded-xl border border-line bg-ink p-4 text-center">
-          <div className="text-xs uppercase tracking-wider text-muted">Precio antes → después</div>
+          <div className="text-xs uppercase tracking-wider text-muted">Precio antes → después (R17)</div>
           <div className="mt-2 text-2xl font-bold tabular-nums">
             <span className="text-muted line-through">{money(product.price_cents)}</span> → <span className="text-lime">{money(parsedPrice)}</span>
           </div>
           <p className="mt-2 text-xs text-muted">Esta acción modificará el precio de venta vigente para este producto.</p>
+        </div>
+      ) : confirmCreate && !product ? (
+        <div className="rounded-xl border border-line bg-ink p-4 space-y-2 text-xs">
+          <div className="text-xs uppercase tracking-wider text-muted font-semibold">Resumen de alta de producto (R11)</div>
+          <div className="flex justify-between border-b border-line pb-1.5">
+            <span className="text-muted">Nombre:</span>
+            <span className="font-bold text-paper">{name.trim().toUpperCase()}</span>
+          </div>
+          <div className="flex justify-between border-b border-line pb-1.5">
+            <span className="text-muted">Código:</span>
+            <span className="font-mono font-bold text-paper">{barcode.trim() || internalCode.trim() || "Auto (5 dígitos)"}</span>
+          </div>
+          <div className="flex justify-between border-b border-line pb-1.5">
+            <span className="text-muted">Precio de venta:</span>
+            <span className="font-mono font-bold text-lime text-sm">{money(parsedPrice)}</span>
+          </div>
+          <div className="flex justify-between">
+            <span className="text-muted">Stock inicial ({unit}):</span>
+            <span className="font-mono font-bold text-paper">{qty(parseQty(initialStock))}</span>
+          </div>
         </div>
       ) : (
         <div className="space-y-3">

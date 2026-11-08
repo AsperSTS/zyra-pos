@@ -74,12 +74,9 @@ pub(crate) fn save_product(
     state: State<'_, Arc<AppState>>,
     input: ProductInput,
 ) -> Result<Value, String> {
+    let actor = current_actor(&state)?;
     let mut store = state.store.lock().map_err(|e| e.to_string())?;
-    Ok(ops::upsert_product(
-        &current_actor(&state)?,
-        &mut store,
-        input,
-    )?)
+    Ok(ops::upsert_product(&actor, &mut store, input)?)
 }
 
 #[tauri::command]
@@ -87,9 +84,14 @@ pub(crate) fn add_stock(
     state: State<'_, Arc<AppState>>,
     input: StockInput,
 ) -> Result<Value, String> {
+    do_add_stock(&state, input)
+}
+
+fn do_add_stock(state: &AppState, input: StockInput) -> Result<Value, String> {
+    let actor = current_actor(state)?;
     let mut store = state.store.lock().map_err(|e| e.to_string())?;
     Ok(ops::add_stock(
-        &current_actor(&state)?,
+        &actor,
         &mut store,
         &input.product_id,
         input.delta_milli,
@@ -103,12 +105,9 @@ pub(crate) fn receive_stock(
     state: State<'_, Arc<AppState>>,
     input: ReceiveStockInput,
 ) -> Result<Value, String> {
+    let actor = current_actor(&state)?;
     let mut store = state.store.lock().map_err(|e| e.to_string())?;
-    Ok(ops::receive_stock(
-        &current_actor(&state)?,
-        &mut store,
-        input,
-    )?)
+    Ok(ops::receive_stock(&actor, &mut store, input)?)
 }
 
 #[tauri::command]
@@ -116,8 +115,9 @@ pub(crate) fn loss_stock(
     state: State<'_, Arc<AppState>>,
     input: LossStockInput,
 ) -> Result<Value, String> {
+    let actor = current_actor(&state)?;
     let mut store = state.store.lock().map_err(|e| e.to_string())?;
-    Ok(ops::loss_stock(&current_actor(&state)?, &mut store, input)?)
+    Ok(ops::loss_stock(&actor, &mut store, input)?)
 }
 
 #[tauri::command]
@@ -125,12 +125,9 @@ pub(crate) fn adjust_stock(
     state: State<'_, Arc<AppState>>,
     input: AdjustStockInput,
 ) -> Result<Value, String> {
+    let actor = current_actor(&state)?;
     let mut store = state.store.lock().map_err(|e| e.to_string())?;
-    Ok(ops::adjust_stock(
-        &current_actor(&state)?,
-        &mut store,
-        input,
-    )?)
+    Ok(ops::adjust_stock(&actor, &mut store, input)?)
 }
 
 #[tauri::command]
@@ -168,12 +165,9 @@ pub(crate) fn cancel_pending_price(
     state: State<'_, Arc<AppState>>,
     product_id: String,
 ) -> Result<Value, String> {
+    let actor = current_actor(&state)?;
     let mut store = state.store.lock().map_err(|e| e.to_string())?;
-    Ok(ops::cancel_pending_price(
-        &current_actor(&state)?,
-        &mut store,
-        &product_id,
-    )?)
+    Ok(ops::cancel_pending_price(&actor, &mut store, &product_id)?)
 }
 
 #[tauri::command]
@@ -219,9 +213,10 @@ pub(crate) fn resolve_code_conflict(
     barcode: String,
     chosen_product_id: String,
 ) -> Result<Value, String> {
+    let actor = current_actor(&state)?;
     let mut store = state.store.lock().map_err(|e| e.to_string())?;
     Ok(ops::resolve_code_conflict(
-        &current_actor(&state)?,
+        &actor,
         &mut store,
         &barcode,
         &chosen_product_id,

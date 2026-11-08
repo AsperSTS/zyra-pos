@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { api } from "../../api";
 import { parseMoney } from "../../lib/format";
+import { cashMoveSchema } from "../../schemas";
 import { Button, Field, Input, Modal, Select } from "../../components/ui";
 
 interface CashMoveModalProps {
@@ -22,12 +23,13 @@ export function CashMoveModal({ kind, onClose, onSaved }: CashMoveModalProps) {
 
   const handleSubmit = async () => {
     const cents = parseMoney(amount);
-    if (cents <= 0) {
-      setError("Indica un monto mayor que cero.");
-      return;
-    }
-    if (!reason.trim()) {
-      setError("El motivo es obligatorio (R39).");
+    const validation = cashMoveSchema.safeParse({
+      kind,
+      amountCents: cents,
+      reason: reason.trim(),
+    });
+    if (!validation.success) {
+      setError(validation.error);
       return;
     }
 

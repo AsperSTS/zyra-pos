@@ -41,7 +41,7 @@ pub const FREQ_BIWEEKLY: &str = "quincenal";
 pub const FREQ_MONTHLY: &str = "mensual";
 
 #[derive(Debug, Deserialize, Serialize)]
-#[serde(rename_all = "camelCase")]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
 pub struct FlexibleCreditInput {
     pub customer_id: String,
     pub amount_cents: i64,
@@ -49,7 +49,7 @@ pub struct FlexibleCreditInput {
 }
 
 #[derive(Debug, Deserialize, Serialize)]
-#[serde(rename_all = "camelCase")]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
 pub struct FixedCreditInput {
     pub customer_id: String,
     pub total_amount_cents: i64,
@@ -63,7 +63,7 @@ pub struct FixedCreditInput {
 }
 
 #[derive(Debug, Deserialize, Serialize)]
-#[serde(rename_all = "camelCase")]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
 pub struct LoanCreditInput {
     pub customer_id: String,
     pub amount_cents: i64,
@@ -73,7 +73,7 @@ pub struct LoanCreditInput {
 }
 
 #[derive(Debug, Deserialize, Serialize)]
-#[serde(rename_all = "camelCase")]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
 pub struct CreditPaymentInput {
     pub credit_id: String,
     pub amount_cents: i64,

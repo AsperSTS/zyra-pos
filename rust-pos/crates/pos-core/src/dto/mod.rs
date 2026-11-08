@@ -394,7 +394,8 @@ impl AuthUser {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
-#[ts(export)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+#[ts(export, rename_all = "camelCase")]
 pub struct SetupBusinessInput {
     pub business_name: String,
     pub owner_name: String,

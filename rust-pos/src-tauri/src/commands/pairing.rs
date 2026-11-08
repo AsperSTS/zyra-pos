@@ -176,12 +176,10 @@ pub(crate) fn revoke_device(
     device_id: String,
     reason: String,
 ) -> Result<Value, String> {
+    let actor = current_actor(&state)?;
     let mut store = state.store.lock().map_err(|e| e.to_string())?;
     Ok(json!(ops::revoke_device(
-        &current_actor(&state)?,
-        &mut store,
-        &device_id,
-        &reason,
+        &actor, &mut store, &device_id, &reason,
     )?))
 }
 

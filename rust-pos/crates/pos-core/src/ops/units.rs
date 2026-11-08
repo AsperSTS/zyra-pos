@@ -9,7 +9,7 @@ use crate::events::{EventKind, NewEvent};
 use crate::store::Store;
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
-#[serde(rename_all = "camelCase")]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
 pub struct CreateUnitInput {
     pub id: String,
     pub name: String,

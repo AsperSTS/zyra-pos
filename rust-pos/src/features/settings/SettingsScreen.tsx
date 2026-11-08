@@ -18,12 +18,13 @@ import { Button, Card, Field, Input, Modal, useToast } from "../../components/ui
 export function SettingsScreen({ reload }: { reload: () => Promise<void> }) {
   const notify = useToast();
   const [status, setStatus] = useState<SyncStatus | null>(null);
-  const [theme, setTheme] = useState<"light" | "dark">("dark");
+  const [theme, setTheme] = useState<"light" | "dark">("light");
   const [peerOpen, setPeerOpen] = useState(false);
   const [compatOpen, setCompatOpen] = useState(false);
   const [renameOpen, setRenameOpen] = useState(false);
   const [quarantineOpen, setQuarantineOpen] = useState(false);
   const [revokePeer, setRevokePeer] = useState<{ id: string; name: string } | null>(null);
+  const [removePeerTarget, setRemovePeerTarget] = useState<{ id: string; name: string } | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
 
   const load = useCallback(async () => {
@@ -37,10 +38,10 @@ export function SettingsScreen({ reload }: { reload: () => Promise<void> }) {
   useEffect(() => {
     void load();
     const saved = localStorage.getItem("zyra_theme");
-    if (saved === "light" || saved === "dark") {
-      setTheme(saved);
-      document.documentElement.classList.toggle("light", saved === "light");
-    }
+    const activeTheme = saved === "dark" ? "dark" : "light";
+    setTheme(activeTheme);
+    document.documentElement.setAttribute("data-theme", activeTheme);
+    document.documentElement.classList.toggle("dark", activeTheme === "dark");
   }, [load]);
 
   useEffect(() => {
@@ -57,7 +58,8 @@ export function SettingsScreen({ reload }: { reload: () => Promise<void> }) {
     const next = theme === "dark" ? "light" : "dark";
     setTheme(next);
     localStorage.setItem("zyra_theme", next);
-    document.documentElement.classList.toggle("light", next === "light");
+    document.documentElement.setAttribute("data-theme", next);
+    document.documentElement.classList.toggle("dark", next === "dark");
     notify(`Tema ${next === "light" ? "claro" : "oscuro"} activado`);
   };
 
@@ -181,7 +183,7 @@ export function SettingsScreen({ reload }: { reload: () => Promise<void> }) {
                     <Button size="sm" variant="secondary" onClick={() => handleSync(peer.device_id)} disabled={busy === peer.device_id}>
                       <RefreshCw size={12} className={busy === peer.device_id ? "animate-spin" : ""} /> Sincronizar
                     </Button>
-                    <Button size="sm" variant="secondary" onClick={() => handleRemove(peer.device_id, peer.name)}>
+                    <Button size="sm" variant="secondary" onClick={() => setRemovePeerTarget({ id: peer.device_id, name: peer.name })}>
                       <Trash2 size={12} />
                     </Button>
                     <Button size="sm" variant="danger" onClick={() => setRevokePeer({ id: peer.device_id, name: peer.name })}>
@@ -245,6 +247,37 @@ export function SettingsScreen({ reload }: { reload: () => Promise<void> }) {
         open={compatOpen}
         onClose={() => setCompatOpen(false)}
       />
+
+      {removePeerTarget && (
+        <Modal
+          open
+          onClose={() => setRemovePeerTarget(null)}
+          title="Confirmar desvinculación de equipo (R60)"
+          subtitle={removePeerTarget.name}
+          footer={
+            <div className="flex gap-2">
+              <Button variant="secondary" className="flex-1" onClick={() => setRemovePeerTarget(null)}>
+                Cancelar
+              </Button>
+              <Button
+                variant="danger"
+                className="flex-1"
+                onClick={async () => {
+                  const target = removePeerTarget;
+                  setRemovePeerTarget(null);
+                  await handleRemove(target.id, target.name);
+                }}
+              >
+                Desvincular equipo
+              </Button>
+            </div>
+          }
+        >
+          <div className="rounded-xl border border-line bg-ink p-3 text-xs text-muted">
+            Estado antes → después: <span className="font-semibold text-paper">Vinculado ({removePeerTarget.name})</span> → <span className="font-semibold text-danger">Desvinculado</span>. Dejará de sincronizar automáticamente con esta caja hasta que se vuelva a emparejar.
+          </div>
+        </Modal>
+      )}
 
       {/* Modal para renombrar equipo */}
       {renameOpen && (

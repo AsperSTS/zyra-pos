@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Wallet } from "lucide-react";
 import { api } from "../../api";
 import { money, parseMoney } from "../../lib/format";
+import { paymentSchema } from "../../schemas";
 import type { Customer } from "../../bindings";
 import { Button, Field, Input, Modal, Select, useToast } from "../../components/ui";
 
@@ -27,8 +28,13 @@ export function PaymentModal({ customer, onClose, onSaved }: PaymentModalProps) 
 
   const handleSubmit = async () => {
     const cents = parseMoney(amount);
-    if (cents <= 0) {
-      setError("Escribe un monto mayor que cero.");
+    const validation = paymentSchema.safeParse({
+      customerId: customer.id,
+      amountCents: cents,
+      method,
+    });
+    if (!validation.success) {
+      setError(validation.error);
       return;
     }
     setSaving(true);

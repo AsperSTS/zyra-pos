@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Camera, Minus, Plus, Search, ShoppingCart, Trash2 } from "lucide-react";
-import { api } from "../../api";
+import { api, type QuoteCartResponse, type QuoteLineResult } from "../../api";
 import type { Customer, Product, SaleDetail } from "../../bindings";
 import { money, qty } from "../../lib/format";
 import { BarcodeScannerHandler } from "../../lib/scanner";
@@ -28,27 +28,109 @@ export function SellScreen({
   const notify = useToast();
   const [activeSlot, setActiveSlot] = useState(1);
   const [carts, setCarts] = useState<Record<number, CartItem[]>>({ 1: [], 2: [], 3: [], 4: [] });
+  const [quotes, setQuotes] = useState<Record<number, QuoteCartResponse | null>>({ 1: null, 2: null, 3: null, 4: null });
   const [query, setQuery] = useState("");
   const [searchResults, setSearchResults] = useState<Product[]>([]);
   const [conflictData, setConflictData] = useState<{ code: string; matches: Product[] } | null>(null);
   const [paymentOpen, setPaymentOpen] = useState(false);
   const [scannerOpen, setScannerOpen] = useState(false);
   const [receipt, setReceipt] = useState<SaleDetail | null>(null);
+  const loadedSlotsRef = useRef(false);
 
   const cart = carts[activeSlot] ?? [];
+  const activeQuote = quotes[activeSlot] ?? null;
 
-  // Cotización del carrito activo
-  const subtotalCents = useMemo(() => {
-    return cart.reduce((sum, item) => sum + Math.round((item.product.price_cents * item.qtyMilli) / 1000), 0);
-  }, [cart]);
+  // R27: Cargar los 4 carritos pendientes persistidos en SQLite al montar
+  useEffect(() => {
+    let cancelled = false;
+    void (async () => {
+      try {
+        const entries = await Promise.all(
+          [1, 2, 3, 4].map(async (slot) => {
+            const saved = await api.getPendingCart(slot - 1);
+            let parsed: unknown = [];
+            try { parsed = saved?.cart_json ? JSON.parse(saved.cart_json) : []; } catch { parsed = []; }
+            const rawItems = Array.isArray(parsed) ? (parsed as CartItem[]) : [];
+            return [slot, rawItems] as const;
+          }),
+        );
+        if (cancelled) return;
+        const nextCarts: Record<number, CartItem[]> = { 1: [], 2: [], 3: [], 4: [] };
+        for (const [slot, items] of entries) {
+          nextCarts[slot] = items.filter(
+            (i) => i && typeof i.qtyMilli === "number" && i.qtyMilli > 0 && i.product?.id,
+          );
+        }
+        loadedSlotsRef.current = true;
+        setCarts(nextCarts);
+      } catch {
+        loadedSlotsRef.current = true;
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  // R3, R21, R22, R27, R71: Cotizar carrito en Rust (`api.quoteCart`) y persistir ranura (`api.savePendingCart`)
+  useEffect(() => {
+    if (!loadedSlotsRef.current) return;
+    let cancelled = false;
+    const currentItems = carts[activeSlot] ?? [];
+    void api
+      .savePendingCart(activeSlot - 1, `Carrito ${activeSlot}`, JSON.stringify(currentItems))
+      .catch(() => undefined);
+
+    if (currentItems.length === 0) {
+      setQuotes((prev) => ({ ...prev, [activeSlot]: null }));
+      return;
+    }
+
+    void (async () => {
+      try {
+        const res = await api.quoteCart({
+          items: currentItems.map((i) => ({
+            productId: i.product.id,
+            code: i.product.barcode,
+            name: i.product.name,
+            qtyMilli: i.qtyMilli,
+            unit: i.product.unit,
+          })),
+        });
+        if (!cancelled) {
+          setQuotes((prev) => ({ ...prev, [activeSlot]: res }));
+        }
+      } catch {
+        if (!cancelled) {
+          setQuotes((prev) => ({ ...prev, [activeSlot]: null }));
+        }
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [activeSlot, carts]);
+
+  const subtotalCents = activeQuote?.totalCents ?? 0;
+
+  const lineQuoteByProductId = useMemo(() => {
+    const map = new Map<string, QuoteLineResult>();
+    for (const line of activeQuote?.lines ?? []) {
+      if (line.productId) {
+        map.set(line.productId, line);
+      }
+    }
+    return map;
+  }, [activeQuote]);
 
   const slotSummaries: CartSlotSummary[] = useMemo(() => {
     return [1, 2, 3, 4].map((slot) => {
       const items = carts[slot] ?? [];
-      const total = items.reduce((sum, item) => sum + Math.round((item.product.price_cents * item.qtyMilli) / 1000), 0);
-      return { slot, itemCount: items.length, totalCents: total };
+      const q = quotes[slot];
+      return { slot, itemCount: items.length, totalCents: q?.totalCents ?? 0 };
     });
-  }, [carts]);
+  }, [carts, quotes]);
 
   const addProduct = useCallback(
     (product: Product, deltaMilli = 1000) => {
@@ -191,14 +273,20 @@ export function SellScreen({
           cart.map(({ product, qtyMilli }) => {
             const isContinuous = product.unit !== "PIEZA" && product.unit !== "PZA";
             const step = isContinuous ? 500 : 1000;
-            const lineTotal = Math.round((product.price_cents * qtyMilli) / 1000);
+            const quotedLine = lineQuoteByProductId.get(product.id);
+            const lineTotal = quotedLine?.netCents ?? quotedLine?.subtotalCents ?? product.price_cents;
             return (
               <Card key={product.id} className="p-3">
                 <div className="flex items-center justify-between gap-3">
                   <div className="min-w-0 flex-1">
                     <div className="text-sm font-semibold text-paper truncate">{product.name}</div>
-                    <div className="text-xs text-muted tabular-nums">
-                      {money(product.price_cents)} /{product.unit}
+                    <div className="flex flex-wrap items-center gap-2 text-xs text-muted tabular-nums">
+                      <span>{money(quotedLine?.unitPriceCents ?? product.price_cents)} /{product.unit}</span>
+                      {quotedLine?.promoName && (
+                        <span className="rounded bg-lime/15 px-1.5 py-0.5 text-[10px] font-bold text-lime">
+                          {quotedLine.promoName} (-{money(quotedLine.discountCents)})
+                        </span>
+                      )}
                     </div>
                   </div>
                   <div className="flex items-center gap-2">

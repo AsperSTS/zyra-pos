@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { api } from "../../api";
 import { parseMoney } from "../../lib/format";
+import { openCashSchema } from "../../schemas";
 import { Button, Field, Input, Modal } from "../../components/ui";
 
 interface OpenCashModalProps {
@@ -16,10 +17,18 @@ export function OpenCashModal({ open, onClose, onSaved }: OpenCashModalProps) {
   const [error, setError] = useState("");
 
   const submit = async () => {
+    const validation = openCashSchema.safeParse({
+      openingCents: parseMoney(amount),
+      note: note.trim(),
+    });
+    if (!validation.success) {
+      setError(validation.error);
+      return;
+    }
     setSaving(true);
     setError("");
     try {
-      await api.openCash({ openingCents: parseMoney(amount), note: note.trim() });
+      await api.openCash({ openingCents: validation.data.openingCents, note: validation.data.note ?? "" });
       onSaved();
       onClose();
     } catch (err) {

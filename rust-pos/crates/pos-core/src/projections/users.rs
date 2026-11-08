@@ -287,7 +287,7 @@ pub fn apply_setting_updated(conn: &Connection, event: &Event) -> Result<()> {
             value = excluded.value,
             updated_at = excluded.updated_at,
             hlc = excluded.hlc
-         WHERE excluded.hlc >= settings.hlc",
+         WHERE excluded.hlc > settings.hlc",
         params![key, value, event.created_at, event.hlc],
     )?;
     Ok(())

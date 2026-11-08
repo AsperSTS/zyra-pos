@@ -156,7 +156,7 @@ fn reauth(state: &AppState) -> Result<(), AppError> {
         return Err(sensor_failed(&store, &user_id, &err));
     }
     biometric::reset_failures(&store, &user_id)?;
-    let now = pos_core::now_ms();
+    let now = store.clock.now_ms();
     let mut guard = lock(&state.current_actor);
     let actor = guard
         .as_mut()

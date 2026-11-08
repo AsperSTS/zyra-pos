@@ -262,7 +262,9 @@ pub fn import_products(
             uncancelled_sales,
             changes,
         )?;
-        code_to_pid.insert(raw_code, pid.clone());
+        if !raw_code.is_empty() {
+            code_to_pid.entry(raw_code).or_insert_with(|| pid.clone());
+        }
         code_to_pid.insert(code, pid);
     }
     Ok(code_to_pid)
@@ -294,7 +296,11 @@ fn emit_single_product(
     )];
 
     let bal_qty = stock_of.get(&p.id).copied().unwrap_or(0);
-    let sold_qty = uncancelled_sales.get(&raw_code).copied().unwrap_or(0);
+    let sold_qty = if !raw_code.is_empty() && code == raw_code {
+        uncancelled_sales.get(&raw_code).copied().unwrap_or(0)
+    } else {
+        0
+    };
     if let Some(stk_ev) = make_stock_event(&pid_str, bal_qty + sold_qty, cost)? {
         events.push(stk_ev);
     }

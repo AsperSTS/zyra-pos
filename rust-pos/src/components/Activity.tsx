@@ -29,6 +29,7 @@ const ICONS: Record<string, typeof Info> = {
   loan: HandCoins,
   batch: Layers,
   error: AlertTriangle,
+  apagon: AlertTriangle,
 };
 
 // Colores sólidos: el aviso se distingue de un vistazo.

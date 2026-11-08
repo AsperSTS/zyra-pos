@@ -113,7 +113,7 @@ export function Modal({
 
   return (
     <div
-      className="fixed inset-x-0 top-0 z-50 flex items-end justify-center bg-black/70 backdrop-blur-sm sm:items-center"
+      className="fixed inset-x-0 top-0 z-50 flex items-end justify-center bg-black/75 sm:items-center"
       style={{ height: "var(--app-height, 100dvh)" }}
     >
       <div className="absolute inset-0" onClick={onClose} />
@@ -335,13 +335,13 @@ export function ToastProvider({ children }: { children: ReactNode }) {
           <div
             key={item.id}
             className={cn(
-              "animate-pop pointer-events-auto flex items-start gap-2.5 rounded-xl border px-3.5 py-3 text-sm shadow-xl backdrop-blur",
+              "animate-pop pointer-events-auto flex items-start gap-2.5 rounded-xl border px-3.5 py-3 text-sm shadow-xl",
               item.kind === "success" &&
-                "border-lime/25 bg-[#16200f]/95 text-paper",
+                "border-lime/25 bg-surface text-paper",
               item.kind === "error" &&
-                "border-danger/30 bg-[#241012]/95 text-paper",
+                "border-danger/30 bg-surface text-paper",
               item.kind === "info" &&
-                "border-info/25 bg-[#0e1a22]/95 text-paper",
+                "border-info/25 bg-surface text-paper",
             )}
           >
             {item.kind === "success" ? (

@@ -106,7 +106,7 @@ fn handle_unreachable(
         link::notify(
             state,
             "apagon",
-            "warning",
+            "warn",
             &format!("Modo apagón activo con {name}"),
             &format!("{pending_text}. Reintento automático cada 60 s"),
         );

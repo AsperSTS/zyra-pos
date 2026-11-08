@@ -8,12 +8,9 @@ pub(crate) fn create_sale(
     state: State<'_, Arc<AppState>>,
     input: SaleInput,
 ) -> Result<Value, String> {
+    let actor = current_actor(&state)?;
     let mut store = state.store.lock().map_err(|e| e.to_string())?;
-    Ok(ops::create_sale(
-        &current_actor(&state)?,
-        &mut store,
-        input,
-    )?)
+    Ok(ops::create_sale(&actor, &mut store, input)?)
 }
 
 #[tauri::command]
@@ -22,13 +19,9 @@ pub(crate) fn cancel_sale(
     id: String,
     reason: String,
 ) -> Result<Value, String> {
+    let actor = current_actor(&state)?;
     let mut store = state.store.lock().map_err(|e| e.to_string())?;
-    Ok(ops::cancel_sale(
-        &current_actor(&state)?,
-        &mut store,
-        &id,
-        &reason,
-    )?)
+    Ok(ops::cancel_sale(&actor, &mut store, &id, &reason)?)
 }
 
 #[tauri::command]
@@ -129,12 +122,9 @@ pub(crate) fn register_refund(
     state: State<'_, Arc<AppState>>,
     input: ops::RegisterRefundInput,
 ) -> Result<Value, String> {
+    let actor = current_actor(&state)?;
     let mut store = state.store.lock().map_err(|e| e.to_string())?;
-    Ok(ops::register_refund(
-        &current_actor(&state)?,
-        &mut store,
-        input,
-    )?)
+    Ok(ops::register_refund(&actor, &mut store, input)?)
 }
 
 #[tauri::command]
@@ -190,8 +180,9 @@ pub(crate) fn create_order(
     state: State<'_, Arc<AppState>>,
     input: dto::CreateOrderInput,
 ) -> Result<dto::OrderDetail, String> {
+    let actor = current_actor(&state)?;
     let mut store = state.store.lock().map_err(|e| e.to_string())?;
-    let order = ops::orders::create_order(&current_actor(&state)?, &mut store, input)?;
+    let order = ops::orders::create_order(&actor, &mut store, input)?;
     notify_data_changed(&state);
     Ok(order)
 }
@@ -201,8 +192,9 @@ pub(crate) fn add_order_deposit(
     state: State<'_, Arc<AppState>>,
     input: dto::AddDepositInput,
 ) -> Result<(), String> {
+    let actor = current_actor(&state)?;
     let mut store = state.store.lock().map_err(|e| e.to_string())?;
-    ops::orders::add_deposit(&current_actor(&state)?, &mut store, input)?;
+    ops::orders::add_deposit(&actor, &mut store, input)?;
     notify_data_changed(&state);
     Ok(())
 }
@@ -213,8 +205,9 @@ pub(crate) fn mark_order_ready(
     order_id: String,
     note: Option<String>,
 ) -> Result<(), String> {
+    let actor = current_actor(&state)?;
     let mut store = state.store.lock().map_err(|e| e.to_string())?;
-    ops::orders::mark_ready(&current_actor(&state)?, &mut store, &order_id, note)?;
+    ops::orders::mark_ready(&actor, &mut store, &order_id, note)?;
     notify_data_changed(&state);
     Ok(())
 }
@@ -224,8 +217,9 @@ pub(crate) fn deliver_order(
     state: State<'_, Arc<AppState>>,
     input: dto::DeliverOrderInput,
 ) -> Result<Value, String> {
+    let actor = current_actor(&state)?;
     let mut store = state.store.lock().map_err(|e| e.to_string())?;
-    let res = ops::orders::deliver_order(&current_actor(&state)?, &mut store, input)?;
+    let res = ops::orders::deliver_order(&actor, &mut store, input)?;
     notify_data_changed(&state);
     Ok(res)
 }
@@ -235,8 +229,9 @@ pub(crate) fn cancel_order(
     state: State<'_, Arc<AppState>>,
     input: dto::CancelOrderInput,
 ) -> Result<(), String> {
+    let actor = current_actor(&state)?;
     let mut store = state.store.lock().map_err(|e| e.to_string())?;
-    ops::orders::cancel_order(&current_actor(&state)?, &mut store, input)?;
+    ops::orders::cancel_order(&actor, &mut store, input)?;
     notify_data_changed(&state);
     Ok(())
 }
@@ -258,9 +253,9 @@ pub(crate) fn create_promotion(
     state: State<'_, Arc<AppState>>,
     input: dto::CreatePromotionInput,
 ) -> Result<Value, String> {
-    require_session(&state).map_err(|e| e.to_string())?;
+    let actor = current_actor(&state)?;
     let mut store = state.store.lock().map_err(|e| e.to_string())?;
-    let res = ops::promotions::create_promotion(&current_actor(&state)?, &mut store, input)?;
+    let res = ops::promotions::create_promotion(&actor, &mut store, input)?;
     notify_data_changed(&state);
     Ok(res)
 }
@@ -270,8 +265,9 @@ pub(crate) fn end_promotion(
     state: State<'_, Arc<AppState>>,
     input: dto::EndPromotionInput,
 ) -> Result<Value, String> {
+    let actor = current_actor(&state)?;
     let mut store = state.store.lock().map_err(|e| e.to_string())?;
-    let res = ops::promotions::end_promotion(&current_actor(&state)?, &mut store, input)?;
+    let res = ops::promotions::end_promotion(&actor, &mut store, input)?;
     notify_data_changed(&state);
     Ok(res)
 }
@@ -281,8 +277,9 @@ pub(crate) fn set_customer_special_price(
     state: State<'_, Arc<AppState>>,
     input: dto::SetCustomerPriceInput,
 ) -> Result<Value, String> {
+    let actor = current_actor(&state)?;
     let mut store = state.store.lock().map_err(|e| e.to_string())?;
-    let res = ops::promotions::set_customer_price(&current_actor(&state)?, &mut store, input)?;
+    let res = ops::promotions::set_customer_price(&actor, &mut store, input)?;
     notify_data_changed(&state);
     Ok(res)
 }

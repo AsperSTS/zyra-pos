@@ -90,3 +90,44 @@ fn do_debug_state(state: &AppState) -> Result<Value, String> {
     );
     Ok(json!({ "hash": hash, "events": events, "heads": heads }))
 }
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub(crate) struct ImportEleventaInput {
+    pub fdb_base64: Option<String>,
+    pub fdb_path: Option<String>,
+}
+
+#[tauri::command]
+pub(crate) fn import_eleventa(
+    state: State<'_, Arc<AppState>>,
+    input: ImportEleventaInput,
+) -> Result<Value, AppError> {
+    do_import_eleventa(&state, input)
+}
+
+fn do_import_eleventa(state: &AppState, input: ImportEleventaInput) -> Result<Value, AppError> {
+    let actor = current_actor(state)?;
+    if actor.role != pos_core::Role::Owner {
+        return Err(pos_core::CoreError::Permission("dueño".into()).into());
+    }
+    let db = if let Some(b64) = input.fdb_base64.as_deref() {
+        use base64::engine::general_purpose::STANDARD;
+        let bytes = STANDARD
+            .decode(b64.trim())
+            .map_err(|e| AppError::new("validation_error", format!("Base64 inválido: {e}")))?;
+        pos_import::fdb::FdbFile::from_bytes("eleventa.fdb", bytes)
+            .map_err(|e| AppError::new("import_error", e.to_string()))?
+    } else if let Some(path) = input.fdb_path.as_deref() {
+        pos_import::fdb::FdbFile::open(path)
+            .map_err(|e| AppError::new("import_error", e.to_string()))?
+    } else {
+        return Err(AppError::new(
+            "validation_error",
+            "Seleccione un archivo .fdb de Eleventa.",
+        ));
+    };
+    let mut store = lock(&state.store);
+    let products = pos_import::import_eleventa_into_store(&db, &mut store)?;
+    Ok(json!({ "ok": true, "products": products }))
+}

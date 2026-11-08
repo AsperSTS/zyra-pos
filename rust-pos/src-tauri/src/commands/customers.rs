@@ -27,12 +27,9 @@ pub(crate) fn save_customer(
     state: State<'_, Arc<AppState>>,
     input: CustomerInput,
 ) -> Result<Value, String> {
+    let actor = current_actor(&state)?;
     let mut store = state.store.lock().map_err(|e| e.to_string())?;
-    Ok(ops::upsert_customer(
-        &current_actor(&state)?,
-        &mut store,
-        input,
-    )?)
+    Ok(ops::upsert_customer(&actor, &mut store, input)?)
 }
 
 #[tauri::command]
@@ -40,9 +37,14 @@ pub(crate) fn add_payment(
     state: State<'_, Arc<AppState>>,
     input: PaymentInput,
 ) -> Result<Value, String> {
+    do_add_payment(&state, input)
+}
+
+fn do_add_payment(state: &AppState, input: PaymentInput) -> Result<Value, String> {
+    let actor = current_actor(state)?;
     let mut store = state.store.lock().map_err(|e| e.to_string())?;
     Ok(ops::add_payment(
-        &current_actor(&state)?,
+        &actor,
         &mut store,
         &input.customer_id,
         input.amount_cents,
@@ -81,7 +83,7 @@ pub(crate) fn list_loans(
     Ok(json!(queries::list_loans(
         &store.conn,
         customer_id.as_deref(),
-        now_ms()
+        store.clock.now_ms()
     )?))
 }
 
@@ -89,14 +91,18 @@ pub(crate) fn list_loans(
 pub(crate) fn loan_detail(state: State<'_, Arc<AppState>>, id: String) -> Result<Value, String> {
     require_session(&state).map_err(|e| e.to_string())?;
     let store = state.store.lock().map_err(|e| e.to_string())?;
-    Ok(json!(queries::loan_detail(&store.conn, &id, now_ms())?))
+    Ok(json!(queries::loan_detail(
+        &store.conn,
+        &id,
+        store.clock.now_ms()
+    )?))
 }
 
 #[tauri::command]
 pub(crate) fn loan_totals(state: State<'_, Arc<AppState>>) -> Result<Value, String> {
     require_session(&state).map_err(|e| e.to_string())?;
     let store = state.store.lock().map_err(|e| e.to_string())?;
-    Ok(queries::loan_totals(&store.conn, now_ms())?)
+    Ok(queries::loan_totals(&store.conn, store.clock.now_ms())?)
 }
 
 #[tauri::command]

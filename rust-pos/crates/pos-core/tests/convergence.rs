@@ -14,8 +14,10 @@ use pos_core::events::payloads::SaleRefundLinePayload;
 use pos_core::events::NewEvent;
 use pos_core::model::Event;
 use pos_core::ops::{
-    add_cash_move, add_loan_payment, cancel_sale, close_cash, create_sale, grant_loan, open_cash,
-    upsert_customer, upsert_product, CustomerInput, ProductInput, SaleInput, SaleItemInput,
+    add_cash_move, add_loan_payment, cancel_pending_price, cancel_sale, close_cash, create_sale,
+    delete_expense, grant_loan, open_cash, receive_stock, record_expense, resolve_code_conflict,
+    update_setting, upsert_customer, upsert_product, CustomerInput, ExpenseInput, ProductInput,
+    ReceiveStockInput, SaleInput, SaleItemInput,
 };
 use pos_core::store::Store;
 use pos_core::{Actor, Cents, Milli};
@@ -28,28 +30,40 @@ use serde_json::json;
 enum Op {
     CreateProduct(u8, i64, i64),
     UpdatePrice(u8, i64),
+    ReceiveStockScheduled(u8, i64, i64),
+    CancelPendingPrice(u8),
     OpenCash(i64),
     CloseCash(Option<i64>),
     CashMove(bool, i64),
+    RecordAndVoidExpense(u8, i64, bool),
     SaleMixed(u8, i64, i64),
     CancelSale(usize),
     RefundSale(usize),
     CustomerAndLoan(u8, i64, i64),
     BarcodeCollision(u8, u8, i64),
+    ResolveConflict(u8),
+    UpdateSetting(u8, u8),
 }
 
 fn op_strategy() -> impl Strategy<Value = Op> {
     prop_oneof![
         (0u8..6, 100i64..5_000, 1_000i64..20_000).prop_map(|(c, p, s)| Op::CreateProduct(c, p, s)),
         (0u8..6, 100i64..5_000).prop_map(|(c, p)| Op::UpdatePrice(c, p)),
+        (0u8..6, 1_000i64..5_000, 200i64..6_000)
+            .prop_map(|(c, q, np)| Op::ReceiveStockScheduled(c, q, np)),
+        (0u8..6).prop_map(Op::CancelPendingPrice),
         (500i64..10_000).prop_map(Op::OpenCash),
         any::<Option<i64>>().prop_map(Op::CloseCash),
         (any::<bool>(), 50i64..2_000).prop_map(|(i, a)| Op::CashMove(i, a)),
+        (0u8..4, 100i64..3_000, any::<bool>())
+            .prop_map(|(k, a, v)| Op::RecordAndVoidExpense(k, a, v)),
         (0u8..6, 1i64..3, 0i64..3_000).prop_map(|(c, q, p)| Op::SaleMixed(c, q, p)),
         any::<usize>().prop_map(Op::CancelSale),
         any::<usize>().prop_map(Op::RefundSale),
         (0u8..4, 500i64..10_000, 100i64..5_000).prop_map(|(c, a, p)| Op::CustomerAndLoan(c, a, p)),
         (0u8..6, 1u8..4, 200i64..4_000).prop_map(|(c, s, p)| Op::BarcodeCollision(c, s, p)),
+        (0u8..6).prop_map(Op::ResolveConflict),
+        (0u8..3, 0u8..4).prop_map(|(k, v)| Op::UpdateSetting(k, v)),
     ]
 }
 
@@ -111,6 +125,45 @@ fn exec_catalog_op(tracker: &mut DevTracker, store: &mut Store, op: &Op) {
             let inp = test_prod(None, *c, format!("COLLISION {} S{}", c, s), *p, 1000);
             let _ = upsert_product(&tracker.actor, store, inp);
         }
+        Op::ReceiveStockScheduled(c, qty, new_price) => {
+            if let Some(prod_id) = tracker.created_products.get(c).cloned() {
+                let _ = receive_stock(
+                    &tracker.actor,
+                    store,
+                    ReceiveStockInput {
+                        product_id: prod_id,
+                        qty_milli: *qty,
+                        unit_cost_cents: Some(*new_price / 2),
+                        price_strategy: Some("NEW_ONLY".into()),
+                        new_price_cents: Some(*new_price),
+                        supplier: None,
+                        reference: None,
+                        note: Some("Entrada programada caos".into()),
+                        reason: Some("compra".into()),
+                    },
+                );
+            }
+        }
+        Op::CancelPendingPrice(c) => {
+            if let Some(prod_id) = tracker.created_products.get(c).cloned() {
+                let _ = cancel_pending_price(&tracker.actor, store, &prod_id);
+            }
+        }
+        Op::ResolveConflict(c) => {
+            if let Some(prod_id) = tracker.created_products.get(c).cloned() {
+                let code = format!("7501000000{:02}", c);
+                let _ = resolve_code_conflict(&tracker.actor, store, &code, &prod_id);
+            }
+        }
+        Op::UpdateSetting(k, v) => {
+            let key = match k % 3 {
+                0 => "business_name",
+                1 => "receipt_footer",
+                _ => "currency_symbol",
+            };
+            let val = format!("VAL_{}", v);
+            let _ = update_setting(&tracker.actor, store, key, &val);
+        }
         _ => {}
     }
 }
@@ -132,6 +185,29 @@ fn exec_cash_op(tracker: &mut DevTracker, store: &mut Store, op: &Op) {
         Op::CashMove(is_in, amt) if tracker.is_cash_open => {
             let kind = if *is_in { "in" } else { "out" };
             let _ = add_cash_move(&tracker.actor, store, kind, *amt, "Movimiento de prueba");
+        }
+        Op::RecordAndVoidExpense(k, amt, should_void) => {
+            if let Ok(res) = record_expense(
+                &tracker.actor,
+                store,
+                ExpenseInput {
+                    description: format!("GASTO CAOS {}", k),
+                    amount_cents: *amt,
+                    category: Some("Servicios".into()),
+                    recipient: None,
+                },
+            ) {
+                if *should_void {
+                    if let Some(exp_id) = res["id"].as_str() {
+                        let _ = delete_expense(
+                            &tracker.actor,
+                            store,
+                            exp_id,
+                            Some("Anulado caos".into()),
+                        );
+                    }
+                }
+            }
         }
         _ => {}
     }

@@ -1,10 +1,21 @@
 import { useState } from "react";
 import { ArrowRight, Database, Sparkles, Store, Upload } from "lucide-react";
+import { api } from "../../api";
 import { validateSetup } from "../../lib/validation";
 import { Button, Input, Spinner, cn } from "../../components/ui";
 import { useAuth } from "./AuthContext";
 
 type PathChoice = "zero" | "eleventa";
+
+function arrayBufferToBase64(buffer: ArrayBuffer): string {
+  const bytes = new Uint8Array(buffer);
+  let binary = "";
+  const chunkSize = 0x8000;
+  for (let i = 0; i < bytes.length; i += chunkSize) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + chunkSize));
+  }
+  return btoa(binary);
+}
 
 export function SetupWizard() {
   const { completeSetup } = useAuth();
@@ -17,10 +28,27 @@ export function SetupWizard() {
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [submitting, setSubmitting] = useState(false);
   const [eleventaFile, setEleventaFile] = useState<string | null>(null);
+  const [eleventaBase64, setEleventaBase64] = useState<string | null>(null);
+
+  const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) {
+      setEleventaFile(null);
+      setEleventaBase64(null);
+      return;
+    }
+    setEleventaFile(file.name);
+    const buf = await file.arrayBuffer();
+    setEleventaBase64(arrayBufferToBase64(buf));
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (choice === "eleventa") {
+      if (!eleventaBase64) {
+        setErrors({ eleventaFile: "Seleccione un archivo .fdb de Eleventa." });
+        return;
+      }
       // Para Eleventa, se requiere al menos nombre de negocio y PIN para el dueño
       const val = validateSetup({
         businessName: businessName || "Mi Tienda",
@@ -32,16 +60,19 @@ export function SetupWizard() {
         return;
       }
       setSubmitting(true);
+      setErrors({});
       try {
         await completeSetup({
-          business_name: val.data.businessName,
-          owner_name: val.data.ownerName,
-          owner_username: "dueno",
+          businessName: val.data.businessName,
+          ownerName: val.data.ownerName,
+          ownerUsername: "dueno",
           pin: val.data.pin,
-          require_open_register: requireCash,
-          seed_demo_data: false,
+          requireOpenRegister: requireCash,
+          seedDemoData: false,
         });
-      } catch {
+        await api.importEleventa({ fdbBase64: eleventaBase64 });
+      } catch (err) {
+        setErrors({ eleventaFile: String(err) });
         setSubmitting(false);
       }
       return;
@@ -57,12 +88,12 @@ export function SetupWizard() {
     setErrors({});
     try {
       await completeSetup({
-        business_name: val.data.businessName,
-        owner_name: val.data.ownerName,
-        owner_username: "dueno",
+        businessName: val.data.businessName,
+        ownerName: val.data.ownerName,
+        ownerUsername: "dueno",
         pin: val.data.pin,
-        require_open_register: requireCash,
-        seed_demo_data: seedDemo,
+        requireOpenRegister: requireCash,
+        seedDemoData: seedDemo,
       });
     } catch {
       setSubmitting(false);
@@ -138,7 +169,9 @@ export function SetupWizard() {
                   accept=".fdb,.db"
                   id="eleventa-file"
                   className="hidden"
-                  onChange={(e) => setEleventaFile(e.target.files?.[0]?.name ?? null)}
+                  onChange={(e) => {
+                    void handleFileChange(e);
+                  }}
                 />
                 <label
                   htmlFor="eleventa-file"
@@ -150,6 +183,9 @@ export function SetupWizard() {
                   {eleventaFile ?? "Ningún archivo seleccionado"}
                 </span>
               </div>
+              {errors.eleventaFile && (
+                <p className="mt-2 text-xs text-danger">{errors.eleventaFile}</p>
+              )}
             </div>
           ) : null}
 

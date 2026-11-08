@@ -25,6 +25,7 @@ pub fn import_sales(
     sales: &[SaleTicket],
     articles: &[SaleTicketArticle],
     code_to_pid: &HashMap<String, String>,
+    users: &HashMap<i64, String>,
     changes: &mut ChangesTracker,
 ) -> Result<()> {
     let mut by_ticket: HashMap<i64, Vec<&SaleTicketArticle>> = HashMap::new();
@@ -43,7 +44,11 @@ pub fn import_sales(
             Some(arts) => build_sale_items(arts, code_to_pid, changes, &store.conn)?,
             None => Vec::new(),
         };
-        emit_single_sale(store, clock, s, items, changes)?;
+        let actor_id = s
+            .cashier_id
+            .and_then(|id| users.get(&id))
+            .map(String::as_str);
+        emit_single_sale(store, clock, s, items, actor_id, changes)?;
     }
     Ok(())
 }
@@ -154,6 +159,23 @@ fn convert_article(
     })
 }
 
+fn normalize_payment_method(raw: &str) -> &'static str {
+    let lower = raw.trim().to_lowercase();
+    if lower.contains("tarjeta") || lower == "card" || lower == "t" {
+        "tarjeta"
+    } else if lower.contains("transf") {
+        "transferencia"
+    } else if lower.contains("cred") || lower.contains("fiad") || lower == "c" {
+        "fiado"
+    } else if lower.contains("vale") || lower == "v" {
+        "vales"
+    } else if lower.contains("mix") || lower == "m" {
+        "mixto"
+    } else {
+        "efectivo"
+    }
+}
+
 fn build_completed_payload(
     s: &SaleTicket,
     items: Vec<SaleItemPayload>,
@@ -169,6 +191,7 @@ fn build_completed_payload(
         .money(conn, "sales", &sref, "payment", s.payment)?
         .unwrap_or(0);
     let change = if payment > total { payment - total } else { 0 };
+    let method = normalize_payment_method(&s.payment_method);
 
     let nota = pos_core::text::clean(&s.notes);
     let sale = serde_json::json!({
@@ -183,12 +206,12 @@ fn build_completed_payload(
         "total_cents": total,
         "paid_cents": payment,
         "change_cents": change,
-        "payment_method": "efectivo",
+        "payment_method": method,
         "note": if s.notes.trim().is_empty() { String::new() } else { nota },
         "status": "cerrada",
     });
     let pago = SalePaymentPayload {
-        method: "efectivo".into(),
+        method: method.into(),
         amount: Cents(payment),
         reference: None,
     };
@@ -209,6 +232,7 @@ fn emit_single_sale(
     clock: &Arc<FixedClock>,
     s: &SaleTicket,
     items: Vec<SaleItemPayload>,
+    actor_id: Option<&str>,
     changes: &mut ChangesTracker,
 ) -> Result<()> {
     let date_ms = s
@@ -237,6 +261,143 @@ fn emit_single_sale(
             .map_err(fail)?,
         ));
     }
-    store.emit_batch(None, events)?;
+    store.emit_batch(actor_id, events)?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::eleventa::{catalog, convert, source};
+
+    #[test]
+    fn importador_preserva_metodo_pago_cajero_secuencia_y_stock_con_codigo_duplicado() {
+        let clock = Arc::new(FixedClock::new(1_700_000_000_000));
+        let mut store = Store::open_memory_with_clock("import-test", clock.clone()).unwrap();
+        let mut changes = ChangesTracker::default();
+        ChangesTracker::init_table(&store.conn).unwrap();
+
+        let prods = vec![
+            source::Product {
+                id: 1,
+                code: "750100".into(),
+                description: "Leche Entera".into(),
+                cost: Some((1500, -2)),
+                price: Some((2200, -2)),
+                dept: None,
+                stock_min: Some(2.0),
+                deleted: false,
+                checked_at: None,
+            },
+            source::Product {
+                id: 2,
+                code: "750100".into(),
+                description: "Leche Deslactosada".into(),
+                cost: Some((1600, -2)),
+                price: Some((2400, -2)),
+                dept: None,
+                stock_min: Some(2.0),
+                deleted: false,
+                checked_at: None,
+            },
+        ];
+        let bals = vec![
+            source::Balance {
+                product_id: 1,
+                quantity: Some(10.0),
+            },
+            source::Balance {
+                product_id: 2,
+                quantity: Some(5.0),
+            },
+        ];
+        let sales = vec![source::SaleTicket {
+            id: 50,
+            folio: 425,
+            total: Some((4400, -2)),
+            payment: Some((4400, -2)),
+            is_open: false,
+            is_cancelled: false,
+            payment_method: "Tarjeta".into(),
+            notes: String::new(),
+            cashier_id: Some(7),
+            date: None,
+        }];
+        let articles = vec![source::SaleTicketArticle {
+            id: 100,
+            ticket_id: 50,
+            product_code: "750100".into(),
+            product_name: "Leche Entera".into(),
+            quantity: Some(2.0),
+            list_price: Some((2200, -2)),
+            unit_price: Some((2200, -2)),
+            total: Some((4400, -2)),
+            profit: Some((1400, -2)),
+        }];
+        let uncancelled = convert::map_uncancelled_sales(&sales, &articles);
+        let code_to_pid = catalog::import_products(
+            &mut store,
+            &clock,
+            &prods,
+            &bals,
+            &HashMap::new(),
+            &HashMap::new(),
+            &uncancelled,
+            &mut changes,
+        )
+        .unwrap();
+        let mut users = HashMap::new();
+        users.insert(7, "CAJERA-ANA".to_string());
+        import_sales(
+            &mut store,
+            &clock,
+            &sales,
+            &articles,
+            &code_to_pid,
+            &users,
+            &mut changes,
+        )
+        .unwrap();
+        convert::sync_sale_seq(&store.conn).unwrap();
+
+        let (method, seq): (String, String) = store
+            .conn
+            .query_row(
+                "SELECT s.payment_method, m.value FROM sales s, meta m WHERE s.id = 'ELV-50' AND m.key = 'sale_seq'",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .unwrap();
+        assert_eq!(method, "tarjeta");
+        assert_eq!(seq, "425");
+
+        let actor: String = store
+            .conn
+            .query_row(
+                "SELECT actor_id FROM events WHERE kind = 'sale.completed' LIMIT 1",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(actor, "CAJERA-ANA");
+
+        let stock_p1: i64 = store
+            .conn
+            .query_row(
+                "SELECT COALESCE(SUM(delta_milli),0) FROM stock_moves WHERE product_id = 'ELV-1'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        let stock_p2: i64 = store
+            .conn
+            .query_row(
+                "SELECT COALESCE(SUM(delta_milli),0) FROM stock_moves WHERE product_id = 'ELV-2'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(stock_p1, 10_000);
+        assert_eq!(stock_p2, 5_000);
+    }
 }

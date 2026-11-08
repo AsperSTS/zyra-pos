@@ -21,7 +21,7 @@ pub const PAYMENT_CREDIT: &str = "fiado";
 pub const PAYMENT_DEPOSIT: &str = "anticipo";
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
-#[serde(rename_all = "camelCase")]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
 pub struct PaymentPartInput {
     pub method: String,
     pub amount_cents: i64,
@@ -29,7 +29,7 @@ pub struct PaymentPartInput {
 }
 
 #[derive(Debug, Clone, Default, Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
 pub struct SaleItemInput {
     pub product_id: Option<String>,
     pub code: Option<String>,
@@ -42,7 +42,7 @@ pub struct SaleItemInput {
 }
 
 #[derive(Debug, Default, Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
 pub struct SaleInput {
     pub items: Vec<SaleItemInput>,
     pub payment_method: String,
