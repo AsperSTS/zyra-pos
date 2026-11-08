@@ -1,6 +1,5 @@
 use serde::{Deserialize, Serialize};
 use std::net::TcpListener;
-use std::time::{SystemTime, UNIX_EPOCH};
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
@@ -26,13 +25,6 @@ pub struct CompatReport {
     pub checks: Vec<CompatCheck>,
     pub overall_status: String,
     pub recommend_light_mode: bool,
-}
-
-fn get_now_ms() -> i64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_millis() as i64)
-        .unwrap_or(0)
 }
 
 pub fn generate_compat_report() -> CompatReport {
@@ -151,7 +143,7 @@ pub fn generate_compat_report() -> CompatReport {
     });
 
     CompatReport {
-        timestamp: get_now_ms(),
+        timestamp: pos_core::now_ms(),
         os_name,
         os_version: "Standard".to_string(),
         ram_mb,

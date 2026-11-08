@@ -36,6 +36,28 @@ pub struct AppState {
     pub current_actor: Mutex<Option<Actor>>,
 }
 
+impl AppState {
+    /// Estado inicial: sin emparejamiento en curso, semáforo desconectado y nadie autenticado.
+    pub fn new(store: Store, data_dir: PathBuf, port: u16, trigger: Sender<SyncTrigger>) -> Self {
+        Self {
+            store: Mutex::new(store),
+            data_dir,
+            port,
+            pairing: Mutex::new(None),
+            replay: Mutex::new(ReplayGuard::default()),
+            trigger,
+            app: OnceLock::new(),
+            link: Mutex::new(link::LinkInfo {
+                state: "offline",
+                detail: String::new(),
+            }),
+            online: Mutex::new(Default::default()),
+            sync_failures: Mutex::new(Default::default()),
+            current_actor: Mutex::new(None),
+        }
+    }
+}
+
 /// Le avisa a la interfaz que los datos cambiaron y debe recargarse.
 pub fn notify_data_changed(state: &AppState) {
     if let Some(app) = state.app.get() {

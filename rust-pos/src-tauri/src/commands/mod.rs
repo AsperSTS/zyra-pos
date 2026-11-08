@@ -1,0 +1,147 @@
+//! Comandos de Tauri, uno por archivo según el dominio. Cada comando deserializa,
+//! llama a `pos-core` y mapea el error; las reglas de negocio viven en el núcleo.
+
+pub mod auth;
+pub mod cash;
+pub mod catalog;
+pub mod customers;
+pub mod pairing;
+pub mod printing;
+pub mod sales;
+pub mod sync;
+pub mod system;
+
+/// Importaciones comunes a todos los archivos de comandos.
+pub(crate) mod prelude {
+    #![allow(unused_imports)]
+    pub(crate) use std::path::PathBuf;
+    pub(crate) use std::sync::mpsc::{self, Receiver};
+    pub(crate) use std::sync::{Arc, Mutex};
+    pub(crate) use std::time::Duration;
+
+    pub(crate) use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
+    pub(crate) use pos_core::now_ms;
+    pub(crate) use pos_core::ops::{
+        self, AdjustStockInput, CustomerInput, LossStockInput, ProductInput, ReceiveStockInput,
+        SaleInput,
+    };
+    pub(crate) use pos_core::{dto, queries, seed, Actor, Store};
+    pub(crate) use rusqlite::{params, Connection};
+    pub(crate) use serde::Deserialize;
+    pub(crate) use serde_json::{json, Value};
+    pub(crate) use tauri::{Emitter, Manager, State};
+
+    pub(crate) use super::current_actor;
+    pub(crate) use crate::error::AppError;
+    pub(crate) use crate::peers::{paired_peer_ids, remember_address, upsert_peer};
+    pub(crate) use crate::state::{lock, notify_data_changed, AppState, SyncTrigger};
+    pub(crate) use crate::sync::*;
+    pub(crate) use crate::{compat, discovery, labels, link, printer, security, server};
+}
+
+use crate::state::{lock, AppState};
+use pos_core::Actor;
+
+/// Usuario autenticado en esta terminal, o el actor de sistema si la sesión venció.
+pub(crate) fn current_actor(state: &AppState) -> Actor {
+    if let Some(actor) = lock(&state.current_actor).as_ref() {
+        let now = pos_core::now_ms();
+        if now.saturating_sub(actor.last_seen_ms) <= pos_core::auth::SESSION_TIMEOUT_MS {
+            return actor.clone();
+        }
+    }
+    Actor::system()
+}
+
+/// Lista de todos los comandos que la interfaz puede invocar.
+pub fn register() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static {
+    tauri::generate_handler![
+        system::bootstrap,
+        auth::needs_initial_setup,
+        auth::initial_setup,
+        auth::list_login_users,
+        auth::login,
+        auth::logout,
+        auth::current_session,
+        auth::reauth_step_up,
+        catalog::list_products,
+        catalog::find_product,
+        catalog::matches_by_code,
+        catalog::list_code_conflicts,
+        catalog::resolve_code_conflict,
+        catalog::list_units,
+        catalog::save_product,
+        catalog::add_stock,
+        catalog::receive_stock,
+        catalog::loss_stock,
+        catalog::adjust_stock,
+        catalog::change_price,
+        catalog::cancel_pending_price,
+        catalog::list_stock_moves,
+        catalog::list_price_changes,
+        sales::create_sale,
+        sales::cancel_sale,
+        sales::quote_cart,
+        sales::save_pending_cart,
+        sales::get_pending_cart,
+        sales::list_sales,
+        sales::get_sale,
+        sales::get_sale_for_return,
+        sales::register_refund,
+        sales::list_refunds,
+        sales::list_orders,
+        sales::get_order,
+        sales::list_orders_due_today,
+        sales::create_order,
+        sales::add_order_deposit,
+        sales::mark_order_ready,
+        sales::deliver_order,
+        sales::cancel_order,
+        sales::list_promotions,
+        sales::create_promotion,
+        sales::end_promotion,
+        sales::set_customer_special_price,
+        customers::list_customers,
+        customers::save_customer,
+        customers::add_payment,
+        cash::cash_status,
+        cash::list_cash_closes,
+        cash::combined_cash_status,
+        cash::open_cash,
+        cash::close_cash,
+        cash::add_cash_move,
+        cash::add_expense,
+        cash::report,
+        customers::list_loans,
+        customers::loan_detail,
+        customers::loan_totals,
+        customers::grant_loan,
+        customers::add_loan_payment,
+        sync::sync_status,
+        pairing::start_pairing,
+        pairing::pair_with,
+        pairing::remove_peer,
+        pairing::revoke_device,
+        pairing::list_quarantine,
+        pairing::resolve_quarantine,
+        sync::sync_now,
+        sync::trigger_sync_all,
+        system::export_backup,
+        system::seed_demo_data,
+        system::rebuild_projections,
+        system::debug_state,
+        sync::rename_device,
+        sync::current_link,
+        system::check_compatibility,
+        printing::print_ticket,
+        printing::get_printer_settings,
+        printing::save_printer_settings,
+        printing::test_printer,
+        printing::print_sale_ticket,
+        printing::open_cash_drawer,
+        catalog::assign_internal_ean13,
+        printing::get_available_label_layouts,
+        printing::generate_labels_pdf,
+        printing::generate_code_sheet_pdf,
+    ]
+}

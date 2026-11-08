@@ -1,0 +1,129 @@
+//! Comandos de customers.
+
+use super::prelude::*;
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct PaymentInput {
+    customer_id: String,
+    amount_cents: i64,
+    method: String,
+    note: String,
+}
+
+#[tauri::command]
+pub(crate) fn list_customers(
+    state: State<'_, Arc<AppState>>,
+    query: String,
+) -> Result<Value, String> {
+    let store = state.store.lock().map_err(|e| e.to_string())?;
+    Ok(json!(queries::list_customers(&store.conn, &query)?))
+}
+
+#[tauri::command]
+pub(crate) fn save_customer(
+    state: State<'_, Arc<AppState>>,
+    input: CustomerInput,
+) -> Result<Value, String> {
+    let mut store = state.store.lock().map_err(|e| e.to_string())?;
+    Ok(ops::upsert_customer(
+        &current_actor(&state),
+        &mut store,
+        input,
+    )?)
+}
+
+#[tauri::command]
+pub(crate) fn add_payment(
+    state: State<'_, Arc<AppState>>,
+    input: PaymentInput,
+) -> Result<Value, String> {
+    let mut store = state.store.lock().map_err(|e| e.to_string())?;
+    Ok(ops::add_payment(
+        &current_actor(&state),
+        &mut store,
+        &input.customer_id,
+        input.amount_cents,
+        &input.method,
+        &input.note,
+    )?)
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct LoanInput {
+    customer_id: String,
+    amount_cents: i64,
+    due_at: Option<i64>,
+    note: String,
+    from_cash: bool,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct LoanPaymentInput {
+    loan_id: String,
+    amount_cents: i64,
+    method: String,
+    note: String,
+    to_cash: bool,
+}
+
+#[tauri::command]
+pub(crate) fn list_loans(
+    state: State<'_, Arc<AppState>>,
+    customer_id: Option<String>,
+) -> Result<Value, String> {
+    let store = state.store.lock().map_err(|e| e.to_string())?;
+    Ok(json!(queries::list_loans(
+        &store.conn,
+        customer_id.as_deref(),
+        now_ms()
+    )?))
+}
+
+#[tauri::command]
+pub(crate) fn loan_detail(state: State<'_, Arc<AppState>>, id: String) -> Result<Value, String> {
+    let store = state.store.lock().map_err(|e| e.to_string())?;
+    Ok(json!(queries::loan_detail(&store.conn, &id, now_ms())?))
+}
+
+#[tauri::command]
+pub(crate) fn loan_totals(state: State<'_, Arc<AppState>>) -> Result<Value, String> {
+    let store = state.store.lock().map_err(|e| e.to_string())?;
+    Ok(queries::loan_totals(&store.conn, now_ms())?)
+}
+
+#[tauri::command]
+pub(crate) fn grant_loan(
+    state: State<'_, Arc<AppState>>,
+    input: LoanInput,
+) -> Result<Value, String> {
+    let mut store = state.store.lock().map_err(|e| e.to_string())?;
+    Ok(ops::grant_loan(
+        &current_actor(&state),
+        &mut store,
+        &input.customer_id,
+        input.amount_cents,
+        input.due_at,
+        &input.note,
+        input.from_cash,
+    )?)
+}
+
+#[tauri::command]
+pub(crate) fn add_loan_payment(
+    state: State<'_, Arc<AppState>>,
+    input: LoanPaymentInput,
+) -> Result<Value, String> {
+    let mut store = state.store.lock().map_err(|e| e.to_string())?;
+    Ok(ops::add_loan_payment(
+        &current_actor(&state),
+        &mut store,
+        &input.loan_id,
+        input.amount_cents,
+        &input.method,
+        &input.note,
+        input.to_cash,
+    )?)
+}
