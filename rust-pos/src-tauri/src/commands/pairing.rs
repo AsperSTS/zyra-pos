@@ -187,6 +187,7 @@ pub(crate) fn revoke_device(
 
 #[tauri::command]
 pub(crate) fn list_quarantine(state: State<'_, Arc<AppState>>) -> Result<Value, String> {
+    require_permission(&state, pos_core::Permission::Configuracion)?;
     let store = state.store.lock().map_err(|e| e.to_string())?;
     let mut stmt = store
         .conn

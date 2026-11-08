@@ -22,12 +22,12 @@ pub(crate) fn initial_setup(
         .map_err(|e| AppError::internal(e.to_string()))?;
     let actor = ops::setup_business(&mut store, input)?;
     *lock(&state.current_actor) = Some(actor.clone());
-    Ok(dto::AuthUser {
-        id: actor.user_id.clone(),
-        name: actor.name.clone(),
-        username: actor.user_id.clone(),
-        role: actor.role.as_str().to_string(),
-    })
+    Ok(dto::AuthUser::new(
+        actor.user_id.clone(),
+        actor.name.clone(),
+        actor.user_id.clone(),
+        actor.role.as_str().to_string(),
+    ))
 }
 
 #[tauri::command]
@@ -42,12 +42,7 @@ pub(crate) fn list_login_users(
     let list = users
         .into_iter()
         .filter(|u| u.active)
-        .map(|u| dto::AuthUser {
-            id: u.id,
-            name: u.name,
-            username: u.username,
-            role: u.role,
-        })
+        .map(|u| dto::AuthUser::new(u.id, u.name, u.username, u.role))
         .collect();
     Ok(list)
 }
@@ -95,20 +90,20 @@ pub(crate) fn login(
     }
 
     let _ = pos_core::auth::record_login_attempt(&store.conn, &user.username, true, now);
-    let role = match user.role.to_lowercase().as_str() {
-        "owner" | "dueño" => pos_core::auth::Role::Owner,
-        "admin" | "administrador" => pos_core::auth::Role::Admin,
-        _ => pos_core::auth::Role::Cashier,
-    };
+    // Un rol desconocido se trata como cajero: el de menos permisos.
+    let role = user
+        .role
+        .parse::<pos_core::auth::Role>()
+        .unwrap_or(pos_core::auth::Role::Cashier);
     let actor = Actor::new(&user.id, &user.name, role, now).with_step_up(now);
     *lock(&state.current_actor) = Some(actor);
 
-    Ok(dto::AuthUser {
-        id: user.id,
-        name: user.name,
-        username: user.username,
-        role: user.role,
-    })
+    Ok(dto::AuthUser::new(
+        user.id,
+        user.name,
+        user.username,
+        user.role,
+    ))
 }
 
 #[tauri::command]
@@ -127,12 +122,12 @@ pub(crate) fn current_session(
         if now.saturating_sub(actor.last_seen_ms) > pos_core::auth::SESSION_TIMEOUT_MS {
             return Ok(None);
         }
-        return Ok(Some(dto::AuthUser {
-            id: actor.user_id.clone(),
-            name: actor.name.clone(),
-            username: actor.user_id.clone(),
-            role: actor.role.as_str().to_string(),
-        }));
+        return Ok(Some(dto::AuthUser::new(
+            actor.user_id.clone(),
+            actor.name.clone(),
+            actor.user_id.clone(),
+            actor.role.as_str().to_string(),
+        )));
     }
     Ok(None)
 }

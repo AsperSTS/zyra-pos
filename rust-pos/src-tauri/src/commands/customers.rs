@@ -1,6 +1,7 @@
 //! Comandos de customers.
 
 use super::prelude::*;
+use super::require_session;
 
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -16,6 +17,7 @@ pub(crate) fn list_customers(
     state: State<'_, Arc<AppState>>,
     query: String,
 ) -> Result<Value, String> {
+    require_session(&state).map_err(|e| e.to_string())?;
     let store = state.store.lock().map_err(|e| e.to_string())?;
     Ok(json!(queries::list_customers(&store.conn, &query)?))
 }
@@ -74,6 +76,7 @@ pub(crate) fn list_loans(
     state: State<'_, Arc<AppState>>,
     customer_id: Option<String>,
 ) -> Result<Value, String> {
+    require_session(&state).map_err(|e| e.to_string())?;
     let store = state.store.lock().map_err(|e| e.to_string())?;
     Ok(json!(queries::list_loans(
         &store.conn,
@@ -84,12 +87,14 @@ pub(crate) fn list_loans(
 
 #[tauri::command]
 pub(crate) fn loan_detail(state: State<'_, Arc<AppState>>, id: String) -> Result<Value, String> {
+    require_session(&state).map_err(|e| e.to_string())?;
     let store = state.store.lock().map_err(|e| e.to_string())?;
     Ok(json!(queries::loan_detail(&store.conn, &id, now_ms())?))
 }
 
 #[tauri::command]
 pub(crate) fn loan_totals(state: State<'_, Arc<AppState>>) -> Result<Value, String> {
+    require_session(&state).map_err(|e| e.to_string())?;
     let store = state.store.lock().map_err(|e| e.to_string())?;
     Ok(queries::loan_totals(&store.conn, now_ms())?)
 }

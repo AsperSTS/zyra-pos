@@ -1,10 +1,11 @@
 //! Comandos de sync.
 
 use super::prelude::*;
-use super::require_permission;
+use super::{require_permission, require_session};
 
 #[tauri::command]
 pub(crate) fn sync_status(state: State<'_, Arc<AppState>>) -> Result<Value, String> {
+    require_session(&state).map_err(|e| e.to_string())?;
     let store = state.store.lock().map_err(|e| e.to_string())?;
     let conflicts: i64 = store
         .conn

@@ -1,6 +1,7 @@
 //! Comandos de sales.
 
 use super::prelude::*;
+use super::require_session;
 
 #[tauri::command]
 pub(crate) fn create_sale(
@@ -35,6 +36,7 @@ pub(crate) fn quote_cart(
     state: State<'_, Arc<AppState>>,
     input: ops::QuoteCartInput,
 ) -> Result<Value, String> {
+    require_session(&state).map_err(|e| e.to_string())?;
     let store = state.store.lock().map_err(|e| e.to_string())?;
     Ok(json!(ops::quote_cart(&store.conn, &input)?))
 }
@@ -46,6 +48,7 @@ pub(crate) fn save_pending_cart(
     name: String,
     cart_json: String,
 ) -> Result<Value, String> {
+    require_session(&state).map_err(|e| e.to_string())?;
     let store = state.store.lock().map_err(|e| e.to_string())?;
     ops::save_pending_cart(&store.conn, slot, &name, &cart_json)?;
     Ok(json!({"ok": true}))
@@ -56,6 +59,7 @@ pub(crate) fn get_pending_cart(
     state: State<'_, Arc<AppState>>,
     slot: i64,
 ) -> Result<Value, String> {
+    require_session(&state).map_err(|e| e.to_string())?;
     let store = state.store.lock().map_err(|e| e.to_string())?;
     Ok(json!(ops::get_pending_cart(&store.conn, slot)?))
 }
@@ -68,6 +72,7 @@ pub(crate) fn list_sales(
     limit: Option<i64>,
     cursor: Option<String>,
 ) -> Result<Value, String> {
+    require_session(&state).map_err(|e| e.to_string())?;
     let store = state.store.lock().map_err(|e| e.to_string())?;
     let lim = limit.unwrap_or(50).clamp(1, 500);
     let (c_time, c_id) = match cursor.as_deref() {
@@ -89,6 +94,7 @@ pub(crate) fn list_sales(
 
 #[tauri::command]
 pub(crate) fn get_sale(state: State<'_, Arc<AppState>>, id: String) -> Result<Value, String> {
+    require_session(&state).map_err(|e| e.to_string())?;
     let store = state.store.lock().map_err(|e| e.to_string())?;
     Ok(json!(queries::get_sale(&store.conn, &id)?))
 }
@@ -98,6 +104,7 @@ pub(crate) fn get_sale_for_return(
     state: State<'_, Arc<AppState>>,
     id: String,
 ) -> Result<Value, String> {
+    require_session(&state).map_err(|e| e.to_string())?;
     let store = state.store.lock().map_err(|e| e.to_string())?;
     Ok(queries::sale_for_return(&store.conn, &id)?)
 }
@@ -117,6 +124,7 @@ pub(crate) fn register_refund(
 
 #[tauri::command]
 pub(crate) fn list_refunds(state: State<'_, Arc<AppState>>, limit: i64) -> Result<Value, String> {
+    require_session(&state).map_err(|e| e.to_string())?;
     let store = state.store.lock().map_err(|e| e.to_string())?;
     Ok(json!(queries::list_refunds(&store.conn, limit)?))
 }
@@ -127,6 +135,7 @@ pub(crate) fn list_orders(
     status: Option<String>,
     kind: Option<String>,
 ) -> Result<Vec<dto::OrderDetail>, String> {
+    require_session(&state).map_err(|e| e.to_string())?;
     let store = state.store.lock().map_err(|e| e.to_string())?;
     Ok(pos_core::queries::list_orders(
         &store.conn,
@@ -141,6 +150,7 @@ pub(crate) fn get_order(
     state: State<'_, Arc<AppState>>,
     order_id: String,
 ) -> Result<Option<dto::OrderDetail>, String> {
+    require_session(&state).map_err(|e| e.to_string())?;
     let store = state.store.lock().map_err(|e| e.to_string())?;
     Ok(pos_core::queries::get_order(&store.conn, &order_id)?)
 }
@@ -151,6 +161,7 @@ pub(crate) fn list_orders_due_today(
     start_ms: i64,
     end_ms: i64,
 ) -> Result<Vec<dto::OrderDetail>, String> {
+    require_session(&state).map_err(|e| e.to_string())?;
     let store = state.store.lock().map_err(|e| e.to_string())?;
     Ok(pos_core::queries::list_orders_due_today(
         &store.conn,
@@ -219,6 +230,7 @@ pub(crate) fn cancel_order(
 pub(crate) fn list_promotions(
     state: State<'_, Arc<AppState>>,
 ) -> Result<Vec<dto::PromotionItem>, String> {
+    require_session(&state).map_err(|e| e.to_string())?;
     let store = state.store.lock().map_err(|e| e.to_string())?;
     Ok(pos_core::queries::list_promotions(&store.conn)?)
 }
@@ -228,6 +240,7 @@ pub(crate) fn create_promotion(
     state: State<'_, Arc<AppState>>,
     input: dto::CreatePromotionInput,
 ) -> Result<Value, String> {
+    require_session(&state).map_err(|e| e.to_string())?;
     let mut store = state.store.lock().map_err(|e| e.to_string())?;
     let res = ops::promotions::create_promotion(&current_actor(&state)?, &mut store, input)?;
     notify_data_changed(&state);

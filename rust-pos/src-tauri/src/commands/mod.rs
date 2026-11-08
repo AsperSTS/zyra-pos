@@ -151,6 +151,20 @@ pub fn register() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static
     ]
 }
 
+/// Exige sesión vigente (y la renueva). Para lecturas de datos del negocio.
+pub(crate) fn require_session(state: &AppState) -> Result<(), pos_core::CoreError> {
+    current_actor(state).map(|_| ())
+}
+
+/// Igual que `require_permission`, para comandos cuyo error es `AppError` (conserva el código estable).
+pub(crate) fn authorize(
+    state: &AppState,
+    permission: pos_core::Permission,
+) -> Result<(), pos_core::CoreError> {
+    let actor = current_actor(state)?;
+    pos_core::auth::require(&actor, permission)
+}
+
 /// Exige sesión vigente y el permiso dado (R47, R59). Para comandos que devuelven `String` como error.
 pub(crate) fn require_permission(
     state: &AppState,
@@ -237,5 +251,71 @@ mod tests {
         *lock(&state.current_actor) = Some(Actor::system());
         assert!(require_permission(&state, pos_core::Permission::VerReportes).is_ok());
         assert!(require_permission(&state, pos_core::Permission::Configuracion).is_ok());
+    }
+
+    /// Comandos que se pueden usar sin sesión o que validan la sesión por su cuenta.
+    /// Cualquier comando nuevo que no esté aquí debe exigir sesión o permiso.
+    const SIN_SESION: &[&str] = &[
+        // Flujo de entrada: todavía no hay sesión.
+        "needs_initial_setup",
+        "initial_setup",
+        "list_login_users",
+        "login",
+        "logout",
+        "current_session",
+        // Valida la sesión por su cuenta (necesita el actor para renovar el paso de PIN).
+        "reauth_step_up",
+        // Un teléfono nuevo se empareja antes de tener usuarios; la clave sale del QR del otro equipo.
+        "pair_with",
+        // No leen ni escriben datos del negocio.
+        "get_available_label_layouts",
+        "check_compatibility",
+        "current_link",
+        "trigger_sync_all",
+        "sync_now",
+    ];
+
+    // R47, R59: ningún comando de datos queda sin validar la sesión
+    #[test]
+    fn todo_comando_exige_sesion_o_esta_en_la_lista_de_excepciones() {
+        let fuentes = [
+            include_str!("auth.rs"),
+            include_str!("cash.rs"),
+            include_str!("catalog.rs"),
+            include_str!("customers.rs"),
+            include_str!("pairing.rs"),
+            include_str!("printing.rs"),
+            include_str!("sales.rs"),
+            include_str!("sync.rs"),
+            include_str!("system.rs"),
+        ];
+        let marcas = [
+            "current_actor(",
+            "require_session(",
+            "require_permission(",
+            "authorize(",
+        ];
+        let mut sin_validar = Vec::new();
+        for fuente in fuentes {
+            for bloque in fuente.split("#[tauri::command]").skip(1) {
+                let nombre = bloque
+                    .split("fn ")
+                    .nth(1)
+                    .and_then(|r| r.split('(').next())
+                    .unwrap_or("?")
+                    .trim()
+                    .to_string();
+                // El cuerpo llega hasta el siguiente comando; basta con buscar la marca.
+                if !marcas.iter().any(|m| bloque.contains(m))
+                    && !SIN_SESION.contains(&nombre.as_str())
+                {
+                    sin_validar.push(nombre);
+                }
+            }
+        }
+        assert!(
+            sin_validar.is_empty(),
+            "comandos sin sesión ni permiso: {sin_validar:?}"
+        );
     }
 }

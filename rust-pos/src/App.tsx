@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState, useMemo } from "react";
 import {
   AlertTriangle,
   BarChart3,
@@ -30,15 +30,16 @@ import { SettingsScreen } from "./features/settings";
 
 type Tab = "vender" | "inventario" | "pedidos" | "promociones" | "clientes" | "caja" | "reportes" | "ajustes";
 
-const NAV: { id: Tab; label: string; short: string; icon: typeof ShoppingCart }[] = [
-  { id: "vender", label: "Vender", short: "Vender", icon: ShoppingCart },
-  { id: "inventario", label: "Inventario", short: "Stock", icon: Package },
-  { id: "pedidos", label: "Pedidos", short: "Pedidos", icon: ClipboardList },
-  { id: "promociones", label: "Promociones", short: "Promos", icon: Tag },
-  { id: "clientes", label: "Clientes", short: "Clientes", icon: Users },
-  { id: "caja", label: "Caja", short: "Caja", icon: Wallet },
-  { id: "reportes", label: "Reportes", short: "Reportes", icon: BarChart3 },
-  { id: "ajustes", label: "Ajustes", short: "Ajustes", icon: SettingsIcon },
+/** `needs` es el permiso del rol que habilita la pantalla (solo para mostrarla; el backend valida de nuevo). */
+const NAV: { id: Tab; label: string; short: string; icon: typeof ShoppingCart; needs: string }[] = [
+  { id: "vender", label: "Vender", short: "Vender", icon: ShoppingCart, needs: "vender" },
+  { id: "inventario", label: "Inventario", short: "Stock", icon: Package, needs: "alta_rapida_producto" },
+  { id: "pedidos", label: "Pedidos", short: "Pedidos", icon: ClipboardList, needs: "vender" },
+  { id: "promociones", label: "Promociones", short: "Promos", icon: Tag, needs: "cambiar_precio" },
+  { id: "clientes", label: "Clientes", short: "Clientes", icon: Users, needs: "vender" },
+  { id: "caja", label: "Caja", short: "Caja", icon: Wallet, needs: "abrir_caja" },
+  { id: "reportes", label: "Reportes", short: "Reportes", icon: BarChart3, needs: "ver_reportes" },
+  { id: "ajustes", label: "Ajustes", short: "Ajustes", icon: SettingsIcon, needs: "configuracion" },
 ];
 
 export default function App() {
@@ -60,19 +61,41 @@ export default function App() {
     }
   }, []);
 
+  const userId = user?.id ?? null;
+
+  // Los datos del negocio se piden solo con sesión: antes del PIN no se lee nada.
   useEffect(() => {
+    if (!userId) {
+      setData(null);
+      setLoading(false);
+      return;
+    }
+    setLoading(true);
     void load();
-  }, [load]);
+  }, [userId, load]);
 
   // Cuando llegan cambios de otro equipo, la pantalla se recarga sola.
   useEffect(() => {
+    if (!userId) return;
     const unlisten = listen("data-changed", () => {
       void load();
     });
     return () => {
       void unlisten.then((stop) => stop());
     };
-  }, [load]);
+  }, [userId, load]);
+
+  // Solo se muestran las pantallas que el rol puede usar.
+  const nav = useMemo(
+    () => NAV.filter((item) => user?.permissions.includes(item.needs) ?? false),
+    [user],
+  );
+  useEffect(() => {
+    const first = nav[0];
+    if (first && !nav.some((item) => item.id === tab)) {
+      setTab(first.id);
+    }
+  }, [nav, tab]);
 
   // T4.5: Al volver a primer plano (especialmente en Android), forzar sincronización con los pares.
   useEffect(() => {
@@ -158,7 +181,7 @@ export default function App() {
           </div>
 
           <nav className="flex-1 space-y-1 px-3">
-            {NAV.map(({ id, label, icon: Icon }) => (
+            {nav.map(({ id, label, icon: Icon }) => (
               <button
                 key={id}
                 onClick={() => setTab(id)}
@@ -258,8 +281,8 @@ export default function App() {
 
         {/* Navegación móvil */}
         <nav className="safe-bottom fixed inset-x-0 bottom-0 z-30 border-t border-line bg-surface/95 backdrop-blur md:hidden">
-          <div className="grid grid-cols-7">
-            {NAV.map(({ id, short, icon: Icon }) => (
+          <div className="grid" style={{ gridTemplateColumns: `repeat(${nav.length}, minmax(0, 1fr))` }}>
+            {nav.map(({ id, short, icon: Icon }) => (
               <button
                 key={id}
                 onClick={() => setTab(id)}

@@ -1,6 +1,7 @@
 //! Comandos de catalog.
 
 use super::prelude::*;
+use super::require_session;
 
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -19,6 +20,7 @@ pub(crate) fn list_products(
     limit: Option<i64>,
     cursor: Option<String>,
 ) -> Result<Value, String> {
+    require_session(&state).map_err(|e| e.to_string())?;
     let store = state.store.lock().map_err(|e| e.to_string())?;
     let q = query.unwrap_or_default();
     let include_inactive = all.unwrap_or(false);
@@ -42,6 +44,7 @@ pub(crate) fn list_products(
 
 #[tauri::command]
 pub(crate) fn find_product(state: State<'_, Arc<AppState>>, code: String) -> Result<Value, String> {
+    require_session(&state).map_err(|e| e.to_string())?;
     let store = state.store.lock().map_err(|e| e.to_string())?;
     Ok(json!(queries::find_product(&store.conn, &code)?))
 }
@@ -51,6 +54,7 @@ pub(crate) fn matches_by_code(
     state: State<'_, Arc<AppState>>,
     code: String,
 ) -> Result<Value, String> {
+    require_session(&state).map_err(|e| e.to_string())?;
     let store = state.store.lock().map_err(|e| e.to_string())?;
     Ok(json!(queries::matches_by_code(&store.conn, &code)?))
 }
@@ -157,6 +161,7 @@ pub(crate) fn list_stock_moves(
     product_id: Option<String>,
     limit: i64,
 ) -> Result<Value, String> {
+    require_session(&state).map_err(|e| e.to_string())?;
     let store = state.store.lock().map_err(|e| e.to_string())?;
     Ok(json!(pos_core::queries::list_stock_moves(
         &store.conn,
@@ -171,6 +176,7 @@ pub(crate) fn list_price_changes(
     product_id: Option<String>,
     limit: i64,
 ) -> Result<Value, String> {
+    require_session(&state).map_err(|e| e.to_string())?;
     let store = state.store.lock().map_err(|e| e.to_string())?;
     Ok(json!(pos_core::queries::list_price_changes(
         &store.conn,
@@ -181,6 +187,7 @@ pub(crate) fn list_price_changes(
 
 #[tauri::command]
 pub(crate) fn list_code_conflicts(state: State<'_, Arc<AppState>>) -> Result<Value, String> {
+    require_session(&state).map_err(|e| e.to_string())?;
     let store = state.store.lock().map_err(|e| e.to_string())?;
     Ok(json!(pos_core::queries::list_code_conflicts(&store.conn)?))
 }
@@ -202,6 +209,7 @@ pub(crate) fn resolve_code_conflict(
 
 #[tauri::command]
 pub(crate) fn list_units(state: State<'_, Arc<AppState>>) -> Result<Value, String> {
+    require_session(&state).map_err(|e| e.to_string())?;
     let store = state.store.lock().map_err(|e| e.to_string())?;
     Ok(json!(pos_core::queries::list_units(&store.conn)?))
 }

@@ -1,9 +1,11 @@
 //! Comandos de system.
 
 use super::prelude::*;
+use super::require_session;
 
 #[tauri::command]
 pub(crate) fn bootstrap(state: State<'_, Arc<AppState>>) -> Result<Value, String> {
+    require_session(&state).map_err(|e| e.to_string())?;
     let store = state.store.lock().map_err(|e| e.to_string())?;
     let mut value = queries::bootstrap(&store.conn, &store.device_id)?;
     value["device"] = json!({
