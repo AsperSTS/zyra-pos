@@ -7,6 +7,9 @@ use uuid::Uuid;
 
 use crate::auth::{self, Actor, Permission};
 use crate::error::{CoreError, Result};
+use crate::events::payloads::{
+    CreditInstallmentPayload, CreditOpenedPayload, CreditPaymentPayload,
+};
 use crate::events::{EventKind, NewEvent};
 use crate::money::{split_installments, Cents};
 use crate::now_ms;
@@ -80,15 +83,19 @@ pub fn create_flexible_credit(
 
     let event = NewEvent {
         kind: EventKind::CreditOpened.into(),
-        payload: json!({
-            "credit_id": credit_id,
-            "customer_id": input.customer_id,
-            "term_type": TERM_FLEXIBLE,
-            "principal_cents": input.amount_cents,
-            "down_payment_cents": 0,
-            "installments_count": 1,
-            "notes": notes.trim(),
-        }),
+        payload: serde_json::to_value(CreditOpenedPayload {
+            credit_id: credit_id.clone(),
+            customer_id: input.customer_id.clone(),
+            sale_id: None,
+            term_type: TERM_FLEXIBLE.to_string(),
+            principal_cents: Cents(input.amount_cents),
+            down_payment_cents: Cents(0),
+            installments_count: 1,
+            frequency: FREQ_BIWEEKLY.to_string(),
+            item_description: String::new(),
+            notes: notes.trim().to_string(),
+            installments: Vec::new(),
+        })?,
     };
 
     store.emit_batch(Some(&actor.user_id), vec![event])?;
@@ -100,7 +107,7 @@ fn build_installments(
     count: u32,
     freq: &str,
     start_date: i64,
-) -> Result<Vec<Value>> {
+) -> Result<Vec<CreditInstallmentPayload>> {
     let parts = split_installments(Cents(financed), count)?;
     let mut installments = Vec::with_capacity(parts.len());
     const DAY_MS: i64 = 86_400_000;
@@ -112,11 +119,11 @@ fn build_installments(
             FREQ_MONTHLY => start_date + step * 30 * DAY_MS,
             _ => start_date + step * 15 * DAY_MS,
         };
-        installments.push(json!({
-            "installment_num": (idx + 1) as i64,
-            "due_date": due_date,
-            "amount_cents": amt.0,
-        }));
+        installments.push(CreditInstallmentPayload {
+            installment_num: (idx + 1) as i64,
+            due_date,
+            amount_cents: amt,
+        });
     }
     Ok(installments)
 }
@@ -160,19 +167,19 @@ pub fn create_fixed_credit(
 
     let mut batch = vec![NewEvent {
         kind: EventKind::CreditOpened.into(),
-        payload: json!({
-            "credit_id": credit_id,
-            "customer_id": input.customer_id,
-            "sale_id": input.sale_id,
-            "term_type": TERM_FIXED,
-            "principal_cents": financed,
-            "down_payment_cents": down_payment,
-            "installments_count": input.installment_count,
-            "frequency": freq,
-            "item_description": input.item_description.unwrap_or_default(),
-            "notes": input.notes.unwrap_or_default(),
-            "installments": installments,
-        }),
+        payload: serde_json::to_value(CreditOpenedPayload {
+            credit_id: credit_id.clone(),
+            customer_id: input.customer_id.clone(),
+            sale_id: input.sale_id.clone(),
+            term_type: TERM_FIXED.to_string(),
+            principal_cents: Cents(financed),
+            down_payment_cents: Cents(down_payment),
+            installments_count: input.installment_count,
+            frequency: freq,
+            item_description: input.item_description.unwrap_or_default(),
+            notes: input.notes.unwrap_or_default(),
+            installments,
+        })?,
     }];
 
     if down_payment > 0 {
@@ -213,15 +220,19 @@ pub fn create_loan_credit(
     let credit_id = format!("crd_{}", Uuid::now_v7());
     let mut batch = vec![NewEvent {
         kind: EventKind::CreditOpened.into(),
-        payload: json!({
-            "credit_id": credit_id,
-            "customer_id": input.customer_id,
-            "term_type": TERM_LOAN,
-            "principal_cents": input.amount_cents,
-            "down_payment_cents": 0,
-            "installments_count": 1,
-            "notes": input.notes.unwrap_or_default(),
-        }),
+        payload: serde_json::to_value(CreditOpenedPayload {
+            credit_id: credit_id.clone(),
+            customer_id: input.customer_id.clone(),
+            sale_id: None,
+            term_type: TERM_LOAN.to_string(),
+            principal_cents: Cents(input.amount_cents),
+            down_payment_cents: Cents(0),
+            installments_count: 1,
+            frequency: FREQ_BIWEEKLY.to_string(),
+            item_description: String::new(),
+            notes: input.notes.unwrap_or_default(),
+            installments: Vec::new(),
+        })?,
     }];
 
     if input.from_cash {
@@ -273,15 +284,15 @@ fn build_payment_batch(
         0,
         NewEvent {
             kind: EventKind::CreditPayment.into(),
-            payload: json!({
-                "payment_id": payment_id,
-                "credit_id": input.credit_id,
-                "customer_id": cust_id,
-                "amount_cents": input.amount_cents,
-                "cash_session_id": session_id,
-                "method": method,
-                "note": input.note.clone().unwrap_or_default(),
-            }),
+            payload: serde_json::to_value(CreditPaymentPayload {
+                payment_id: payment_id.to_string(),
+                credit_id: input.credit_id.clone(),
+                customer_id: cust_id.to_string(),
+                amount_cents: Cents(input.amount_cents),
+                cash_session_id: session_id,
+                method: method.to_string(),
+                note: input.note.clone().unwrap_or_default(),
+            })?,
         },
     );
     Ok(batch)

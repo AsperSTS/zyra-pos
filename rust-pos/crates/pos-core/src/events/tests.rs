@@ -68,6 +68,7 @@ fn ida_y_vuelta_json_usuarios_y_sesion() {
         user_id: "usr_1".into(),
         device_id: "dev_1".into(),
         started_at: 1700000000000,
+        method: "pin".into(),
     };
     let s5 = serde_json::to_string(&p5).unwrap();
     let d5: AuthSessionStartedPayload = serde_json::from_str(&s5).unwrap();
@@ -326,9 +327,18 @@ fn ida_y_vuelta_json_clientes_y_credito() {
         credit_id: "cred_1".into(),
         customer_id: "c_1".into(),
         sale_id: Some("sale_123".into()),
+        term_type: "plazos".into(),
         principal_cents: Cents(10000),
+        down_payment_cents: Cents(0),
         installments_count: 4,
-        notes: Some("4 pagos quincenales".into()),
+        frequency: "quincenal".into(),
+        item_description: String::new(),
+        notes: "4 pagos quincenales".into(),
+        installments: vec![CreditInstallmentPayload {
+            installment_num: 1,
+            due_date: 1700000000000,
+            amount_cents: Cents(2500),
+        }],
     };
     let s2 = serde_json::to_string(&p2).unwrap();
     let d2: CreditOpenedPayload = serde_json::from_str(&s2).unwrap();
@@ -341,7 +351,7 @@ fn ida_y_vuelta_json_clientes_y_credito() {
         amount_cents: Cents(2500),
         cash_session_id: Some("ses_1".into()),
         method: "cash".into(),
-        note: None,
+        note: String::new(),
     };
     let s3 = serde_json::to_string(&p3).unwrap();
     let d3: CreditPaymentPayload = serde_json::from_str(&s3).unwrap();

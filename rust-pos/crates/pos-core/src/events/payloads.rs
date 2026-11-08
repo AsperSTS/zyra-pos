@@ -51,6 +51,8 @@ pub struct AuthSessionStartedPayload {
     pub user_id: String,
     pub device_id: String,
     pub started_at: i64,
+    /// Cómo entró: `pin` o `sensor` (R59, R64).
+    pub method: String,
 }
 
 // ==========================================
@@ -310,9 +312,22 @@ pub struct CreditOpenedPayload {
     pub credit_id: String,
     pub customer_id: String,
     pub sale_id: Option<String>,
+    /// `flexible`, `plazos` o `prestamo` (R41–R46).
+    pub term_type: String,
     pub principal_cents: Cents,
+    pub down_payment_cents: Cents,
     pub installments_count: u32,
-    pub notes: Option<String>,
+    pub frequency: String,
+    pub item_description: String,
+    pub notes: String,
+    pub installments: Vec<CreditInstallmentPayload>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CreditInstallmentPayload {
+    pub installment_num: i64,
+    pub due_date: i64,
+    pub amount_cents: Cents,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -323,7 +338,7 @@ pub struct CreditPaymentPayload {
     pub amount_cents: Cents,
     pub cash_session_id: Option<String>,
     pub method: String,
-    pub note: Option<String>,
+    pub note: String,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

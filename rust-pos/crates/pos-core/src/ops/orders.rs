@@ -15,6 +15,7 @@ use crate::dto::{
 };
 use crate::error::{CoreError, Result};
 use crate::events::payloads::{
+    CreditOpenedPayload, CreditPaymentPayload,
     OrderCancelledPayload, OrderCreatedPayload, OrderDeliveredPayload, OrderDepositAddedPayload,
     OrderItemPayload, OrderReadyPayload, SaleCompletedPayload, SaleItemPayload, SalePaymentPayload,
 };
@@ -498,28 +499,31 @@ fn build_cancel_events(
             let credit_id = Uuid::now_v7().to_string();
             batch.push(NewEvent {
                 kind: EventKind::CreditOpened.into(),
-                payload: json!({
-                    "credit_id": credit_id,
-                    "customer_id": order.customer_id,
-                    "term_type": "flexible",
-                    "principal_cents": 0,
-                    "down_payment_cents": dep,
-                    "installments_count": 1,
-                    "frequency": "quincenal",
-                    "item_description": format!("Saldo a favor por cancelación pedido {}", order.id),
-                    "notes": reason,
-                }),
+                payload: serde_json::to_value(CreditOpenedPayload {
+                    credit_id: credit_id.clone(),
+                    customer_id: order.customer_id.clone(),
+                    sale_id: None,
+                    term_type: "flexible".to_string(),
+                    principal_cents: Cents(0),
+                    down_payment_cents: Cents(dep),
+                    installments_count: 1,
+                    frequency: "quincenal".to_string(),
+                    item_description: format!("Saldo a favor por cancelación pedido {}", order.id),
+                    notes: reason.to_string(),
+                    installments: Vec::new(),
+                })?,
             });
             batch.push(NewEvent {
                 kind: EventKind::CreditPayment.into(),
-                payload: json!({
-                    "payment_id": Uuid::now_v7().to_string(),
-                    "credit_id": credit_id,
-                    "customer_id": order.customer_id,
-                    "amount_cents": dep,
-                    "method": "anticipo",
-                    "note": format!("Abono saldo a favor cancelación pedido {}", order.id),
-                }),
+                payload: serde_json::to_value(CreditPaymentPayload {
+                    payment_id: Uuid::now_v7().to_string(),
+                    credit_id,
+                    customer_id: order.customer_id.clone(),
+                    amount_cents: Cents(dep),
+                    cash_session_id: None,
+                    method: "anticipo".to_string(),
+                    note: format!("Abono saldo a favor cancelación pedido {}", order.id),
+                })?,
             });
         }
     }

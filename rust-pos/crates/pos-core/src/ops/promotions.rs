@@ -57,11 +57,11 @@ pub fn create_promotion(
                 for pid in &input.product_ids {
                     events.push(NewEvent {
                         kind: EventKind::CustomerPriceSet.into(),
-                        payload: json!({
-                            "customer_id": cid,
-                            "product_id": pid,
-                            "special_price_cents": sp,
-                        }),
+                        payload: serde_json::to_value(CustomerPriceSetPayload {
+                            customer_id: cid.to_string(),
+                            product_id: pid.clone(),
+                            special_price_cents: Cents(sp),
+                        })?,
                     });
                 }
             }

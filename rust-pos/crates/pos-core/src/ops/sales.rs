@@ -8,6 +8,7 @@ use uuid::Uuid;
 use crate::auth::{self, Actor, Permission};
 use crate::error::{CoreError, Result};
 use crate::events::{EventKind, NewEvent};
+use crate::events::payloads::CreditOpenedPayload;
 use crate::money::{allocate, line_total, Cents, Milli};
 use crate::store::Store;
 
@@ -392,13 +393,19 @@ fn build_sale_batch(
         })?;
         batch.push(NewEvent {
             kind: EventKind::CreditOpened.into(),
-            payload: json!({
-                "credit_id": format!("ln_{}", Uuid::now_v7()),
-                "customer_id": customer_id,
-                "principal_cents": fiado,
-                "notes": format!("Venta folio {}", folio),
-                "sale_id": sale_id,
-            }),
+            payload: serde_json::to_value(CreditOpenedPayload {
+                credit_id: format!("ln_{}", Uuid::now_v7()),
+                customer_id: customer_id.to_string(),
+                sale_id: Some(sale_id.to_string()),
+                term_type: "flexible".to_string(),
+                principal_cents: Cents(fiado),
+                down_payment_cents: Cents(0),
+                installments_count: 1,
+                frequency: "quincenal".to_string(),
+                item_description: String::new(),
+                notes: format!("Venta folio {}", folio),
+                installments: Vec::new(),
+            })?,
         });
     }
     Ok(batch)

@@ -8,6 +8,7 @@ use crate::auth::{
     self, format_pin_hash, hash_pin, validate_pin, verify_pin, Actor, Permission, Role,
 };
 use crate::error::{CoreError, Result};
+use crate::events::payloads::AuthSessionStartedPayload;
 use crate::events::{EventKind, NewEvent};
 use crate::queries::users as user_queries;
 use crate::store::Store;
@@ -59,12 +60,13 @@ pub fn setup_initial_owner(
             },
             NewEvent {
                 kind: EventKind::AuthSessionStarted.into(),
-                payload: json!({
-                    "session_id": session_id,
-                    "user_id": user_id,
-                    "device_id": store.device_id,
-                    "started_at": now,
-                }),
+                payload: serde_json::to_value(AuthSessionStartedPayload {
+                    session_id,
+                    user_id: user_id.clone(),
+                    device_id: store.device_id.clone(),
+                    started_at: now,
+                    method: "pin".to_string(),
+                })?,
             },
         ],
     )?;
@@ -310,13 +312,13 @@ fn start_session(
         Some(&u.id),
         vec![NewEvent {
             kind: EventKind::AuthSessionStarted.into(),
-            payload: json!({
-                "session_id": session_id,
-                "user_id": u.id,
-                "device_id": device_id,
-                "started_at": now,
-                "method": method,
-            }),
+            payload: serde_json::to_value(AuthSessionStartedPayload {
+                session_id,
+                user_id: u.id.clone(),
+                device_id: device_id.to_string(),
+                started_at: now,
+                method: method.to_string(),
+            })?,
         }],
     )?;
 

@@ -28,9 +28,34 @@ pub fn upcast(kind: &str, _schema_ver: i32, payload: Value) -> Value {
                 mapa.insert("sale".to_string(), Value::Object(cabecera));
             }
         }
+        "credit.opened" => {
+            // Eventos viejos omitían campos; se completan con los mismos valores
+            // que la proyección usaba por omisión, así el estado no cambia.
+            por_defecto(&mut mapa, "term_type", Value::from("flexible"));
+            por_defecto(&mut mapa, "down_payment_cents", Value::from(0));
+            por_defecto(&mut mapa, "installments_count", Value::from(1));
+            por_defecto(&mut mapa, "frequency", Value::from("quincenal"));
+            por_defecto(&mut mapa, "item_description", Value::from(""));
+            por_defecto(&mut mapa, "notes", Value::from(""));
+            por_defecto(&mut mapa, "installments", Value::Array(Vec::new()));
+            mapa.entry("sale_id").or_insert(Value::Null);
+        }
+        "credit.payment" => {
+            por_defecto(&mut mapa, "method", Value::from("efectivo"));
+            por_defecto(&mut mapa, "note", Value::from(""));
+            mapa.entry("cash_session_id").or_insert(Value::Null);
+        }
+        "auth.session_started" => por_defecto(&mut mapa, "method", Value::from("pin")),
         _ => {}
     }
     Value::Object(mapa)
+}
+
+/// Pone `valor` si el campo falta o es `null`.
+fn por_defecto(mapa: &mut Map<String, Value>, clave: &str, valor: Value) {
+    if mapa.get(clave).is_none_or(Value::is_null) {
+        mapa.insert(clave.to_string(), valor);
+    }
 }
 
 /// Forma plana de `sale.completed` (struct tipado) → objeto `sale` que lee la proyección.
