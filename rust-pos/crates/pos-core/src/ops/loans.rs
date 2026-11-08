@@ -109,7 +109,7 @@ pub fn add_payment(
                 "in",
                 &format!("Abono de cliente: {customer_id}"),
                 now,
-            ));
+            )?);
         }
     }
 
@@ -178,7 +178,7 @@ pub fn grant_loan(
             "out",
             &format!("Préstamo a {customer_name}"),
             now,
-        ));
+        )?);
     }
 
     store.emit_batch(Some(&actor.user_id), events)?;
@@ -258,7 +258,7 @@ pub fn add_loan_payment(
             "in",
             &format!("Abono de préstamo: {customer_name}"),
             now,
-        ));
+        )?);
     }
 
     store.emit_batch(Some(&actor.user_id), events)?;

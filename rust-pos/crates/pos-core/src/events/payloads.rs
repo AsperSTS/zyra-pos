@@ -360,6 +360,7 @@ pub struct CashOpenedPayload {
     pub cashier_id: String,
     pub initial_cents: Cents,
     pub opened_at: i64,
+    pub note: String,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -367,10 +368,11 @@ pub struct CashClosedPayload {
     pub session_id: String,
     pub closed_by: String,
     pub closed_at: i64,
-    pub declared_cents: Cents,
+    /// `None` = cierre sin conteo (R38).
+    pub declared_cents: Option<Cents>,
     pub expected_cents: Cents,
     pub difference_cents: Cents,
-    pub note: Option<String>,
+    pub note: String,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

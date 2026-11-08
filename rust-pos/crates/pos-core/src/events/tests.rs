@@ -376,6 +376,7 @@ fn ida_y_vuelta_json_caja_gastos_y_configuracion() {
         cashier_id: "usr_1".into(),
         initial_cents: Cents(50000),
         opened_at: 1700000000000,
+        note: String::new(),
     };
     let s1 = serde_json::to_string(&p1).unwrap();
     let d1: CashOpenedPayload = serde_json::from_str(&s1).unwrap();
@@ -385,10 +386,10 @@ fn ida_y_vuelta_json_caja_gastos_y_configuracion() {
         session_id: "ses_1".into(),
         closed_by: "usr_1".into(),
         closed_at: 1700030000000,
-        declared_cents: Cents(85000),
+        declared_cents: Some(Cents(85000)),
         expected_cents: Cents(85000),
         difference_cents: Cents(0),
-        note: None,
+        note: String::new(),
     };
     let s2 = serde_json::to_string(&p2).unwrap();
     let d2: CashClosedPayload = serde_json::from_str(&s2).unwrap();

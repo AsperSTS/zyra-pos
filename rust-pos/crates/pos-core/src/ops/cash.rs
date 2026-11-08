@@ -6,6 +6,7 @@ use uuid::Uuid;
 
 use crate::auth::{self, Actor, Permission};
 use crate::error::{CoreError, Result};
+use crate::events::payloads::{CashClosedPayload, CashMovedPayload, CashOpenedPayload};
 use crate::events::{EventKind, NewEvent};
 use crate::money::Cents;
 use crate::store::Store;
@@ -34,15 +35,13 @@ pub fn open_cash(
         Some(&actor.user_id),
         vec![NewEvent {
             kind: EventKind::CashOpened.into(),
-            payload: json!({
-                "session": {
-                    "id": session_id,
-                    "device_id": store.device_id,
-                    "opened_at": opened_at,
-                    "opening_cents": opening_cents,
-                    "note": note,
-                }
-            }),
+            payload: serde_json::to_value(CashOpenedPayload {
+                session_id: session_id.clone(),
+                cashier_id: actor.user_id.clone(),
+                initial_cents: Cents(opening_cents),
+                opened_at,
+                note: note.to_string(),
+            })?,
         }],
     )?;
 
@@ -96,15 +95,15 @@ pub fn close_cash(
         Some(&actor.user_id),
         vec![NewEvent {
             kind: EventKind::CashClosed.into(),
-            payload: json!({
-                "session_id": session_id,
-                "closed_at": closed_at,
-                "counted_cents": counted.map(|c| c.0),
-                "expected_cents": expected,
-                "difference_cents": difference,
-                "uncounted": uncounted,
-                "note": note,
-            }),
+            payload: serde_json::to_value(CashClosedPayload {
+                session_id: session_id.clone(),
+                closed_by: actor.user_id.clone(),
+                closed_at,
+                declared_cents: counted,
+                expected_cents: Cents(expected),
+                difference_cents: Cents(difference),
+                note: note.to_string(),
+            })?,
         }],
     )?;
 
@@ -148,15 +147,14 @@ pub fn add_cash_move(
         Some(&actor.user_id),
         vec![NewEvent {
             kind: EventKind::CashMoved.into(),
-            payload: json!({
-                "id": move_id,
-                "session_id": session_id,
-                "kind": kind,
-                "amount_cents": amount_cents,
-                "reason": reason.trim(),
-                "created_at": store.clock.now_ms(),
-                "device_id": store.device_id,
-            }),
+            payload: serde_json::to_value(CashMovedPayload {
+                move_id: move_id.clone(),
+                session_id,
+                kind: kind.to_string(),
+                amount_cents: Cents(amount_cents),
+                reason: reason.trim().to_string(),
+                authorized_by: None,
+            })?,
         }],
     )?;
 
@@ -203,20 +201,19 @@ pub(crate) fn cash_effect(
     amount_cents: i64,
     kind: &str,
     reason: &str,
-    now_ms: i64,
-) -> NewEvent {
-    NewEvent {
+    _now_ms: i64,
+) -> Result<NewEvent> {
+    Ok(NewEvent {
         kind: EventKind::CashMoved.into(),
-        payload: json!({
-            "id": Uuid::now_v7().to_string(),
-            "session_id": session_id,
-            "kind": kind,
-            "amount_cents": amount_cents,
-            "reason": reason,
-            "created_at": now_ms,
-            "device_id": device_id,
-        }),
-    }
+        payload: serde_json::to_value(CashMovedPayload {
+            move_id: Uuid::now_v7().to_string(),
+            session_id: session_id.to_string(),
+            kind: kind.to_string(),
+            amount_cents: Cents(amount_cents),
+            reason: reason.to_string(),
+            authorized_by: None,
+        })?,
+    })
 }
 
 pub fn open_session(store: &Store) -> Result<Option<(String, i64, i64)>> {

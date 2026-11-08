@@ -28,6 +28,29 @@ pub fn upcast(kind: &str, _schema_ver: i32, payload: Value) -> Value {
                 mapa.insert("sale".to_string(), Value::Object(cabecera));
             }
         }
+        "cash.opened" => {
+            // Forma anterior: objeto anidado `session`.
+            if let Some(Value::Object(s)) = mapa.remove("session") {
+                mapa.insert("session_id".into(), s.get("id").cloned().unwrap_or(Value::Null));
+                mapa.insert(
+                    "initial_cents".into(),
+                    s.get("opening_cents").cloned().unwrap_or(Value::from(0)),
+                );
+                if let Some(v) = s.get("opened_at") {
+                    mapa.insert("opened_at".into(), v.clone());
+                }
+                if let Some(v) = s.get("note") {
+                    mapa.insert("note".into(), v.clone());
+                }
+            }
+            por_defecto(&mut mapa, "note", Value::from(""));
+        }
+        "cash.closed" => {
+            renombrar(&mut mapa, "counted_cents", "declared_cents");
+            mapa.remove("uncounted");
+            por_defecto(&mut mapa, "note", Value::from(""));
+            mapa.entry("declared_cents").or_insert(Value::Null);
+        }
         "credit.opened" => {
             // Eventos viejos omitían campos; se completan con los mismos valores
             // que la proyección usaba por omisión, así el estado no cambia.
