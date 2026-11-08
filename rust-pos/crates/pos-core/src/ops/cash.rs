@@ -6,7 +6,9 @@ use uuid::Uuid;
 
 use crate::auth::{self, Actor, Permission};
 use crate::error::{CoreError, Result};
-use crate::events::payloads::{CashClosedPayload, CashMovedPayload, CashOpenedPayload};
+use crate::events::payloads::{
+    CashClosedPayload, CashMovedPayload, CashOpenedPayload, ExpenseRecordedPayload,
+};
 use crate::events::{EventKind, NewEvent};
 use crate::money::Cents;
 use crate::store::Store;
@@ -179,14 +181,14 @@ pub fn add_expense(
         Some(&actor.user_id),
         vec![NewEvent {
             kind: EventKind::ExpenseRecorded.into(),
-            payload: json!({
-                "id": id,
-                "category": category,
-                "amount_cents": amount_cents,
-                "note": note,
-                "created_at": store.clock.now_ms(),
-                "device_id": store.device_id,
-            }),
+            payload: serde_json::to_value(ExpenseRecordedPayload {
+                expense_id: id.clone(),
+                session_id: None,
+                category: category.to_string(),
+                amount_cents: Cents(amount_cents),
+                description: note.to_string(),
+                recipient: None,
+            })?,
         }],
     )?;
 
@@ -196,12 +198,10 @@ pub fn add_expense(
 /// Helper interno para operaciones autorizadas con efecto en efectivo (R40).
 /// Usado por abonos, enganches, préstamos y devoluciones en su misma transacción.
 pub(crate) fn cash_effect(
-    device_id: &str,
     session_id: &str,
     amount_cents: i64,
     kind: &str,
     reason: &str,
-    _now_ms: i64,
 ) -> Result<NewEvent> {
     Ok(NewEvent {
         kind: EventKind::CashMoved.into(),

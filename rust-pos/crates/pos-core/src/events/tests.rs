@@ -267,8 +267,10 @@ fn ida_y_vuelta_json_ventas_completas_con_pagos_mixtos_y_articulos() {
             "subtotal_cents": 2700, "discount_cents": 200, "total_cents": 2500,
             "paid_cents": 1000, "change_cents": 0, "payment_method": "efectivo", "note": "Cliente frecuente"
         }),
-        items: vec![serde_json::json!({"item_id": "it_1", "product_id": "prod_1", "qty_milli": 1000,
-            "unit_price_cents": 2700, "discount_cents": 200, "subtotal_cents": 2500})],
+        items: vec![
+            serde_json::json!({"item_id": "it_1", "product_id": "prod_1", "qty_milli": 1000,
+            "unit_price_cents": 2700, "discount_cents": 200, "subtotal_cents": 2500}),
+        ],
         payments: vec![
             serde_json::json!({"method": "cash", "amount_cents": 1000}),
             serde_json::json!({"method": "card", "amount_cents": 1500, "reference": "AUTH_987"}),
@@ -423,6 +425,9 @@ fn ida_y_vuelta_json_caja_gastos_y_configuracion() {
         expense_id: "exp_1".into(),
         reason: "Registro duplicado".into(),
         voided_by: "usr_admin".into(),
+        description: "BOLSAS".into(),
+        amount_cents: Cents(1200),
+        category: "Otro".into(),
     };
     let s5 = serde_json::to_string(&p5).unwrap();
     let d5: ExpenseVoidedPayload = serde_json::from_str(&s5).unwrap();

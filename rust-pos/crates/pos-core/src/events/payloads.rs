@@ -400,6 +400,10 @@ pub struct ExpenseVoidedPayload {
     pub expense_id: String,
     pub reason: String,
     pub voided_by: String,
+    /// Rastro de auditoría: lo que se anuló, tal como estaba.
+    pub description: String,
+    pub amount_cents: Cents,
+    pub category: String,
 }
 
 // ==========================================

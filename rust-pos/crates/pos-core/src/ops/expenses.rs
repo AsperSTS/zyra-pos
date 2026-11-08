@@ -7,7 +7,9 @@ use uuid::Uuid;
 
 use crate::auth::{self, Actor, Permission};
 use crate::error::{CoreError, Result};
+use crate::events::payloads::{ExpenseRecordedPayload, ExpenseVoidedPayload};
 use crate::events::{EventKind, NewEvent};
+use crate::money::Cents;
 use crate::store::Store;
 use crate::text::upper;
 
@@ -49,19 +51,16 @@ pub fn add_expense(actor: &Actor, store: &mut Store, input: ExpenseInput) -> Res
     };
 
     let expense_id = format!("exp_{}", Uuid::now_v7());
-    let now = store.clock.now_ms();
-
     let event = NewEvent {
         kind: EventKind::ExpenseRecorded.into(),
-        payload: json!({
-            "expense_id": expense_id,
-            "id": expense_id,
-            "category": category,
-            "amount_cents": input.amount_cents,
-            "description": description,
-            "recipient": input.recipient.unwrap_or_default(),
-            "created_at": now,
-        }),
+        payload: serde_json::to_value(ExpenseRecordedPayload {
+            expense_id: expense_id.clone(),
+            session_id: None,
+            category: category.clone(),
+            amount_cents: Cents(input.amount_cents),
+            description: description.clone(),
+            recipient: Some(input.recipient.unwrap_or_default()),
+        })?,
     };
 
     store.emit_batch(Some(&actor.user_id), vec![event])?;
@@ -100,14 +99,14 @@ pub fn delete_expense(
 
     let event = NewEvent {
         kind: EventKind::ExpenseVoided.into(),
-        payload: json!({
-            "expense_id": expense_id,
-            "id": expense_id,
-            "reason": reason_str,
-            "description": desc,
-            "amount_cents": amount_cents,
-            "category": category,
-        }),
+        payload: serde_json::to_value(ExpenseVoidedPayload {
+            expense_id: expense_id.to_string(),
+            reason: reason_str,
+            voided_by: actor.user_id.clone(),
+            description: desc,
+            amount_cents: Cents(amount_cents),
+            category,
+        })?,
     };
 
     store.emit_batch(Some(&actor.user_id), vec![event])?;

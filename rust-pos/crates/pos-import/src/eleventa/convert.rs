@@ -193,6 +193,7 @@ fn emit_single_shift(
             cashier_id: cashier.clone(),
             initial_cents: Cents(open_amt),
             opened_at: start_ms,
+            note: String::new(),
         })
         .map_err(fail)?,
     )];
@@ -235,10 +236,10 @@ fn make_closed_event(
             session_id: sid.to_string(),
             closed_by: cashier.to_string(),
             closed_at: end_ms,
-            declared_cents: Cents(0),
+            declared_cents: Some(Cents(0)),
             expected_cents: Cents(close_amt + missing),
             difference_cents: Cents(0),
-            note: Some(note),
+            note,
         })
         .map_err(fail)?,
     ))

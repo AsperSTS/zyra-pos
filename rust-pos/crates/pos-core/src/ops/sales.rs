@@ -7,8 +7,8 @@ use uuid::Uuid;
 
 use crate::auth::{self, Actor, Permission};
 use crate::error::{CoreError, Result};
-use crate::events::{EventKind, NewEvent};
 use crate::events::payloads::CreditOpenedPayload;
+use crate::events::{EventKind, NewEvent};
 use crate::money::{allocate, line_total, Cents, Milli};
 use crate::store::Store;
 

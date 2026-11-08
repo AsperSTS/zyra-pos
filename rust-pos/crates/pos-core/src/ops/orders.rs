@@ -15,9 +15,9 @@ use crate::dto::{
 };
 use crate::error::{CoreError, Result};
 use crate::events::payloads::{
-    CreditOpenedPayload, CreditPaymentPayload,
-    OrderCancelledPayload, OrderCreatedPayload, OrderDeliveredPayload, OrderDepositAddedPayload,
-    OrderItemPayload, OrderReadyPayload, SaleCompletedPayload, SaleItemPayload, SalePaymentPayload,
+    CreditOpenedPayload, CreditPaymentPayload, OrderCancelledPayload, OrderCreatedPayload,
+    OrderDeliveredPayload, OrderDepositAddedPayload, OrderItemPayload, OrderReadyPayload,
+    SaleCompletedPayload, SaleItemPayload, SalePaymentPayload,
 };
 use crate::events::{EventKind, NewEvent};
 use crate::money::{line_total, Cents, Milli};
@@ -426,8 +426,14 @@ pub fn deliver_order(actor: &Actor, store: &mut Store, input: DeliverOrderInput)
             "note": input.note,
             "status": "cerrada",
         }),
-        items: sale_items.iter().map(|i| serde_json::to_value(i)).collect::<std::result::Result<Vec<_>, _>>()?,
-        payments: sale_payments.iter().map(|p| serde_json::to_value(p)).collect::<std::result::Result<Vec<_>, _>>()?,
+        items: sale_items
+            .iter()
+            .map(serde_json::to_value)
+            .collect::<std::result::Result<Vec<_>, _>>()?,
+        payments: sale_payments
+            .iter()
+            .map(serde_json::to_value)
+            .collect::<std::result::Result<Vec<_>, _>>()?,
     };
 
     let session_id_ref = session.as_ref().map(|(s, _, _)| s.as_str());

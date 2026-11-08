@@ -103,12 +103,10 @@ pub fn add_payment(
     if method == "efectivo" {
         if let Some((session_id, _, _)) = open_sess {
             events.push(cash_effect(
-                &store.device_id,
                 &session_id,
                 amount_cents,
                 "in",
                 &format!("Abono de cliente: {customer_id}"),
-                now,
             )?);
         }
     }
@@ -172,12 +170,10 @@ pub fn grant_loan(
     // R40: Si sale de caja, se emite el movimiento de caja en la misma transacción
     if let Some(session_id) = session {
         events.push(cash_effect(
-            &store.device_id,
             &session_id,
             amount_cents,
             "out",
             &format!("Préstamo a {customer_name}"),
-            now,
         )?);
     }
 
@@ -252,12 +248,10 @@ pub fn add_loan_payment(
     // R40: Si entra a caja, el movimiento se registra en la misma transacción
     if let Some(session_id) = session {
         events.push(cash_effect(
-            &store.device_id,
             &session_id,
             amount_cents,
             "in",
             &format!("Abono de préstamo: {customer_name}"),
-            now,
         )?);
     }
 

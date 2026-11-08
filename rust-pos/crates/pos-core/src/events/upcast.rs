@@ -22,16 +22,17 @@ pub fn upcast(kind: &str, _schema_ver: i32, payload: Value) -> Value {
             renombrar(&mut mapa, "id", "expense_id");
             renombrar(&mut mapa, "note", "description");
         }
-        "sale.completed" => {
-            if !mapa.contains_key("sale") && mapa.contains_key("sale_id") {
-                let cabecera = cabecera_de_venta_plana(&mapa);
-                mapa.insert("sale".to_string(), Value::Object(cabecera));
-            }
+        "sale.completed" if !mapa.contains_key("sale") && mapa.contains_key("sale_id") => {
+            let cabecera = cabecera_de_venta_plana(&mapa);
+            mapa.insert("sale".to_string(), Value::Object(cabecera));
         }
         "cash.opened" => {
             // Forma anterior: objeto anidado `session`.
             if let Some(Value::Object(s)) = mapa.remove("session") {
-                mapa.insert("session_id".into(), s.get("id").cloned().unwrap_or(Value::Null));
+                mapa.insert(
+                    "session_id".into(),
+                    s.get("id").cloned().unwrap_or(Value::Null),
+                );
                 mapa.insert(
                     "initial_cents".into(),
                     s.get("opening_cents").cloned().unwrap_or(Value::from(0)),
