@@ -24,6 +24,11 @@ pub fn upcast(kind: &str, _schema_ver: i32, payload: Value) -> Value {
             por_defecto(&mut mapa, "reason", Value::from("conteo"));
             por_defecto(&mut mapa, "note", Value::from(""));
         }
+        "code_conflict.resolved" => {
+            renombrar(&mut mapa, "winning_product_id", "chosen_product_id");
+            por_defecto(&mut mapa, "conflict_id", Value::from(""));
+            por_defecto(&mut mapa, "resolved_by", Value::from(""));
+        }
         "cash.moved" => renombrar(&mut mapa, "id", "move_id"),
         "expense.recorded" => {
             renombrar(&mut mapa, "id", "expense_id");

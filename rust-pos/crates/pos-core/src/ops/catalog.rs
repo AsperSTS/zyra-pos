@@ -7,7 +7,13 @@ use uuid::Uuid;
 
 use crate::auth::{self, Actor, Permission};
 use crate::error::{CoreError, Result};
+use crate::events::payloads::{
+    CodeConflictResolvedPayload, ProductBarcodeAddedPayload, ProductBarcodeItemPayload,
+    ProductBarcodeRemovedPayload, ProductUpsertPayload, ProductUpsertProductPayload,
+    StockReceivedPayload,
+};
 use crate::events::{EventKind, NewEvent};
+use crate::money::{Cents, Milli};
 use crate::store::Store;
 use crate::text;
 
@@ -55,15 +61,22 @@ fn find_existing(store: &Store, id: Option<&str>) -> Result<Option<Option<String
 }
 
 /// Códigos de barras alternos ya normalizados (R8), sin los vacíos.
-fn alternate_barcodes(barcodes: Option<Vec<BarcodeInput>>) -> Vec<Value> {
+fn alternate_barcodes(barcodes: Option<Vec<BarcodeInput>>) -> Vec<ProductBarcodeItemPayload> {
     barcodes
         .unwrap_or_default()
         .into_iter()
         .map(|b| {
             let norm = text::normalize_barcode(&b.barcode);
-            json!({"barcode": norm, "label": b.label})
+            ProductBarcodeItemPayload {
+                barcode: norm,
+                label: if b.label.trim().is_empty() {
+                    None
+                } else {
+                    Some(b.label)
+                },
+            }
         })
-        .filter(|b| !b["barcode"].as_str().unwrap_or("").is_empty())
+        .filter(|b| !b.barcode.is_empty())
         .collect()
 }
 
@@ -99,36 +112,43 @@ pub fn upsert_product(actor: &Actor, store: &mut Store, input: ProductInput) -> 
         .or_else(|| internal_code.clone())
         .unwrap_or_default();
 
-    let product = json!({
-        "id": id,
-        "barcode": raw_barcode,
-        "internal_code": internal_code,
-        "name": text::upper(&input.name),
-        "search_name": text::search_key(&input.name),
-        "category": input.category.map(|c| text::upper(&c)).unwrap_or_default(),
-        "price_cents": input.price_cents,
-        "cost_cents": input.cost_cents,
-        "unit": input.unit.unwrap_or_else(|| "PIEZA".to_string()),
-        "stock_min_milli": input.stock_min_milli.unwrap_or(5000),
-        "active": input.active.unwrap_or(true),
-        "sat_key": input.sat_key,
-        "sat_unit": input.sat_unit,
-    });
+    let product_payload = ProductUpsertProductPayload {
+        id: id.clone(),
+        barcode: raw_barcode,
+        internal_code,
+        name: text::upper(&input.name),
+        search_name: text::search_key(&input.name),
+        category: input.category.map(|c| text::upper(&c)).unwrap_or_default(),
+        price_cents: Cents(input.price_cents),
+        cost_cents: input.cost_cents.map(Cents),
+        unit: input.unit.unwrap_or_else(|| "PIEZA".to_string()),
+        stock_min_milli: Milli(input.stock_min_milli.unwrap_or(5000)),
+        active: input.active.unwrap_or(true),
+        sat_key: input.sat_key,
+        sat_unit: input.sat_unit,
+    };
 
     let mut events = vec![NewEvent {
         kind: EventKind::ProductUpsert.into(),
-        payload: json!({"product": product, "barcodes": alternate_barcodes(input.barcodes)}),
+        payload: serde_json::to_value(ProductUpsertPayload {
+            product: product_payload,
+            barcodes: alternate_barcodes(input.barcodes),
+        })?,
     }];
     let initial = input.initial_stock_milli.unwrap_or(0);
     if initial > 0 {
         events.push(NewEvent {
             kind: EventKind::StockReceived.into(),
-            payload: json!({
-                "product_id": id,
-                "delta_milli": initial,
-                "reason": "inicial",
-                "note": "Stock inicial",
-            }),
+            payload: serde_json::to_value(StockReceivedPayload {
+                move_id: None,
+                product_id: id.clone(),
+                qty_milli: Milli(initial),
+                unit_cost_cents: None,
+                supplier: None,
+                reference: None,
+                note: Some("Stock inicial".to_string()),
+                reason: "inicial".to_string(),
+            })?,
         });
     }
 
@@ -163,12 +183,20 @@ pub fn add_stock(
         Some(&actor.user_id),
         vec![NewEvent {
             kind: EventKind::StockReceived.into(),
-            payload: json!({
-                "product_id": product_id,
-                "delta_milli": delta_milli,
-                "reason": reason,
-                "note": note,
-            }),
+            payload: serde_json::to_value(StockReceivedPayload {
+                move_id: Some(format!("sm_{}", uuid::Uuid::now_v7())),
+                product_id: product_id.to_string(),
+                qty_milli: Milli(delta_milli),
+                unit_cost_cents: None,
+                supplier: None,
+                reference: None,
+                note: if note.trim().is_empty() {
+                    None
+                } else {
+                    Some(note.to_string())
+                },
+                reason: reason.to_string(),
+            })?,
         }],
     )?;
 
@@ -211,11 +239,15 @@ pub fn add_barcode(
 
     let new_ev = NewEvent::new(
         EventKind::ProductBarcodeAdded.as_str(),
-        json!({
-            "product_id": product_id,
-            "barcode": norm,
-            "label": label,
-        }),
+        serde_json::to_value(ProductBarcodeAddedPayload {
+            product_id: product_id.to_string(),
+            barcode: norm,
+            label: if label.trim().is_empty() {
+                None
+            } else {
+                Some(label.to_string())
+            },
+        })?,
     );
     store.emit_batch(Some(&actor.user_id), vec![new_ev])?;
     Ok(json!({"ok": true}))
@@ -231,10 +263,10 @@ pub fn remove_barcode(
     let norm = text::normalize_barcode(barcode);
     let new_ev = NewEvent::new(
         EventKind::ProductBarcodeRemoved.as_str(),
-        json!({
-            "product_id": product_id,
-            "barcode": norm,
-        }),
+        serde_json::to_value(ProductBarcodeRemovedPayload {
+            product_id: product_id.to_string(),
+            barcode: norm,
+        })?,
     );
     store.emit_batch(Some(&actor.user_id), vec![new_ev])?;
     Ok(json!({"ok": true}))
@@ -248,13 +280,16 @@ pub fn resolve_code_conflict(
 ) -> Result<Value> {
     auth::require(actor, Permission::EditarProducto)?;
     let norm = text::normalize_barcode(barcode);
+    let conflict_id = format!("cc_{}", Uuid::now_v7());
     let new_ev = NewEvent::new(
         EventKind::CodeConflictResolved.as_str(),
-        json!({
-            "barcode": norm,
-            "chosen_product_id": chosen_product_id,
-            "resolved_by": actor.user_id,
-        }),
+        serde_json::to_value(CodeConflictResolvedPayload {
+            conflict_id,
+            barcode: norm,
+            chosen_product_id: chosen_product_id.to_string(),
+            resolved_by: actor.user_id.clone(),
+            reassigned_code: None,
+        })?,
     );
     store.emit_batch(Some(&actor.user_id), vec![new_ev])?;
     Ok(json!({"ok": true}))

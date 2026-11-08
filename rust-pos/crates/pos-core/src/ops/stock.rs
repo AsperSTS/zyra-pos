@@ -99,7 +99,7 @@ pub fn receive_stock(actor: &Actor, store: &mut Store, input: ReceiveStockInput)
     let mut batch = vec![NewEvent::new(
         EventKind::StockReceived.as_str(),
         serde_json::to_value(StockReceivedPayload {
-            move_id,
+            move_id: Some(move_id),
             product_id: input.product_id.clone(),
             qty_milli: Milli(input.qty_milli),
             unit_cost_cents: input.unit_cost_cents.map(Cents),

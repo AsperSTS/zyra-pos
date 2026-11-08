@@ -149,8 +149,39 @@ pub struct UnitCreatedPayload {
 pub struct CodeConflictResolvedPayload {
     pub conflict_id: String,
     pub barcode: String,
-    pub winning_product_id: String,
+    #[serde(alias = "winning_product_id")]
+    pub chosen_product_id: String,
+    pub resolved_by: String,
     pub reassigned_code: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ProductBarcodeItemPayload {
+    pub barcode: String,
+    pub label: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ProductUpsertProductPayload {
+    pub id: String,
+    pub barcode: String,
+    pub internal_code: Option<String>,
+    pub name: String,
+    pub search_name: String,
+    pub category: String,
+    pub price_cents: Cents,
+    pub cost_cents: Option<Cents>,
+    pub unit: String,
+    pub stock_min_milli: Milli,
+    pub active: bool,
+    pub sat_key: Option<String>,
+    pub sat_unit: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ProductUpsertPayload {
+    pub product: ProductUpsertProductPayload,
+    pub barcodes: Vec<ProductBarcodeItemPayload>,
 }
 
 // ==========================================
@@ -190,7 +221,8 @@ pub struct PriceScheduleCancelledPayload {
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct StockReceivedPayload {
-    pub move_id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub move_id: Option<String>,
     pub product_id: String,
     pub qty_milli: Milli,
     pub unit_cost_cents: Option<Cents>,

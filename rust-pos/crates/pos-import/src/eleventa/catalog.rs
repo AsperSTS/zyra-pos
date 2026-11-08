@@ -203,7 +203,7 @@ fn make_stock_event(pid: &str, initial_stock: i64, cost: Option<i64>) -> Result<
         let ev = NewEvent::new(
             "stock.received",
             serde_json::to_value(StockReceivedPayload {
-                move_id: format!("{pid}:init"),
+                move_id: Some(format!("{pid}:init")),
                 product_id: pid.to_string(),
                 qty_milli: Milli(initial_stock),
                 unit_cost_cents: cost.map(Cents),

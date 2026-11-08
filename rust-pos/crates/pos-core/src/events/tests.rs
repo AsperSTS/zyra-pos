@@ -168,12 +168,38 @@ fn ida_y_vuelta_json_catalogo() {
     let p7 = CodeConflictResolvedPayload {
         conflict_id: "c_1".into(),
         barcode: "75010001".into(),
-        winning_product_id: "prod_1".into(),
+        chosen_product_id: "prod_1".into(),
+        resolved_by: "usr_1".into(),
         reassigned_code: Some("75010001_ALT".into()),
     };
     let s7 = serde_json::to_string(&p7).unwrap();
     let d7: CodeConflictResolvedPayload = serde_json::from_str(&s7).unwrap();
     assert_eq!(p7, d7);
+
+    let p8 = ProductUpsertPayload {
+        product: ProductUpsertProductPayload {
+            id: "p_1".into(),
+            barcode: "75010001".into(),
+            internal_code: Some("INT01".into()),
+            name: "PAN".into(),
+            search_name: "pan".into(),
+            category: "ABARROTES".into(),
+            price_cents: Cents(1500),
+            cost_cents: Some(Cents(1000)),
+            unit: "PIEZA".into(),
+            stock_min_milli: Milli(5000),
+            active: true,
+            sat_key: None,
+            sat_unit: None,
+        },
+        barcodes: vec![ProductBarcodeItemPayload {
+            barcode: "75010002".into(),
+            label: Some("Paquete".into()),
+        }],
+    };
+    let s8 = serde_json::to_string(&p8).unwrap();
+    let d8: ProductUpsertPayload = serde_json::from_str(&s8).unwrap();
+    assert_eq!(p8, d8);
 }
 
 #[test]
@@ -215,7 +241,7 @@ fn ida_y_vuelta_json_precios() {
 #[test]
 fn ida_y_vuelta_json_stock() {
     let p1 = StockReceivedPayload {
-        move_id: "m_1".into(),
+        move_id: Some("m_1".into()),
         product_id: "p_1".into(),
         qty_milli: Milli(10000),
         unit_cost_cents: Some(Cents(1500)),
