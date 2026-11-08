@@ -28,6 +28,9 @@ import type { OrderPaymentPartInput } from "./bindings/OrderPaymentPartInput";
 import type { PromotionItem } from "./bindings/PromotionItem";
 import type { CreatePromotionInput } from "./bindings/CreatePromotionInput";
 import type { EndPromotionInput } from "./bindings/EndPromotionInput";
+import type { DashboardData } from "./bindings/DashboardData";
+import type { Insight } from "./bindings/Insight";
+import type { SeasonProfile } from "./bindings/SeasonProfile";
 
 export type DriveFrequency = "daily" | "weekly" | "monthly";
 
@@ -494,6 +497,14 @@ export const api = {
   syncNow: (deviceId: string) => call<SyncResult>("sync_now", { deviceId }),
 
   triggerSyncAll: () => call<void>("trigger_sync_all"),
+
+  dashboard: (period: "hoy" | "semana" | "mes" | "anio") => call<DashboardData>("dashboard", { period }),
+
+  insights: (days: number) => call<Insight[]>("insights", { days }),
+
+  seasons: () => call<SeasonProfile>("seasons"),
+
+  seedDemoYear: () => call<{ sales: number; restocks: number; expenses: number }>("seed_demo_year"),
 
   exportBackup: () => call<{ path: string }>("export_backup"),
 

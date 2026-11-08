@@ -26,12 +26,14 @@ import { OrdersScreen } from "./features/orders";
 import { PromotionsScreen } from "./features/promotions";
 import { CashScreen } from "./features/cash";
 import { ReportsScreen } from "./features/reports";
+import { DashboardScreen } from "./features/dashboard";
 import { SettingsScreen } from "./features/settings";
 
-type Tab = "vender" | "inventario" | "pedidos" | "promociones" | "clientes" | "caja" | "reportes" | "ajustes";
+type Tab = "panel" | "vender" | "inventario" | "pedidos" | "promociones" | "clientes" | "caja" | "reportes" | "ajustes";
 
 /** `needs` es el permiso del rol que habilita la pantalla (solo para mostrarla; el backend valida de nuevo). */
 const NAV: { id: Tab; label: string; short: string; icon: typeof ShoppingCart; needs: string }[] = [
+  { id: "panel", label: "Panel", short: "Panel", icon: BarChart3, needs: "vender" },
   { id: "vender", label: "Vender", short: "Vender", icon: ShoppingCart, needs: "vender" },
   { id: "inventario", label: "Inventario", short: "Stock", icon: Package, needs: "alta_rapida_producto" },
   { id: "pedidos", label: "Pedidos", short: "Pedidos", icon: ClipboardList, needs: "vender" },
@@ -274,6 +276,7 @@ export default function App() {
           {tab === "caja" && (
             <CashScreen cash={data.cash} reload={load} />
           )}
+          {tab === "panel" && <DashboardScreen />}
           {tab === "reportes" && (
             <ReportsScreen customers={data.customers} reload={load} />
           )}

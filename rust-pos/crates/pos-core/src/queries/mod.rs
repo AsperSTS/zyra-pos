@@ -6,8 +6,12 @@ pub mod cash;
 pub mod catalog;
 pub mod credits;
 pub mod customers;
+pub mod dashboard;
+mod dashboard_parts;
 pub mod devices;
 pub mod expenses;
+pub mod insights;
+mod insights_more;
 pub mod loans;
 pub mod orders;
 pub mod promotions;
@@ -15,6 +19,7 @@ pub mod reports;
 pub mod returns;
 pub mod revert;
 pub mod sales;
+pub mod seasons;
 pub mod settings;
 pub mod stock;
 pub mod units;
@@ -27,8 +32,10 @@ pub use catalog::{
 };
 pub use credits::{credit_detail, credit_totals, list_credits};
 pub use customers::{credit_aging, customer_statement, list_customers};
+pub use dashboard::{dashboard, window_for, DashboardData, Period, PeriodWindow};
 pub use devices::{is_device_revoked, list_quarantine, QuarantineRow};
 pub use expenses::{list_expenses, month_summary, totals_by_category};
+pub use insights::{all_insights, Insight};
 pub use loans::{list_loans, loan_detail, loan_status, loan_totals};
 pub use orders::{get_order, list_orders, list_orders_due_today};
 pub use promotions::{evaluate_line_promotions, get_customer_special_price, list_promotions};
@@ -38,6 +45,7 @@ pub use revert::{
     preview_revert, state_at, RevertChange, RevertFilter, RevertPlan, SnapshotProduct,
 };
 pub use sales::{get_sale, list_sales, list_sales_cursor};
+pub use seasons::{profile as season_profile, MonthStat, SeasonProfile};
 pub use settings::{get_all_settings, get_setting};
 pub use stock::{
     get_available_stock, get_current_stock, get_effective_price, get_price_info,

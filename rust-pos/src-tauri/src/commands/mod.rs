@@ -1,6 +1,7 @@
 //! Comandos de Tauri, uno por archivo según el dominio. Cada comando deserializa,
 //! llama a `pos-core` y mapea el error; las reglas de negocio viven en el núcleo.
 
+pub mod analytics;
 pub mod auth;
 pub mod biometric;
 pub mod cash;
@@ -139,6 +140,10 @@ pub fn register() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static
         sync::sync_now,
         sync::trigger_sync_all,
         system::export_backup,
+        analytics::dashboard,
+        analytics::insights,
+        analytics::seasons,
+        analytics::seed_demo_year,
         drive::drive_status,
         drive::drive_configure,
         drive::drive_connect,

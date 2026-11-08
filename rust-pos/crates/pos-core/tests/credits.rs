@@ -419,3 +419,14 @@ fn prueba_consultas_clientes_estado_de_cuenta_y_antiguedad_de_saldos() {
     assert_eq!(aging["totalPendingCents"], 6_000);
     assert_eq!(aging["currentCents"], 6_000);
 }
+
+// Corrección de T7.7: el cálculo de fecha civil fallaba (desbordamiento) en fechas posteriores a 2027-03.
+#[test]
+fn la_fecha_iso_desde_milisegundos_es_correcta_en_fechas_limite() {
+    use pos_core::ops::credits::today_iso_from_ms;
+    assert_eq!(today_iso_from_ms(0), "1970-01-01");
+    assert_eq!(today_iso_from_ms(951_782_400_000), "2000-02-29");
+    assert_eq!(today_iso_from_ms(1_799_928_000_000), "2027-01-14");
+    assert_eq!(today_iso_from_ms(1_804_550_400_000), "2027-03-09");
+    assert_eq!(today_iso_from_ms(4_102_444_800_000), "2100-01-01");
+}

@@ -13,6 +13,7 @@ import { PairModal } from "./PairModal";
 import { CompatModal } from "./CompatModal";
 import { BiometricCard } from "./BiometricCard";
 import { DriveBackupCard } from "./DriveBackupCard";
+import { DemoYearCard } from "./DemoYearCard";
 import { PrinterSettingsCard } from "./PrinterSettingsCard";
 import { Button, Card, Field, Input, Modal, useToast } from "../../components/ui";
 
@@ -201,6 +202,7 @@ export function SettingsScreen({ reload }: { reload: () => Promise<void> }) {
         <BiometricCard />
         <PrinterSettingsCard />
         <DriveBackupCard />
+        <DemoYearCard />
 
         {/* Respaldo y Base de Datos */}
         <Card className="p-4 space-y-3">
