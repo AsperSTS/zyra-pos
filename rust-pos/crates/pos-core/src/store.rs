@@ -16,7 +16,7 @@ use uuid::Uuid;
 use crate::clock::{Clock, SystemClock};
 use crate::db;
 use crate::error::{Error, Result};
-use crate::events::NewEvent;
+use crate::events::{EventKind, NewEvent};
 use crate::hlc::Hlc;
 use crate::model::{Event, Head};
 use crate::projections::{self, PROJECTION_TABLES};
@@ -181,6 +181,13 @@ impl Store {
         let short_code = self.short_code.clone();
         let store_id = self.store_id.clone();
         let device_id = self.device_id.clone();
+        let actor_id = actor.unwrap_or("").to_string();
+        let builder = EventBuilder {
+            device_id: &device_id,
+            store_id: &store_id,
+            actor_id: &actor_id,
+            created_at: now,
+        };
 
         let tx = self.conn.transaction()?;
 
@@ -190,86 +197,22 @@ impl Store {
             let prev_hash = last_hash;
 
             // Si es venta, asegurar asignación correlativa de folio y número si no están presentes (R26)
-            if new_ev.kind == "sale.completed" {
+            if new_ev.kind == EventKind::SaleCompleted.as_str() {
                 let (next_n, folio) = Self::compute_next_sale_number(&short_code, &tx)?;
-                if let Value::Object(ref mut map) = new_ev.payload {
-                    if let Some(Value::Object(ref mut sale_map)) = map.get_mut("sale") {
-                        if !sale_map.contains_key("sale_number")
-                            || sale_map["sale_number"].as_i64().unwrap_or(0) == 0
-                        {
-                            sale_map.insert("sale_number".to_string(), Value::from(next_n));
-                        }
-                        if !sale_map.contains_key("folio")
-                            || sale_map["folio"].as_str().unwrap_or("").is_empty()
-                        {
-                            sale_map.insert("folio".to_string(), Value::from(folio.clone()));
-                        }
-                    }
-                    if !map.contains_key("sale_number")
-                        || map["sale_number"].as_i64().unwrap_or(0) == 0
-                    {
-                        map.insert("sale_number".to_string(), Value::from(next_n));
-                    }
-                    if !map.contains_key("folio") || map["folio"].as_str().unwrap_or("").is_empty()
-                    {
-                        map.insert("folio".to_string(), Value::from(folio));
-                    }
-                }
+                apply_sale_numbering(&mut new_ev.payload, next_n, &folio);
             }
 
-            let payload_json = serde_json::to_string(&new_ev.payload)?;
-            let hash = hash_event(
-                &prev_hash,
-                &device_id,
-                current_seq,
-                &new_ev.kind,
-                &payload_json,
-            );
-
-            let event = Event {
-                id: Uuid::now_v7().to_string(),
-                device_id: device_id.clone(),
-                store_id: store_id.clone(),
-                seq: current_seq,
-                hlc,
-                kind: new_ev.kind,
-                schema_ver: 2,
-                actor_id: actor.unwrap_or("").to_string(),
-                payload: new_ev.payload,
-                prev_hash,
-                hash: hash.clone(),
-                created_at: now,
-            };
-
-            tx.execute(
-                "INSERT INTO events
-                    (id, device_id, store_id, seq, hlc, kind, schema_ver, actor_id, payload, prev_hash, hash, created_at, applied)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, 1)",
-                params![
-                    event.id,
-                    event.device_id,
-                    event.store_id,
-                    event.seq,
-                    event.hlc,
-                    event.kind,
-                    event.schema_ver,
-                    event.actor_id,
-                    payload_json,
-                    event.prev_hash,
-                    event.hash,
-                    event.created_at,
-                ],
-            )?;
+            let (event, payload_json) = builder.seal(new_ev, current_seq, hlc, prev_hash)?;
+            insert_event(&tx, &event, &payload_json)?;
 
             projections::apply(&tx, &event)?;
 
-            last_hash = hash;
+            last_hash = event.hash.clone();
             emitted.push(event);
         }
 
         if let Some(last_event) = emitted.last() {
-            meta_set(&tx, "last_seq", &last_event.seq.to_string())?;
-            meta_set(&tx, "last_hlc", &last_event.hlc)?;
+            save_cursor(&tx, last_event)?;
         }
         tx.commit()?;
 
@@ -363,6 +306,99 @@ impl Store {
             .optional()?;
         Ok(value.unwrap_or_default())
     }
+}
+
+/// Datos fijos de un lote: quién emite, desde qué equipo y a qué hora.
+struct EventBuilder<'a> {
+    device_id: &'a str,
+    store_id: &'a str,
+    actor_id: &'a str,
+    created_at: i64,
+}
+
+impl EventBuilder<'_> {
+    /// Encadena el evento con el hash anterior y lo deja listo para guardar. Devuelve también su JSON.
+    fn seal(
+        &self,
+        new_ev: NewEvent,
+        seq: i64,
+        hlc: String,
+        prev_hash: String,
+    ) -> Result<(Event, String)> {
+        let payload_json = serde_json::to_string(&new_ev.payload)?;
+        let hash = hash_event(&prev_hash, self.device_id, seq, &new_ev.kind, &payload_json);
+        let event = Event {
+            id: Uuid::now_v7().to_string(),
+            device_id: self.device_id.to_string(),
+            store_id: self.store_id.to_string(),
+            seq,
+            hlc,
+            kind: new_ev.kind,
+            schema_ver: 2,
+            actor_id: self.actor_id.to_string(),
+            payload: new_ev.payload,
+            prev_hash,
+            hash,
+            created_at: self.created_at,
+        };
+        Ok((event, payload_json))
+    }
+}
+
+/// Recuerda hasta dónde llegó este equipo (secuencia y reloj lógico).
+fn save_cursor(tx: &rusqlite::Transaction<'_>, last: &Event) -> Result<()> {
+    meta_set(tx, "last_seq", &last.seq.to_string())?;
+    meta_set(tx, "last_hlc", &last.hlc)
+}
+
+/// Rellena `sale_number` y `folio` si faltan o vienen vacíos.
+fn fill_sale_numbering(map: &mut serde_json::Map<String, Value>, number: i64, folio: &str) {
+    if map.get("sale_number").and_then(Value::as_i64).unwrap_or(0) == 0 {
+        map.insert("sale_number".to_string(), Value::from(number));
+    }
+    if map
+        .get("folio")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .is_empty()
+    {
+        map.insert("folio".to_string(), Value::from(folio));
+    }
+}
+
+/// Numeración correlativa de una venta (R26): en `sale` y en la raíz del payload.
+fn apply_sale_numbering(payload: &mut Value, number: i64, folio: &str) {
+    let Value::Object(map) = payload else {
+        return;
+    };
+    if let Some(Value::Object(sale)) = map.get_mut("sale") {
+        fill_sale_numbering(sale, number, folio);
+    }
+    fill_sale_numbering(map, number, folio);
+}
+
+/// Guarda un evento en la tabla `events` como ya aplicado.
+fn insert_event(tx: &rusqlite::Transaction<'_>, event: &Event, payload_json: &str) -> Result<()> {
+    tx.execute(
+        "INSERT INTO events
+            (id, device_id, store_id, seq, hlc, kind, schema_ver, actor_id, payload, prev_hash, hash, created_at, applied)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, 1)",
+        params![
+            event.id,
+            event.device_id,
+            event.store_id,
+            event.seq,
+            event.hlc,
+            event.kind,
+            event.schema_ver,
+            event.actor_id,
+            payload_json,
+            event.prev_hash,
+            event.hash,
+            event.created_at,
+        ],
+    )?;
+    Ok(())
 }
 
 pub fn hash_event(prev: &str, device: &str, seq: i64, kind: &str, payload: &str) -> String {
