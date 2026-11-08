@@ -6,7 +6,6 @@ use serde_json::{json, Value};
 
 use crate::error::{CoreError, Result};
 use crate::money::{allocate, line_total, Cents, Milli};
-use crate::now_ms;
 use crate::queries::promotions::evaluate_line_promotions;
 use crate::queries::stock::get_effective_price;
 
@@ -69,7 +68,7 @@ pub fn calculate_discount(base: i64, d: &QuoteDiscountInput) -> Result<i64> {
 }
 
 // R3, R21, R22, R58
-pub fn quote_cart(conn: &Connection, input: &QuoteCartInput) -> Result<Value> {
+pub fn quote_cart(conn: &Connection, input: &QuoteCartInput, now_ms: i64) -> Result<Value> {
     if input.items.is_empty() {
         return Err(CoreError::msg("El carrito está vacío."));
     }
@@ -81,7 +80,7 @@ pub fn quote_cart(conn: &Connection, input: &QuoteCartInput) -> Result<Value> {
 
     for item in &input.items {
         let (gross, line_disc, subtotal, line_val) =
-            process_quote_item(conn, item, input.customer_id.as_deref())?;
+            process_quote_item(conn, item, input.customer_id.as_deref(), now_ms)?;
         gross_sum += gross;
         line_disc_sum += line_disc;
         line_subtotals.push(subtotal);
@@ -173,6 +172,7 @@ fn process_quote_item(
     conn: &Connection,
     item: &QuoteItemInput,
     customer_id: Option<&str>,
+    now_ms: i64,
 ) -> Result<(i64, i64, i64, Value)> {
     if item.qty_milli <= 0 {
         return Err(CoreError::msg("La cantidad debe ser mayor que cero."));
@@ -192,7 +192,7 @@ fn process_quote_item(
         item.qty_milli,
         unit_price,
         customer_id,
-        now_ms(),
+        now_ms,
     )?;
 
     // R71: Elige la promoción que deja el precio más bajo (mayor descuento)
@@ -256,6 +256,7 @@ pub fn save_pending_cart(
     cart_index: i64,
     name: &str,
     cart_json: &str,
+    now_ms: i64,
 ) -> Result<()> {
     if !(0..=3).contains(&cart_index) {
         return Err(CoreError::msg(
@@ -269,7 +270,7 @@ pub fn save_pending_cart(
              name = excluded.name,
              cart_json = excluded.cart_json,
              updated_at = excluded.updated_at",
-        params![cart_index, name, cart_json, now_ms()],
+        params![cart_index, name, cart_json, now_ms],
     )?;
     Ok(())
 }

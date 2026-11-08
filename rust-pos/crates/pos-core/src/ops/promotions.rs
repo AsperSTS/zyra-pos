@@ -17,7 +17,7 @@ pub fn create_promotion(
     store: &mut Store,
     input: CreatePromotionInput,
 ) -> Result<Value> {
-    auth::require(actor, Permission::CambiarPrecio)?;
+    auth::require(actor, Permission::CambiarPrecio, store.clock.now_ms())?;
     validate_create_promo_input(&input)?;
 
     let promo_id = format!("promo_{}", Uuid::now_v7());
@@ -147,7 +147,7 @@ fn validate_create_promo_input(input: &CreatePromotionInput) -> Result<()> {
 }
 
 pub fn end_promotion(actor: &Actor, store: &mut Store, input: EndPromotionInput) -> Result<Value> {
-    auth::require(actor, Permission::CambiarPrecio)?;
+    auth::require(actor, Permission::CambiarPrecio, store.clock.now_ms())?;
 
     let exists: bool = store
         .conn
@@ -195,7 +195,7 @@ pub fn set_customer_price(
     store: &mut Store,
     input: SetCustomerPriceInput,
 ) -> Result<Value> {
-    auth::require(actor, Permission::CambiarPrecio)?;
+    auth::require(actor, Permission::CambiarPrecio, store.clock.now_ms())?;
 
     if input.special_price_cents <= 0 {
         return Err(CoreError::msg("El precio especial debe ser mayor a cero."));

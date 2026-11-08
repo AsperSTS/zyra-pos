@@ -52,11 +52,14 @@ fn enable(state: &AppState, pin: &str) -> Result<(), AppError> {
     let actor = current_actor(state)?;
     {
         let store = lock(&state.store);
-        let user = queries::get_user_by_id(&store.conn, &actor.user_id)?
-            .ok_or_else(|| AppError::new("user_not_found", "Usuario no encontrado."))?;
-        if !pos_core::auth::verify_pin(pin, &user.pin_hash) {
-            return Err(AppError::new("invalid_pin", "PIN incorrecto."));
-        }
+        let now = store.clock.now_ms();
+        pos_core::auth::verify_user_pin_with_lockout(
+            &store.conn,
+            &actor.user_id,
+            pin,
+            &store.device_id,
+            now,
+        )?;
     }
     if !state.sensor().disponible() {
         return Err(AppError::new(

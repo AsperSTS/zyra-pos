@@ -19,7 +19,7 @@ pub struct CreateUnitInput {
 
 // R58: Unidades de medida (PZA, KG, G, L, ML, M, CM o propias del negocio)
 pub fn create_unit(actor: &Actor, store: &mut Store, input: CreateUnitInput) -> Result<String> {
-    auth::require(actor, Permission::EditarProducto)?;
+    auth::require(actor, Permission::EditarProducto, store.clock.now_ms())?;
 
     let id = input.id.trim().to_uppercase();
     if id.is_empty() {

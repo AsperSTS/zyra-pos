@@ -4,9 +4,7 @@ use rusqlite::params;
 use serde_json::{json, Value};
 use uuid::Uuid;
 
-use crate::auth::{
-    self, format_pin_hash, hash_pin, validate_pin, verify_pin, Actor, Permission, Role,
-};
+use crate::auth::{self, format_pin_hash, hash_pin, validate_pin, Actor, Permission, Role};
 use crate::error::{CoreError, Result};
 use crate::events::payloads::{
     AuthSessionStartedPayload, UserCreatedPayload, UserDeactivatedPayload, UserPinChangedPayload,
@@ -87,7 +85,7 @@ pub fn create_user(
     pin: &str,
     role: Role,
 ) -> Result<Value> {
-    auth::require(actor, Permission::GestionarUsuarios)?;
+    auth::require(actor, Permission::GestionarUsuarios, store.clock.now_ms())?;
     // Un administrador no puede crear dueños: se daría a sí mismo el control total.
     if role == Role::Owner && actor.role != Role::Owner {
         return Err(CoreError::Permission(
@@ -165,7 +163,7 @@ pub fn change_pin(
 
     if !is_self {
         // R47, R60: cambiar el PIN de otra persona es administración y pide reautenticación reciente.
-        auth::require(actor, Permission::GestionarUsuarios)?;
+        auth::require(actor, Permission::GestionarUsuarios, store.clock.now_ms())?;
         // Un administrador no puede quedarse con la cuenta del dueño ni de otro administrador.
         let target_role = user.role.parse::<Role>().unwrap_or(Role::Cashier);
         if target_role != Role::Cashier && actor.role != Role::Owner {
@@ -178,9 +176,13 @@ pub fn change_pin(
     if is_self && !actor.is_admin() {
         let cp =
             current_pin.ok_or_else(|| CoreError::Auth("El PIN actual no es correcto.".into()))?;
-        if !verify_pin(cp, &user.pin_hash) {
-            return Err(CoreError::Auth("El PIN actual no es correcto.".into()));
-        }
+        auth::verify_user_pin_with_lockout(
+            &store.conn,
+            &actor.user_id,
+            cp,
+            &store.device_id,
+            store.clock.now_ms(),
+        )?;
     }
 
     let (digest, salt) = hash_pin(new_pin, None);
@@ -207,7 +209,7 @@ pub fn set_user_active(
     target_user_id: &str,
     active: bool,
 ) -> Result<Value> {
-    auth::require(actor, Permission::GestionarUsuarios)?;
+    auth::require(actor, Permission::GestionarUsuarios, store.clock.now_ms())?;
 
     let user = user_queries::get_user_by_id(&store.conn, target_user_id)?
         .ok_or_else(|| CoreError::Auth("El usuario ya no existe.".into()))?;
@@ -262,32 +264,8 @@ pub fn set_user_active(
 /// Inicio de sesión con usuario y PIN. Aplica bloqueo por fuerza bruta (R50)
 /// y emite `auth.session_started` (R64).
 pub fn login(store: &mut Store, username: &str, pin: &str, device_id: &str) -> Result<Actor> {
-    let uname = text::upper(username);
     let now = store.clock.now_ms();
-
-    let failures = auth::recent_failures(&store.conn, &uname, now)?;
-    if failures >= auth::MAX_FAILED_ATTEMPTS {
-        return Err(CoreError::AccountLocked);
-    }
-
-    let user = user_queries::get_user_by_username(&store.conn, &uname)?;
-    let valid_user = match user {
-        Some(u) if u.active && verify_pin(pin, &u.pin_hash) => Some(u),
-        _ => None,
-    };
-
-    let Some(u) = valid_user else {
-        auth::record_login_attempt(&store.conn, &uname, false, now)?;
-        let remaining = auth::MAX_FAILED_ATTEMPTS - failures - 1;
-        if remaining > 0 && remaining <= 2 {
-            return Err(CoreError::Auth(format!(
-                "Usuario o PIN incorrectos. Quedan {remaining} intentos."
-            )));
-        }
-        return Err(CoreError::Auth("Usuario o PIN incorrectos.".into()));
-    };
-
-    auth::clear_failures(&store.conn, &uname)?;
+    let u = auth::verify_user_pin_with_lockout(&store.conn, username, pin, device_id, now)?;
     start_session(store, u, device_id, "pin")
 }
 
@@ -333,13 +311,9 @@ fn start_session(
 
 /// Reautenticación para operaciones riesgosas (R60).
 pub fn step_up(actor: &mut Actor, store: &Store, pin: &str) -> Result<()> {
-    let user = user_queries::get_user_by_id(&store.conn, &actor.user_id)?
-        .ok_or_else(|| CoreError::Auth("El usuario ya no existe.".into()))?;
-
-    if !verify_pin(pin, &user.pin_hash) {
-        return Err(CoreError::Auth("PIN incorrecto.".into()));
-    }
-
-    actor.renew_step_up(store.clock.now_ms());
+    let now = store.clock.now_ms();
+    auth::verify_user_pin_with_lockout(&store.conn, &actor.user_id, pin, &store.device_id, now)?;
+    actor.renew_step_up(now);
+    actor.touch(now);
     Ok(())
 }

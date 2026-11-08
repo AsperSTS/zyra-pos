@@ -6,10 +6,9 @@ use serde_json::Value;
 use crate::dto::promotions::{CustomerSpecialPriceItem, LinePromotionResult, PromotionItem};
 use crate::error::Result;
 use crate::money::{line_total, Cents, Milli};
-use crate::now_ms;
 
-pub fn list_promotions(conn: &Connection) -> Result<Vec<PromotionItem>> {
-    let now = now_ms();
+pub fn list_promotions(conn: &Connection, now_ms: i64) -> Result<Vec<PromotionItem>> {
+    let now = now_ms;
     let mut stmt = conn.prepare(
         "SELECT p.id, p.name, p.kind, p.rule_payload, p.start_at, p.end_at,
                 pe.ended_at, p.created_at

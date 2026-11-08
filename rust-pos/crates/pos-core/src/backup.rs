@@ -32,7 +32,7 @@ pub struct BackupManifest {
 
 /// Genera un respaldo atómico con VACUUM INTO, manifiesto JSON y política de retención (R73).
 pub fn create_backup(actor: &Actor, store: &Store, backup_dir: &Path) -> Result<PathBuf> {
-    auth::require(actor, Permission::Respaldar)?;
+    auth::require(actor, Permission::Respaldar, store.clock.now_ms())?;
     fs::create_dir_all(backup_dir)?;
 
     let now = store.clock.now_ms();
@@ -156,7 +156,7 @@ pub fn restore_backup(
     new_device_name: &str,
     clock: Arc<dyn Clock>,
 ) -> Result<Store> {
-    auth::require(actor, Permission::RestaurarRespaldo)?;
+    auth::require(actor, Permission::RestaurarRespaldo, clock.now_ms())?;
 
     // Verificar manifiesto si existe
     if let Some(file_name) = backup_path.file_name().and_then(|f| f.to_str()) {
@@ -226,7 +226,7 @@ pub fn recover_from_peer(
     peer_events: &[Event],
     clock: Arc<dyn Clock>,
 ) -> Result<Store> {
-    auth::require(actor, Permission::RestaurarRespaldo)?;
+    auth::require(actor, Permission::RestaurarRespaldo, clock.now_ms())?;
     if target_path.exists() {
         fs::remove_file(target_path)?;
     }

@@ -12,10 +12,25 @@ use crate::events::payloads::{
 };
 use crate::events::{EventKind, NewEvent};
 use crate::money::{split_installments, Cents};
-use crate::now_ms;
 use crate::ops::cash::{open_session, CASH_MOVE_IN, CASH_MOVE_OUT};
 use crate::queries::credits::credit_detail;
 use crate::store::Store;
+
+pub fn today_iso_from_ms(ms: i64) -> String {
+    let secs = ms.div_euclid(1000);
+    let days = secs.div_euclid(86400);
+    let z = days + 719468;
+    let era = (if z >= 0 { z } else { z - 146096 }) / 146097;
+    let doe = (z - era * 146097) as u32;
+    let yoe = (doe - doe / 1020 + doe / 1461 - doe / 146096) / 365;
+    let y = (yoe as i64) + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    let y = if m <= 2 { y + 1 } else { y };
+    format!("{y:04}-{m:02}-{d:02}")
+}
 
 pub const TERM_FLEXIBLE: &str = "flexible";
 pub const TERM_FIXED: &str = "plazos";
@@ -71,7 +86,7 @@ pub fn create_flexible_credit(
     store: &mut Store,
     input: FlexibleCreditInput,
 ) -> Result<Value> {
-    auth::require(actor, Permission::CrearFiado)?;
+    auth::require(actor, Permission::CrearFiado, store.clock.now_ms())?;
 
     if input.amount_cents <= 0 {
         return Err(CoreError::msg("El monto debe ser mayor a cero."));
@@ -133,7 +148,7 @@ pub fn create_fixed_credit(
     store: &mut Store,
     input: FixedCreditInput,
 ) -> Result<Value> {
-    auth::require(actor, Permission::CrearCredito)?;
+    auth::require(actor, Permission::CrearCredito, store.clock.now_ms())?;
 
     if input.installment_count < 1 {
         return Err(CoreError::msg(
@@ -162,7 +177,9 @@ pub fn create_fixed_credit(
     verify_customer_exists(&store.conn, &input.customer_id)?;
 
     let credit_id = format!("crd_{}", Uuid::now_v7());
-    let start_date = input.first_due_date_ms.unwrap_or_else(now_ms);
+    let start_date = input
+        .first_due_date_ms
+        .unwrap_or_else(|| store.clock.now_ms());
     let installments = build_installments(financed, input.installment_count, &freq, start_date)?;
 
     let mut batch = vec![NewEvent {
@@ -211,7 +228,7 @@ pub fn create_loan_credit(
     store: &mut Store,
     input: LoanCreditInput,
 ) -> Result<Value> {
-    auth::require(actor, Permission::CrearCredito)?;
+    auth::require(actor, Permission::CrearCredito, store.clock.now_ms())?;
 
     if input.amount_cents <= 0 {
         return Err(CoreError::msg("El préstamo debe ser mayor a cero."));
@@ -306,7 +323,7 @@ pub fn add_credit_payment(
     store: &mut Store,
     input: CreditPaymentInput,
 ) -> Result<Value> {
-    auth::require(actor, Permission::CobrarFiado)?;
+    auth::require(actor, Permission::CobrarFiado, store.clock.now_ms())?;
 
     if input.amount_cents <= 0 {
         return Err(CoreError::msg("El abono debe ser mayor a cero."));

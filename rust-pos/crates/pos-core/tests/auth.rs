@@ -384,3 +384,81 @@ fn un_administrador_no_crea_duenos_ni_desactiva_al_dueno() {
     // El administrador sigue pudiendo crear cajeros
     assert!(ops::create_user(&admin, &mut store, "Eva", "EVA", "5173", Role::Cashier).is_ok());
 }
+
+// B34, R50, R59, R60
+#[test]
+fn fixed_clock_bloqueo_por_step_up_expira_a_los_5_minutos_sesion_a_16_min_y_step_up_a_6_min() {
+    use pos_core::clock::{Clock, FixedClock};
+    use std::sync::Arc;
+
+    let base_time = 1_700_000_000_000i64;
+    let clock = Arc::new(FixedClock::new(base_time));
+    let mut store = Store::open_memory_with_clock("Caja", clock.clone()).unwrap();
+
+    // 1. Setup y login inicial
+    ops::setup_initial_owner(&mut store, "DUEÑO", None, "8306").unwrap();
+    let mut actor = ops::login(&mut store, "DUEÑO", "8306", "dev_1").unwrap();
+    assert_eq!(actor.session_started_ms, base_time);
+
+    // 2. Probar 5 intentos fallidos en step_up (B34, R50)
+    for _ in 0..5 {
+        let err = ops::step_up(&mut actor, &store, "9999");
+        assert!(
+            matches!(err, Err(CoreError::Auth(_))),
+            "Esperaba Auth error pero fue: {err:?}"
+        );
+    }
+
+    // El 6to intento da AccountLocked incluso si el PIN es correcto (R50)
+    let err_locked = ops::step_up(&mut actor, &store, "8306");
+    assert!(
+        matches!(err_locked, Err(CoreError::AccountLocked)),
+        "Esperaba AccountLocked tras 5 intentos pero fue: {err_locked:?}"
+    );
+
+    // Intentar login también da AccountLocked por el bloqueo activo
+    let err_login_locked = ops::login(&mut store, "DUEÑO", "8306", "dev_1");
+    assert!(
+        matches!(err_login_locked, Err(CoreError::AccountLocked)),
+        "Esperaba AccountLocked en login pero fue: {err_login_locked:?}"
+    );
+
+    // 3. Avanzar FixedClock 5 minutos + 1 segundo: el bloqueo expira (R50)
+    clock.advance(5 * 60 * 1000 + 1000);
+    let ok_step_up = ops::step_up(&mut actor, &store, "8306");
+    assert!(
+        ok_step_up.is_ok(),
+        "El step-up debió funcionar tras expirar el bloqueo: {ok_step_up:?}"
+    );
+
+    // Inmediatamente después de step_up, operación riesgosa pasa
+    assert!(auth::require(&actor, Permission::CancelarVenta, store.clock.now_ms()).is_ok());
+
+    // 4. A los 6 minutos (360 segundos), el step-up ha expirado (R60: timeout <= 60s)
+    clock.advance(6 * 60 * 1000);
+    let err_step_up_expired =
+        auth::require(&actor, Permission::CancelarVenta, store.clock.now_ms());
+    assert!(
+        matches!(err_step_up_expired, Err(CoreError::StepUpRequired)),
+        "Esperaba StepUpRequired a los 6 min pero fue: {err_step_up_expired:?}"
+    );
+
+    // Operación no riesgosa como Vender sigue funcionando antes de 15 min
+    actor.touch(clock.now_ms());
+    assert!(auth::require(&actor, Permission::Vender, store.clock.now_ms()).is_ok());
+
+    // 5. Avanzar FixedClock 16 minutos sin actividad: la sesión expira (R59: timeout 15 min)
+    clock.advance(16 * 60 * 1000);
+    let err_session_expired = auth::require(&actor, Permission::Vender, store.clock.now_ms());
+    assert!(
+        matches!(err_session_expired, Err(CoreError::SessionExpired)),
+        "Esperaba SessionExpired tras 16 min sin actividad pero fue: {err_session_expired:?}"
+    );
+}
+
+#[test]
+fn today_iso_from_ms_formatea_fechas_correctamente() {
+    use pos_core::ops::today_iso_from_ms;
+    assert_eq!(today_iso_from_ms(0), "1970-01-01");
+    assert_eq!(today_iso_from_ms(1794096000000), "2026-11-08");
+}

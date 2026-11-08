@@ -22,7 +22,7 @@ pub fn revoke_device(
         ));
     }
     let now = store.clock.now_ms();
-    auth::require_at(actor, Permission::Configuracion, now)?;
+    auth::require(actor, Permission::Configuracion, now)?;
 
     let payload = serde_json::to_value(DeviceRevokedPayload {
         device_id: target_device_id.to_string(),
@@ -52,7 +52,7 @@ pub fn resolve_quarantine(
         ));
     }
     let now = store.clock.now_ms();
-    auth::require_at(actor, Permission::Configuracion, now)?;
+    auth::require(actor, Permission::Configuracion, now)?;
 
     let event_json: String = store
         .conn

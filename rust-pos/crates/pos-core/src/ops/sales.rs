@@ -58,7 +58,7 @@ pub struct SaleInput {
 
 // R18–R28
 pub fn create_sale(actor: &Actor, store: &mut Store, input: SaleInput) -> Result<Value> {
-    auth::require(actor, Permission::Vender)?;
+    auth::require(actor, Permission::Vender, store.clock.now_ms())?;
     check_device_not_revoked(store)?;
 
     if input.items.is_empty() {
@@ -221,7 +221,7 @@ fn prepare_sale_items(
         };
 
         if item.unit_price_cents != list_price_cents {
-            auth::require(actor, Permission::CambiarPrecio)?;
+            auth::require(actor, Permission::CambiarPrecio, store.clock.now_ms())?;
             let reason = item.price_override_reason.as_deref().unwrap_or("").trim();
             if reason.is_empty() {
                 return Err(CoreError::msg(

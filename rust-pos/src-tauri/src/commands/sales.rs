@@ -38,7 +38,11 @@ pub(crate) fn quote_cart(
 ) -> Result<Value, String> {
     require_session(&state).map_err(|e| e.to_string())?;
     let store = state.store.lock().map_err(|e| e.to_string())?;
-    Ok(json!(ops::quote_cart(&store.conn, &input)?))
+    Ok(json!(ops::quote_cart(
+        &store.conn,
+        &input,
+        store.clock.now_ms()
+    )?))
 }
 
 #[tauri::command]
@@ -50,7 +54,7 @@ pub(crate) fn save_pending_cart(
 ) -> Result<Value, String> {
     require_session(&state).map_err(|e| e.to_string())?;
     let store = state.store.lock().map_err(|e| e.to_string())?;
-    ops::save_pending_cart(&store.conn, slot, &name, &cart_json)?;
+    ops::save_pending_cart(&store.conn, slot, &name, &cart_json, store.clock.now_ms())?;
     Ok(json!({"ok": true}))
 }
 
@@ -232,7 +236,10 @@ pub(crate) fn list_promotions(
 ) -> Result<Vec<dto::PromotionItem>, String> {
     require_session(&state).map_err(|e| e.to_string())?;
     let store = state.store.lock().map_err(|e| e.to_string())?;
-    Ok(pos_core::queries::list_promotions(&store.conn)?)
+    Ok(pos_core::queries::list_promotions(
+        &store.conn,
+        store.clock.now_ms(),
+    )?)
 }
 
 #[tauri::command]

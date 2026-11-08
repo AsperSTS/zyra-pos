@@ -35,7 +35,7 @@ pub struct CustomerInput {
 }
 
 pub fn upsert_customer(actor: &Actor, store: &mut Store, input: CustomerInput) -> Result<Value> {
-    auth::require(actor, Permission::Vender)?;
+    auth::require(actor, Permission::Vender, store.clock.now_ms())?;
 
     if input.name.trim().is_empty() {
         return Err(CoreError::msg("El cliente necesita un nombre."));
@@ -73,7 +73,7 @@ pub fn add_payment(
     method: &str,
     note: &str,
 ) -> Result<Value> {
-    auth::require(actor, Permission::CobrarFiado)?;
+    auth::require(actor, Permission::CobrarFiado, store.clock.now_ms())?;
 
     if amount_cents <= 0 {
         return Err(CoreError::msg("El abono debe ser mayor que cero."));
@@ -135,7 +135,7 @@ pub fn grant_loan(
     note: &str,
     from_cash: bool,
 ) -> Result<Value> {
-    auth::require(actor, Permission::CrearCredito)?;
+    auth::require(actor, Permission::CrearCredito, store.clock.now_ms())?;
 
     if amount_cents <= 0 {
         return Err(CoreError::msg("El préstamo debe ser mayor que cero."));
@@ -204,7 +204,7 @@ pub fn add_loan_payment(
     note: &str,
     to_cash: bool,
 ) -> Result<Value> {
-    auth::require(actor, Permission::CobrarFiado)?;
+    auth::require(actor, Permission::CobrarFiado, store.clock.now_ms())?;
 
     if amount_cents <= 0 {
         return Err(CoreError::msg("El abono debe ser mayor que cero."));

@@ -31,8 +31,9 @@ pub use catalog::{
 };
 pub use credits::{
     add_credit_payment, create_fixed_credit, create_flexible_credit, create_loan_credit,
-    mark_credit_paid, CreditPaymentInput, FixedCreditInput, FlexibleCreditInput, LoanCreditInput,
-    FREQ_BIWEEKLY, FREQ_MONTHLY, FREQ_WEEKLY, TERM_FIXED, TERM_FLEXIBLE, TERM_LOAN,
+    mark_credit_paid, today_iso_from_ms, CreditPaymentInput, FixedCreditInput, FlexibleCreditInput,
+    LoanCreditInput, FREQ_BIWEEKLY, FREQ_MONTHLY, FREQ_WEEKLY, TERM_FIXED, TERM_FLEXIBLE,
+    TERM_LOAN,
 };
 pub use devices::{resolve_quarantine, revoke_device};
 pub use expenses::{

@@ -71,7 +71,7 @@ pub(crate) fn open_session(
         .ok_or_else(|| AppError::new("user_not_found", "Usuario no encontrado."))?;
     // Entrar con PIN reinicia la cuenta de fallos del sensor (R59).
     pos_core::biometric::reset_failures(store, &user.id)?;
-    *lock(&state.current_actor) = Some(actor.with_step_up(pos_core::now_ms()));
+    *lock(&state.current_actor) = Some(actor.with_step_up(store.clock.now_ms()));
     Ok(dto::AuthUser::new(
         user.id,
         user.name,
@@ -91,7 +91,7 @@ pub(crate) fn current_session(
     state: State<'_, Arc<AppState>>,
 ) -> Result<Option<dto::AuthUser>, AppError> {
     let guard = lock(&state.current_actor);
-    let now = pos_core::now_ms();
+    let now = lock(&state.store).clock.now_ms();
     if let Some(actor) = guard.as_ref() {
         if now.saturating_sub(actor.last_seen_ms) > pos_core::auth::SESSION_TIMEOUT_MS {
             return Ok(None);
@@ -116,17 +116,16 @@ pub(crate) fn reauth_step_up(state: State<'_, Arc<AppState>>, pin: String) -> Re
     let actor = guard
         .as_mut()
         .ok_or_else(|| AppError::new("unauthorized", "Inicie sesión primero."))?;
-    let user = queries::get_user_by_id(&store.conn, &actor.user_id)?
-        .ok_or_else(|| AppError::new("user_not_found", "Usuario no encontrado."))?;
 
-    if !pos_core::auth::verify_pin(&pin, &user.pin_hash) {
-        return Err(AppError::new(
-            "invalid_pin",
-            "PIN de reautenticación incorrecto.",
-        ));
-    }
+    let now = store.clock.now_ms();
+    pos_core::auth::verify_user_pin_with_lockout(
+        &store.conn,
+        &actor.user_id,
+        &pin,
+        &store.device_id,
+        now,
+    )?;
 
-    let now = pos_core::now_ms();
     actor.renew_step_up(now);
     actor.touch(now);
     Ok(())

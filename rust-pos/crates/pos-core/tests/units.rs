@@ -111,7 +111,7 @@ fn test_cotizacion_rechaza_decimales_en_pza() {
         customer_id: None,
     };
 
-    let err = quote_cart(&store.conn, &input).unwrap_err();
+    let err = quote_cart(&store.conn, &input, store.clock.now_ms()).unwrap_err();
     assert!(err.to_string().contains("no acepta decimales"));
 }
 
@@ -157,7 +157,8 @@ fn test_cotizacion_acepta_decimales_en_kg_y_unidad_personalizada() {
         customer_id: None,
     };
 
-    let res = quote_cart(&store.conn, &input).expect("cotizar items fraccionarios");
+    let res =
+        quote_cart(&store.conn, &input, store.clock.now_ms()).expect("cotizar items fraccionarios");
     let total = res.get("totalCents").and_then(|v| v.as_i64()).unwrap();
     // Manzana: 1750 * 4000 / 1000 = 7000
     // Frijol: 2500 * 1500 / 1000 = 3750
@@ -252,6 +253,6 @@ fn test_unidad_personalizada_entera_rechaza_decimales() {
         customer_id: None,
     };
 
-    let err = quote_cart(&store.conn, &input).unwrap_err();
+    let err = quote_cart(&store.conn, &input, store.clock.now_ms()).unwrap_err();
     assert!(err.to_string().contains("no acepta decimales"));
 }

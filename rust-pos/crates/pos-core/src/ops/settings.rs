@@ -79,7 +79,7 @@ fn setting_payload(key: &str, value: &str) -> Result<Value> {
 
 /// Actualiza un ajuste individual de configuración (R28, R54).
 pub fn update_setting(actor: &Actor, store: &mut Store, key: &str, value: &str) -> Result<Value> {
-    auth::require(actor, Permission::Configuracion)?;
+    auth::require(actor, Permission::Configuracion, store.clock.now_ms())?;
 
     let clean_key = key.trim();
     if clean_key.is_empty() {
@@ -104,7 +104,7 @@ pub fn update_settings(
     store: &mut Store,
     updates: HashMap<String, String>,
 ) -> Result<Value> {
-    auth::require(actor, Permission::Configuracion)?;
+    auth::require(actor, Permission::Configuracion, store.clock.now_ms())?;
 
     if updates.is_empty() {
         return Ok(json!({"updated": 0}));

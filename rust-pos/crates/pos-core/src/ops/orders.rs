@@ -126,7 +126,7 @@ pub fn create_order(
     store: &mut Store,
     input: CreateOrderInput,
 ) -> Result<OrderDetail> {
-    auth::require(actor, Permission::Vender)?;
+    auth::require(actor, Permission::Vender, store.clock.now_ms())?;
     check_device(store)?;
     validate_customer(store, &input.customer_id)?;
 
@@ -186,7 +186,7 @@ pub fn create_order(
 }
 
 pub fn add_deposit(actor: &Actor, store: &mut Store, input: AddDepositInput) -> Result<()> {
-    auth::require(actor, Permission::Vender)?;
+    auth::require(actor, Permission::Vender, store.clock.now_ms())?;
     check_device(store)?;
 
     let order = get_order(&store.conn, &input.order_id)?
@@ -247,7 +247,7 @@ pub fn mark_ready(
     order_id: &str,
     note: Option<String>,
 ) -> Result<()> {
-    auth::require(actor, Permission::Vender)?;
+    auth::require(actor, Permission::Vender, store.clock.now_ms())?;
     check_device(store)?;
 
     let order = get_order(&store.conn, order_id)?
@@ -410,7 +410,7 @@ fn build_delivery_events(
 }
 
 pub fn deliver_order(actor: &Actor, store: &mut Store, input: DeliverOrderInput) -> Result<Value> {
-    auth::require(actor, Permission::Vender)?;
+    auth::require(actor, Permission::Vender, store.clock.now_ms())?;
     check_device(store)?;
 
     let order = get_order(&store.conn, &input.order_id)?
@@ -575,7 +575,7 @@ fn build_cancel_events(
 }
 
 pub fn cancel_order(actor: &Actor, store: &mut Store, input: CancelOrderInput) -> Result<()> {
-    auth::require(actor, Permission::Vender)?;
+    auth::require(actor, Permission::Vender, store.clock.now_ms())?;
     check_device(store)?;
 
     let order = get_order(&store.conn, &input.order_id)?

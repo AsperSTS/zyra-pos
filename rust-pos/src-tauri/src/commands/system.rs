@@ -40,36 +40,42 @@ pub(crate) fn export_backup(state: State<'_, Arc<AppState>>) -> Result<Value, St
 
 #[tauri::command]
 pub(crate) fn seed_demo_data(state: State<'_, Arc<AppState>>) -> Result<Value, String> {
+    let actor = current_actor(&state)?;
+    let mut store = lock(&state.store);
     pos_core::auth::require(
-        &current_actor(&state)?,
+        &actor,
         pos_core::Permission::GestionarUsuarios,
+        store.clock.now_ms(),
     )
     .map_err(|e| e.to_string())?;
-    let mut store = lock(&state.store);
     let count = seed::seed_demo(&mut store).map_err(|e| e.to_string())?;
     Ok(json!({"created": count}))
 }
 
 #[tauri::command]
 pub(crate) fn rebuild_projections(state: State<'_, Arc<AppState>>) -> Result<Value, String> {
+    let actor = current_actor(&state)?;
+    let mut store = lock(&state.store);
     pos_core::auth::require(
-        &current_actor(&state)?,
+        &actor,
         pos_core::Permission::GestionarUsuarios,
+        store.clock.now_ms(),
     )
     .map_err(|e| e.to_string())?;
-    let mut store = lock(&state.store);
     store.rebuild().map_err(|e| e.to_string())?;
     Ok(json!({"hash": store.state_hash().map_err(|e| e.to_string())?}))
 }
 
 #[tauri::command]
 pub(crate) fn debug_state(state: State<'_, Arc<AppState>>) -> Result<Value, String> {
+    let actor = current_actor(&state)?;
+    let store = lock(&state.store);
     pos_core::auth::require(
-        &current_actor(&state)?,
+        &actor,
         pos_core::Permission::GestionarUsuarios,
+        store.clock.now_ms(),
     )
     .map_err(|e| e.to_string())?;
-    let store = lock(&state.store);
     Ok(json!({
         "hash": store.state_hash().map_err(|e| e.to_string())?,
         "events": store.event_count().map_err(|e| e.to_string())?,

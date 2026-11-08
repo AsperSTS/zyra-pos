@@ -33,7 +33,7 @@ pub struct ExpenseInput {
 }
 
 pub fn add_expense(actor: &Actor, store: &mut Store, input: ExpenseInput) -> Result<Value> {
-    auth::require(actor, Permission::RegistrarGasto)?;
+    auth::require(actor, Permission::RegistrarGasto, store.clock.now_ms())?;
 
     let description = upper(&input.description);
     if description.trim().is_empty() {
@@ -79,7 +79,7 @@ pub fn delete_expense(
     expense_id: &str,
     reason: Option<String>,
 ) -> Result<Value> {
-    auth::require(actor, Permission::RegistrarGasto)?;
+    auth::require(actor, Permission::RegistrarGasto, store.clock.now_ms())?;
 
     let exists: Option<(String, i64, String, i64)> = store
         .conn

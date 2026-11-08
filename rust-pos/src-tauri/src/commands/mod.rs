@@ -46,7 +46,7 @@ use pos_core::Actor;
 /// Usuario autenticado en esta terminal. Cada uso renueva la ventana de inactividad (R59).
 /// Sin sesión, o con la sesión vencida, devuelve `SessionExpired`: nunca un actor con privilegios.
 pub(crate) fn current_actor(state: &AppState) -> Result<Actor, pos_core::CoreError> {
-    let now = pos_core::now_ms();
+    let now = lock(&state.store).clock.now_ms();
     let mut guard = lock(&state.current_actor);
     match guard.as_mut() {
         Some(actor)
@@ -168,7 +168,8 @@ pub(crate) fn authorize(
     permission: pos_core::Permission,
 ) -> Result<(), pos_core::CoreError> {
     let actor = current_actor(state)?;
-    pos_core::auth::require(&actor, permission)
+    let now = lock(&state.store).clock.now_ms();
+    pos_core::auth::require(&actor, permission, now)
 }
 
 /// Exige sesión vigente y el permiso dado (R47, R59). Para comandos que devuelven `String` como error.
@@ -177,7 +178,8 @@ pub(crate) fn require_permission(
     permission: pos_core::Permission,
 ) -> Result<(), String> {
     let actor = current_actor(state).map_err(|e| e.to_string())?;
-    pos_core::auth::require(&actor, permission).map_err(|e| e.to_string())
+    let now = lock(&state.store).clock.now_ms();
+    pos_core::auth::require(&actor, permission, now).map_err(|e| e.to_string())
 }
 
 #[cfg(test)]

@@ -12,7 +12,7 @@ use crate::store::Store;
 /// Cancela una venta cerrada si no tiene fiado ni devoluciones (R29, R30).
 /// Exige permiso `CancelarVenta` y confirmación/step-up de contraseña (R60).
 pub fn cancel_sale(actor: &Actor, store: &mut Store, sale_id: &str, reason: &str) -> Result<Value> {
-    auth::require(actor, Permission::CancelarVenta)?;
+    auth::require(actor, Permission::CancelarVenta, store.clock.now_ms())?;
 
     if reason.trim().is_empty() {
         return Err(CoreError::msg(

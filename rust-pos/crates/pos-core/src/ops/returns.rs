@@ -68,7 +68,7 @@ pub fn register_refund(
     store: &mut Store,
     input: RegisterRefundInput,
 ) -> Result<Value> {
-    auth::require(actor, Permission::CancelarVenta)?;
+    auth::require(actor, Permission::CancelarVenta, store.clock.now_ms())?;
 
     if input.items.is_empty() {
         return Err(CoreError::msg(

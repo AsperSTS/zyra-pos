@@ -22,7 +22,7 @@ pub fn open_cash(
     opening_cents: i64,
     note: &str,
 ) -> Result<Value> {
-    auth::require(actor, Permission::AbrirCaja)?;
+    auth::require(actor, Permission::AbrirCaja, store.clock.now_ms())?;
 
     if opening_cents < 0 {
         return Err(CoreError::msg("El fondo no puede ser negativo."));
@@ -61,7 +61,7 @@ pub fn close_cash(
     note: &str,
 ) -> Result<Value> {
     // R38, R60: Cerrar caja es riesgoso y requiere confirmación reciente
-    auth::require(actor, Permission::CerrarCaja)?;
+    auth::require(actor, Permission::CerrarCaja, store.clock.now_ms())?;
 
     if let Some(c) = counted {
         if c.0 < 0 {
@@ -155,7 +155,7 @@ pub fn add_cash_move(
     reason: &str,
 ) -> Result<Value> {
     // R39, R60: Movimiento manual de caja exige motivo y es riesgoso
-    auth::require(actor, Permission::MovimientoCaja)?;
+    auth::require(actor, Permission::MovimientoCaja, store.clock.now_ms())?;
 
     if amount_cents <= 0 {
         return Err(CoreError::msg("El monto debe ser mayor que cero."));
@@ -199,7 +199,7 @@ pub fn add_expense(
     amount_cents: i64,
     note: &str,
 ) -> Result<Value> {
-    auth::require(actor, Permission::RegistrarGasto)?;
+    auth::require(actor, Permission::RegistrarGasto, store.clock.now_ms())?;
 
     if amount_cents <= 0 {
         return Err(CoreError::msg("El gasto debe ser mayor que cero."));

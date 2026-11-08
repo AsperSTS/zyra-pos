@@ -62,7 +62,7 @@ fn check_product_exists(store: &Store, product_id: &str) -> Result<String> {
 
 // R13, R14, R17
 pub fn receive_stock(actor: &Actor, store: &mut Store, input: ReceiveStockInput) -> Result<Value> {
-    auth::require(actor, Permission::EntradaStock)?;
+    auth::require(actor, Permission::EntradaStock, store.clock.now_ms())?;
     check_product_exists(store, &input.product_id)?;
 
     if input.qty_milli <= 0 {
@@ -83,7 +83,7 @@ pub fn receive_stock(actor: &Actor, store: &mut Store, input: ReceiveStockInput)
         .to_uppercase();
 
     if strategy != "KEEP" {
-        auth::require(actor, Permission::CambiarPrecio)?;
+        auth::require(actor, Permission::CambiarPrecio, store.clock.now_ms())?;
         match input.new_price_cents {
             Some(p) if p > 0 => {}
             _ => return Err(CoreError::msg("Falta el precio de venta nuevo.")),
@@ -150,7 +150,7 @@ pub fn receive_stock(actor: &Actor, store: &mut Store, input: ReceiveStockInput)
 
 // R16
 pub fn loss_stock(actor: &Actor, store: &mut Store, input: LossStockInput) -> Result<Value> {
-    auth::require(actor, Permission::EntradaStock)?;
+    auth::require(actor, Permission::EntradaStock, store.clock.now_ms())?;
     check_product_exists(store, &input.product_id)?;
 
     if input.qty_milli <= 0 {
@@ -196,7 +196,7 @@ pub fn loss_stock(actor: &Actor, store: &mut Store, input: LossStockInput) -> Re
 
 // R14, R16
 pub fn adjust_stock(actor: &Actor, store: &mut Store, input: AdjustStockInput) -> Result<Value> {
-    auth::require(actor, Permission::EntradaStock)?;
+    auth::require(actor, Permission::EntradaStock, store.clock.now_ms())?;
     check_product_exists(store, &input.product_id)?;
 
     if input.counted_milli < 0 {
@@ -242,7 +242,7 @@ pub fn change_price(
     strategy: &str,
     reason: &str,
 ) -> Result<Value> {
-    auth::require(actor, Permission::CambiarPrecio)?;
+    auth::require(actor, Permission::CambiarPrecio, store.clock.now_ms())?;
     check_product_exists(store, product_id)?;
 
     if new_price_cents <= 0 {
@@ -273,7 +273,7 @@ pub fn change_price(
 
 // R13
 pub fn cancel_pending_price(actor: &Actor, store: &mut Store, product_id: &str) -> Result<Value> {
-    auth::require(actor, Permission::CambiarPrecio)?;
+    auth::require(actor, Permission::CambiarPrecio, store.clock.now_ms())?;
     check_product_exists(store, product_id)?;
 
     let ev = NewEvent::new(

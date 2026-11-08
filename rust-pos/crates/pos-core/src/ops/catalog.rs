@@ -95,7 +95,7 @@ pub fn upsert_product(actor: &Actor, store: &mut Store, input: ProductInput) -> 
     } else {
         Permission::AltaRapidaProducto
     };
-    auth::require(actor, permission)?;
+    auth::require(actor, permission, store.clock.now_ms())?;
 
     let id = input.id.unwrap_or_else(|| Uuid::now_v7().to_string());
     let internal_code = input
@@ -165,7 +165,7 @@ pub fn add_stock(
     note: &str,
 ) -> Result<Value> {
     // R47, R48, R60: Entrada de stock es administrativa y riesgosa
-    auth::require(actor, Permission::EntradaStock)?;
+    auth::require(actor, Permission::EntradaStock, store.clock.now_ms())?;
 
     if delta_milli == 0 {
         return Err(CoreError::msg("La cantidad debe ser distinta de cero."));
@@ -210,7 +210,7 @@ pub fn add_barcode(
     barcode: &str,
     label: &str,
 ) -> Result<Value> {
-    auth::require(actor, Permission::EditarProducto)?;
+    auth::require(actor, Permission::EditarProducto, store.clock.now_ms())?;
     let norm = text::normalize_barcode(barcode);
     if norm.is_empty() {
         return Err(CoreError::msg("El código de barras no puede estar vacío."));
@@ -259,7 +259,7 @@ pub fn remove_barcode(
     product_id: &str,
     barcode: &str,
 ) -> Result<Value> {
-    auth::require(actor, Permission::EditarProducto)?;
+    auth::require(actor, Permission::EditarProducto, store.clock.now_ms())?;
     let norm = text::normalize_barcode(barcode);
     let new_ev = NewEvent::new(
         EventKind::ProductBarcodeRemoved.as_str(),
@@ -278,7 +278,7 @@ pub fn resolve_code_conflict(
     barcode: &str,
     chosen_product_id: &str,
 ) -> Result<Value> {
-    auth::require(actor, Permission::EditarProducto)?;
+    auth::require(actor, Permission::EditarProducto, store.clock.now_ms())?;
     let norm = text::normalize_barcode(barcode);
     let conflict_id = format!("cc_{}", Uuid::now_v7());
     let new_ev = NewEvent::new(

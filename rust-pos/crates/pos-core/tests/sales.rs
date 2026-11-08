@@ -333,6 +333,7 @@ fn quote_cart_reparte_descuentos_por_resto_mayor_exacto() {
             }),
             customer_id: None,
         },
+        store.clock.now_ms(),
     )
     .unwrap();
 
@@ -379,6 +380,7 @@ fn quote_cart_rechaza_descuento_que_deja_linea_en_cero() {
             cart_discount: None,
             customer_id: None,
         },
+        store.clock.now_ms(),
     )
     .unwrap_err();
 
@@ -414,6 +416,7 @@ fn quote_cart_rechaza_decimales_en_unidad_pieza() {
             cart_discount: None,
             customer_id: None,
         },
+        store.clock.now_ms(),
     )
     .unwrap_err();
 
@@ -435,6 +438,7 @@ fn carritos_pendientes_locales_se_guardan_y_recuperan_en_cuatro_ranuras() {
         1,
         "Ticket Apartado Don Juan",
         &cart_data.to_string(),
+        store.clock.now_ms(),
     )
     .unwrap();
 
@@ -447,7 +451,8 @@ fn carritos_pendientes_locales_se_guardan_y_recuperan_en_cuatro_ranuras() {
     assert_eq!(get_pending_cart(&store.conn, 2).unwrap(), None);
 
     // Ranura fuera de rango (0..=3) da error
-    let err = save_pending_cart(&store.conn, 4, "Inválido", "{}").unwrap_err();
+    let err =
+        save_pending_cart(&store.conn, 4, "Inválido", "{}", store.clock.now_ms()).unwrap_err();
     assert!(err.to_string().contains("debe ser 0 a 3"));
 }
 

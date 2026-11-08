@@ -106,6 +106,7 @@ fn promocion_2x1_aplica_descuento_correcto_en_quote_cart() {
             cart_discount: None,
             customer_id: None,
         },
+        store.clock.now_ms(),
     )
     .unwrap();
 
@@ -130,6 +131,7 @@ fn promocion_2x1_aplica_descuento_correcto_en_quote_cart() {
             cart_discount: None,
             customer_id: None,
         },
+        store.clock.now_ms(),
     )
     .unwrap();
 
@@ -175,6 +177,7 @@ fn promocion_3x2_aplica_descuento_correcto_en_quote_cart() {
             cart_discount: None,
             customer_id: None,
         },
+        store.clock.now_ms(),
     )
     .unwrap();
 
@@ -198,6 +201,7 @@ fn promocion_3x2_aplica_descuento_correcto_en_quote_cart() {
             cart_discount: None,
             customer_id: None,
         },
+        store.clock.now_ms(),
     )
     .unwrap();
 
@@ -246,6 +250,7 @@ fn promocion_mayoreo_desde_12_piezas_aplica_precio_especial() {
             cart_discount: None,
             customer_id: None,
         },
+        store.clock.now_ms(),
     )
     .unwrap();
 
@@ -270,6 +275,7 @@ fn promocion_mayoreo_desde_12_piezas_aplica_precio_especial() {
             cart_discount: None,
             customer_id: None,
         },
+        store.clock.now_ms(),
     )
     .unwrap();
 
@@ -314,6 +320,7 @@ fn promocion_precio_especial_cliente_aplica_en_quote_cart() {
             cart_discount: None,
             customer_id: Some(cust_id),
         },
+        store.clock.now_ms(),
     )
     .unwrap();
 
@@ -337,6 +344,7 @@ fn promocion_precio_especial_cliente_aplica_en_quote_cart() {
             cart_discount: None,
             customer_id: None,
         },
+        store.clock.now_ms(),
     )
     .unwrap();
 
@@ -400,6 +408,7 @@ fn promocion_elige_la_que_deja_el_precio_mas_bajo_entre_multiples_promociones() 
             cart_discount: None,
             customer_id: None,
         },
+        store.clock.now_ms(),
     )
     .unwrap();
 
@@ -548,6 +557,7 @@ fn promocion_finalizada_deja_de_aplicar_en_cotizacion() {
             cart_discount: None,
             customer_id: None,
         },
+        store.clock.now_ms(),
     )
     .unwrap();
     assert_eq!(q_activa["totalCents"], 3000);
@@ -563,7 +573,7 @@ fn promocion_finalizada_deja_de_aplicar_en_cotizacion() {
     )
     .unwrap();
 
-    let all_promos = list_promotions(&store.conn).unwrap();
+    let all_promos = list_promotions(&store.conn, store.clock.now_ms()).unwrap();
     assert_eq!(all_promos.len(), 1);
     assert!(!all_promos[0].is_active);
 
@@ -583,6 +593,7 @@ fn promocion_finalizada_deja_de_aplicar_en_cotizacion() {
             cart_discount: None,
             customer_id: None,
         },
+        store.clock.now_ms(),
     )
     .unwrap();
     assert_eq!(q_inactiva["totalCents"], 6000);
