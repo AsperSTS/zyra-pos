@@ -18,6 +18,10 @@ fn export_printer_bindings() {
         "ReceiptData.ts",
         "ReceiptItem.ts",
         "ReceiptPayment.ts",
+        "LabelItem.ts",
+        "LabelLayout.ts",
+        "GenerateLabelsInput.ts",
+        "GeneratedPdfResult.ts",
     ];
 
     for file in &required {

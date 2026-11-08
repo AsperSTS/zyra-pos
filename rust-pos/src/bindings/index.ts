@@ -35,3 +35,7 @@ export * from "./PrintOptions";
 export * from "./ReceiptData";
 export * from "./ReceiptItem";
 export * from "./ReceiptPayment";
+export * from "./LabelItem";
+export * from "./LabelLayout";
+export * from "./GenerateLabelsInput";
+export * from "./GeneratedPdfResult";

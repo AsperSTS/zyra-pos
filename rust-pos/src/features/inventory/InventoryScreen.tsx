@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useVirtualizer } from "@tanstack/react-virtual";
-import { AlertTriangle, ArrowDownUp, Boxes, Pencil, Plus, Search } from "lucide-react";
+import { AlertTriangle, ArrowDownUp, Barcode, Boxes, Pencil, Plus, Search } from "lucide-react";
 import { money, qty } from "../../lib/format";
 import type { Product } from "../../bindings";
 import { useProductsInfinite } from "../../hooks";
@@ -8,6 +8,7 @@ import { api } from "../../api";
 import { ProductModal } from "./ProductModal";
 import { StockEntryModal } from "./StockEntryModal";
 import { ConflictResolutionModal } from "./ConflictResolutionModal";
+import { LabelsModal } from "./LabelsModal";
 import { Badge, Button, Card, Empty, Input, Spinner, Stat, cn } from "../../components/ui";
 
 type Filter = "todos" | "bajo" | "sobregiro" | "conflictos" | "inactivos";
@@ -18,6 +19,7 @@ export function InventoryScreen({ products: initialProducts, reload }: { product
   const [productModalOpen, setProductModalOpen] = useState(false);
   const [editingProduct, setEditingProduct] = useState<Product | null>(null);
   const [stockProduct, setStockProduct] = useState<Product | null>(null);
+  const [labelsModalOpen, setLabelsModalOpen] = useState(false);
   const [conflicts, setConflicts] = useState<Array<{ barcode: string; product_count: number }>>([]);
   const [selectedConflictBarcode, setSelectedConflictBarcode] = useState<string | null>(null);
 
@@ -94,9 +96,14 @@ export function InventoryScreen({ products: initialProducts, reload }: { product
             <h1 className="text-lg font-semibold tracking-tight">Inventario</h1>
             <p className="text-xs text-muted">El stock se deriva de movimientos; nunca se edita a mano.</p>
           </div>
-          <Button onClick={() => { setEditingProduct(null); setProductModalOpen(true); }}>
-            <Plus size={16} /> Nuevo producto
-          </Button>
+          <div className="flex items-center gap-2">
+            <Button variant="secondary" onClick={() => setLabelsModalOpen(true)}>
+              <Barcode size={16} /> Etiquetas y códigos
+            </Button>
+            <Button onClick={() => { setEditingProduct(null); setProductModalOpen(true); }}>
+              <Plus size={16} /> Nuevo producto
+            </Button>
+          </div>
         </div>
 
         {conflicts.length > 0 && (
@@ -218,6 +225,7 @@ export function InventoryScreen({ products: initialProducts, reload }: { product
       <ProductModal open={productModalOpen} onClose={() => setProductModalOpen(false)} product={editingProduct} onSaved={() => void reload()} />
       <StockEntryModal open={Boolean(stockProduct)} onClose={() => setStockProduct(null)} product={stockProduct} onSaved={() => void reload()} />
       <ConflictResolutionModal open={Boolean(selectedConflictBarcode)} onClose={() => setSelectedConflictBarcode(null)} barcode={selectedConflictBarcode} onResolved={() => { loadConflicts(); void reload(); }} />
+      <LabelsModal open={labelsModalOpen} onClose={() => setLabelsModalOpen(false)} products={allProducts} onReloadRequested={reload} />
     </div>
   );
 }

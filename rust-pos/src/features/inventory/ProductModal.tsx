@@ -48,6 +48,17 @@ export function ProductModal({ open, onClose, product, onSaved }: ProductModalPr
     setConfirmPriceChange(false);
   }, [open, product]);
 
+  const handleAssignEan13 = async () => {
+    if (!product?.id) return;
+    try {
+      const code = await api.assignInternalEan13(product.id);
+      setBarcode(code);
+      notify(`EAN-13 interno asignado: ${code}`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    }
+  };
+
   const parsedPrice = parseMoney(price);
   const priceChanged = product && parsedPrice !== product.price_cents;
 
@@ -122,9 +133,20 @@ export function ProductModal({ open, onClose, product, onSaved }: ProductModalPr
             <Input value={name} onChange={(e) => setName(e.target.value)} placeholder="Ej. SABRITAS 45G" autoFocus />
           </Field>
           <div className="grid grid-cols-2 gap-2">
-            <Field label="Código principal">
-              <Input value={barcode} onChange={(e) => setBarcode(e.target.value)} placeholder="75010111..." />
-            </Field>
+            <div>
+              <Field label="Código principal">
+                <Input value={barcode} onChange={(e) => setBarcode(e.target.value)} placeholder="75010111..." />
+              </Field>
+              {product?.id && !barcode && (
+                <button
+                  type="button"
+                  onClick={() => void handleAssignEan13()}
+                  className="mt-1 text-[11px] text-lime hover:underline font-medium cursor-pointer"
+                >
+                  Asignar EAN-13 interno
+                </button>
+              )}
+            </div>
             <Field label="Código interno" hint="Auto si vacío">
               <Input value={internalCode} onChange={(e) => setInternalCode(e.target.value)} placeholder="00042" />
             </Field>

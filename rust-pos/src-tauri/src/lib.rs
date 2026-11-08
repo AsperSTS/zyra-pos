@@ -3,6 +3,7 @@
 pub mod compat;
 mod discovery;
 pub mod error;
+pub mod labels;
 mod link;
 pub mod printer;
 mod security;
@@ -1456,6 +1457,48 @@ fn open_cash_drawer(state: State<'_, Arc<AppState>>) -> Result<printer::PrinterR
     printer::open_cash_drawer_job(&store.conn).map_err(AppError::internal)
 }
 
+#[tauri::command]
+fn assign_internal_ean13(
+    state: State<'_, Arc<AppState>>,
+    product_id: String,
+) -> Result<String, AppError> {
+    let actor = current_actor(&state);
+    let mut store = state
+        .store
+        .lock()
+        .map_err(|e| AppError::internal(e.to_string()))?;
+    labels::assign_product_internal_ean13(&actor, &mut store, &product_id)
+        .map_err(AppError::internal)
+}
+
+#[tauri::command]
+fn get_available_label_layouts() -> Result<Vec<pos_print::LabelLayout>, AppError> {
+    Ok(labels::list_available_layouts())
+}
+
+#[tauri::command]
+fn generate_labels_pdf(
+    state: State<'_, Arc<AppState>>,
+    input: labels::GenerateLabelsInput,
+) -> Result<labels::GeneratedPdfResult, AppError> {
+    let store = state
+        .store
+        .lock()
+        .map_err(|e| AppError::internal(e.to_string()))?;
+    labels::generate_labels_pdf_job(&store.conn, &input).map_err(AppError::internal)
+}
+
+#[tauri::command]
+fn generate_code_sheet_pdf(
+    state: State<'_, Arc<AppState>>,
+) -> Result<labels::GeneratedPdfResult, AppError> {
+    let store = state
+        .store
+        .lock()
+        .map_err(|e| AppError::internal(e.to_string()))?;
+    labels::generate_code_sheet_pdf_job(&store.conn).map_err(AppError::internal)
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let builder = tauri::Builder::default().plugin(tauri_plugin_opener::init());
@@ -1655,6 +1698,10 @@ pub fn run() {
             test_printer,
             print_sale_ticket,
             open_cash_drawer,
+            assign_internal_ean13,
+            get_available_label_layouts,
+            generate_labels_pdf,
+            generate_code_sheet_pdf,
         ])
         .run(tauri::generate_context!())
         .expect("error al arrancar Zyra");

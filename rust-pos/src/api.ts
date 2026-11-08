@@ -31,6 +31,10 @@ import type { EndPromotionInput } from "./bindings/EndPromotionInput";
 import type { SetCustomerPriceInput } from "./bindings/SetCustomerPriceInput";
 import type { PrinterSettings } from "./bindings/PrinterSettings";
 import type { PrinterResult } from "./bindings/PrinterResult";
+import type { GenerateLabelsInput } from "./bindings/GenerateLabelsInput";
+import type { GeneratedPdfResult } from "./bindings/GeneratedPdfResult";
+import type { LabelLayout } from "./bindings/LabelLayout";
+import type { LabelItem } from "./bindings/LabelItem";
 
 export type {
   OrderDetail,
@@ -48,6 +52,10 @@ export type {
   SetCustomerPriceInput,
   PrinterSettings,
   PrinterResult,
+  GenerateLabelsInput,
+  GeneratedPdfResult,
+  LabelLayout,
+  LabelItem,
 };
 
 export type ProductInput = {
@@ -486,4 +494,16 @@ export const api = {
       overallStatus: "ok" | "aviso" | "bloquea";
       recommendLightMode: boolean;
     }>("check_compatibility"),
+
+  assignInternalEan13: (productId: string) =>
+    call<string>("assign_internal_ean13", { productId }),
+
+  getAvailableLabelLayouts: () =>
+    call<LabelLayout[]>("get_available_label_layouts"),
+
+  generateLabelsPdf: (input: GenerateLabelsInput) =>
+    call<GeneratedPdfResult>("generate_labels_pdf", { input }),
+
+  generateCodeSheetPdf: () =>
+    call<GeneratedPdfResult>("generate_code_sheet_pdf"),
 };

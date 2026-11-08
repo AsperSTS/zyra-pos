@@ -3033,6 +3033,7 @@ dependencies = [
 name = "pos-print"
 version = "0.1.0"
 dependencies = [
+ "qrcode",
  "serde",
  "serde_json",
  "thiserror 2.0.21",
