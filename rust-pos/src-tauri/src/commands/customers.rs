@@ -105,9 +105,15 @@ pub(crate) fn grant_loan(
     state: State<'_, Arc<AppState>>,
     input: LoanInput,
 ) -> Result<Value, String> {
+    do_grant_loan(&state, input)
+}
+
+#[allow(deprecated)]
+fn do_grant_loan(state: &AppState, input: LoanInput) -> Result<Value, String> {
+    let actor = current_actor(state)?;
     let mut store = state.store.lock().map_err(|e| e.to_string())?;
     Ok(ops::grant_loan(
-        &current_actor(&state)?,
+        &actor,
         &mut store,
         &input.customer_id,
         input.amount_cents,
@@ -123,9 +129,15 @@ pub(crate) fn add_loan_payment(
     state: State<'_, Arc<AppState>>,
     input: LoanPaymentInput,
 ) -> Result<Value, String> {
+    do_add_loan_payment(&state, input)
+}
+
+#[allow(deprecated)]
+fn do_add_loan_payment(state: &AppState, input: LoanPaymentInput) -> Result<Value, String> {
+    let actor = current_actor(state)?;
     let mut store = state.store.lock().map_err(|e| e.to_string())?;
     Ok(ops::add_loan_payment(
-        &current_actor(&state)?,
+        &actor,
         &mut store,
         &input.loan_id,
         input.amount_cents,

@@ -73,13 +73,18 @@ pub async fn serve(state: Arc<AppState>, port: u16) {
 }
 
 async fn hello(State(state): State<Arc<AppState>>) -> Json<Value> {
-    let store = lock(&state.store);
-    Json(json!({
-        "protocol": PROTOCOL,
-        "device_id": store.device_id,
-        "name": store.device_name,
-        "short_code": store.short_code,
-    }))
+    tokio::task::spawn_blocking(move || {
+        let store = lock(&state.store);
+        json!({
+            "protocol": PROTOCOL,
+            "device_id": store.device_id,
+            "name": store.device_name,
+            "short_code": store.short_code,
+        })
+    })
+    .await
+    .map(Json)
+    .unwrap_or_else(|_| Json(json!({"error": "internal"})))
 }
 
 /// Emparejamiento: el equipo que escaneó el QR demuestra que tiene el token.
@@ -89,6 +94,16 @@ async fn pair(
     State(state): State<Arc<AppState>>,
     ConnectInfo(remote): ConnectInfo<SocketAddr>,
     Json(request): Json<PairRequest>,
+) -> Result<Json<Value>, StatusCode> {
+    tokio::task::spawn_blocking(move || pair_sync_blocking(&state, remote, request))
+        .await
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
+}
+
+fn pair_sync_blocking(
+    state: &Arc<AppState>,
+    remote: SocketAddr,
+    request: PairRequest,
 ) -> Result<Json<Value>, StatusCode> {
     let now = now_ms();
     let (host_id, host_name) = {
@@ -138,9 +153,9 @@ async fn pair(
         device_id: request.device_id.clone(),
         address: address.clone(),
     });
-    crate::link::set_link(&state, "searching", "Emparejado. Buscando el equipo");
+    crate::link::set_link(state, "searching", "Emparejado. Buscando el equipo");
     crate::link::notify(
-        &state,
+        state,
         "sync",
         "ok",
         &format!("Emparejado con {}", request.name),
@@ -252,27 +267,34 @@ fn seal_response(key: &[u8; 32], path: &str, request_nonce: &str, plain: &[u8]) 
     (StatusCode::OK, headers, Body::from(sealed.ciphertext)).into_response()
 }
 
-fn authed(
-    state: &AppState,
-    path: &str,
-    headers: &HeaderMap,
-    body: &[u8],
-    handle: impl FnOnce(&AppState, &str, &[u8]) -> Result<Vec<u8>, String>,
-) -> Response {
-    let OpenedRequest {
-        device,
-        key,
-        nonce,
-        plain,
-        ..
-    } = match open_request(state, path, headers, body) {
-        Ok(opened) => opened,
-        Err(status) => return status.into_response(),
-    };
-    match handle(state, &device, &plain) {
-        Ok(out) => seal_response(&key, path, &nonce, &out),
-        Err(_) => StatusCode::BAD_REQUEST.into_response(),
-    }
+async fn authed<F>(
+    state: Arc<AppState>,
+    path: &'static str,
+    headers: HeaderMap,
+    body: Bytes,
+    handle: F,
+) -> Response
+where
+    F: FnOnce(&Arc<AppState>, &str, &[u8]) -> Result<Vec<u8>, String> + Send + 'static,
+{
+    tokio::task::spawn_blocking(move || {
+        let OpenedRequest {
+            device,
+            key,
+            nonce,
+            plain,
+            ..
+        } = match open_request(&state, path, &headers, &body) {
+            Ok(opened) => opened,
+            Err(status) => return status.into_response(),
+        };
+        match handle(&state, &device, &plain) {
+            Ok(out) => seal_response(&key, path, &nonce, &out),
+            Err(_) => StatusCode::BAD_REQUEST.into_response(),
+        }
+    })
+    .await
+    .unwrap_or_else(|_| StatusCode::INTERNAL_SERVER_ERROR.into_response())
 }
 
 async fn state_route(
@@ -280,29 +302,24 @@ async fn state_route(
     headers: HeaderMap,
     body: Bytes,
 ) -> Response {
-    authed(
-        &state,
-        "/v2/state",
-        &headers,
-        &body,
-        |state, device, plain| {
-            // El otro equipo manda su nombre actual: se guarda para mostrarlo.
-            if let Ok(hello) = serde_json::from_slice::<Value>(plain) {
-                if let Some(name) = hello.get("name").and_then(Value::as_str) {
-                    let store = lock(&state.store);
-                    let _ = crate::peers::rename_peer(&store.conn, device, name);
-                }
+    authed(state, "/v2/state", headers, body, |state, device, plain| {
+        // El otro equipo manda su nombre actual: se guarda para mostrarlo.
+        if let Ok(hello) = serde_json::from_slice::<Value>(plain) {
+            if let Some(name) = hello.get("name").and_then(Value::as_str) {
+                let store = lock(&state.store);
+                let _ = crate::peers::rename_peer(&store.conn, device, name);
             }
-            let store = lock(&state.store);
-            let out = json!({
-                "device_id": store.device_id,
-                "name": store.device_name,
-                "heads": store.heads().map_err(|e| e.to_string())?,
-                "state_hash": store.state_hash().map_err(|e| e.to_string())?,
-            });
-            serde_json::to_vec(&out).map_err(|e| e.to_string())
-        },
-    )
+        }
+        let store = lock(&state.store);
+        let out = json!({
+            "device_id": store.device_id,
+            "name": store.device_name,
+            "heads": store.heads().map_err(|e| e.to_string())?,
+            "state_hash": store.state_hash().map_err(|e| e.to_string())?,
+        });
+        serde_json::to_vec(&out).map_err(|e| e.to_string())
+    })
+    .await
 }
 
 async fn pull_events(
@@ -311,10 +328,10 @@ async fn pull_events(
     body: Bytes,
 ) -> Response {
     authed(
-        &state,
+        state,
         "/v2/events/pull",
-        &headers,
-        &body,
+        headers,
+        body,
         |state, _device, plain| {
             let request: PullRequest = serde_json::from_slice(plain).map_err(|e| e.to_string())?;
             let limit = request.limit.unwrap_or(1000).clamp(1, 5000);
@@ -325,6 +342,7 @@ async fn pull_events(
             serde_json::to_vec(&events).map_err(|e| e.to_string())
         },
     )
+    .await
 }
 
 async fn push_events(
@@ -333,10 +351,10 @@ async fn push_events(
     body: Bytes,
 ) -> Response {
     authed(
-        &state,
+        state,
         "/v2/events/push",
-        &headers,
-        &body,
+        headers,
+        body,
         |state, device, plain| {
             let events: Vec<Event> = serde_json::from_slice(plain).map_err(|e| e.to_string())?;
             // T1.11 paso 4: rechazar eventos cuyo device_id no sea el del equipo autenticado
@@ -367,23 +385,19 @@ async fn push_events(
             serde_json::to_vec(&json!({ "accepted": applied.len() })).map_err(|e| e.to_string())
         },
     )
+    .await
 }
 
 /// Aviso de salida: el otro equipo pasó a segundo plano o se cerró. Se marca
 /// fuera de línea al instante, sin esperar a un intento de sincronización.
 async fn bye(State(state): State<Arc<AppState>>, headers: HeaderMap, body: Bytes) -> Response {
-    authed(
-        &state,
-        "/v2/bye",
-        &headers,
-        &body,
-        |state, device, _plain| {
-            lock(&state.online).remove(device);
-            let name = crate::link::peer_name_of(state, device);
-            crate::link::set_link(state, "away", &format!("{name} está fuera de línea"));
-            serde_json::to_vec(&json!({ "ok": true })).map_err(|e| e.to_string())
-        },
-    )
+    authed(state, "/v2/bye", headers, body, |state, device, _plain| {
+        lock(&state.online).remove(device);
+        let name = crate::link::peer_name_of(state, device);
+        crate::link::set_link(state, "away", &format!("{name} está fuera de línea"));
+        serde_json::to_vec(&json!({ "ok": true })).map_err(|e| e.to_string())
+    })
+    .await
 }
 
 /// Abre una ventana de emparejamiento con un token nuevo de un solo uso.

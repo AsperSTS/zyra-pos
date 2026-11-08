@@ -76,24 +76,35 @@ pub(crate) fn list_sales(
     limit: Option<i64>,
     cursor: Option<String>,
 ) -> Result<Value, String> {
-    require_session(&state).map_err(|e| e.to_string())?;
+    do_list_sales(&state, from, to, limit, cursor)
+}
+
+fn do_list_sales(
+    state: &AppState,
+    from: i64,
+    to: i64,
+    limit: Option<i64>,
+    cursor: Option<String>,
+) -> Result<Value, String> {
+    require_session(state).map_err(|e| e.to_string())?;
     let store = state.store.lock().map_err(|e| e.to_string())?;
     let lim = limit.unwrap_or(50).clamp(1, 500);
-    let (c_time, c_id) = match cursor.as_deref() {
-        Some(c) => match c.split_once('\t') {
-            Some((time_str, id)) => (time_str.parse::<i64>().ok(), Some(id)),
-            None => (None, None),
-        },
-        None => (None, None),
-    };
+    let (c_time, c_id) = parse_sale_cursor(cursor.as_deref());
     Ok(json!(queries::list_sales_cursor(
         &store.conn,
         from,
         to,
         lim,
         c_time,
-        c_id,
+        c_id
     )?))
+}
+
+fn parse_sale_cursor(cursor: Option<&str>) -> (Option<i64>, Option<&str>) {
+    match cursor.and_then(|c| c.split_once('\t')) {
+        Some((time_str, id)) => (time_str.parse::<i64>().ok(), Some(id)),
+        None => (None, None),
+    }
 }
 
 #[tauri::command]

@@ -7,6 +7,10 @@ use super::{require_permission, require_session};
 pub(crate) fn sync_status(state: State<'_, Arc<AppState>>) -> Result<Value, String> {
     require_session(&state).map_err(|e| e.to_string())?;
     let store = state.store.lock().map_err(|e| e.to_string())?;
+    build_sync_status(&state, &store)
+}
+
+fn build_sync_status(state: &AppState, store: &Store) -> Result<Value, String> {
     let conflicts: i64 = store
         .conn
         .query_row("SELECT COUNT(*) FROM event_conflicts", [], |r| r.get(0))
@@ -110,15 +114,17 @@ pub(crate) fn rename_device(
     name: String,
 ) -> Result<Value, String> {
     require_permission(&state, pos_core::Permission::Configuracion)?;
+    let renamed = do_rename_device(&state, &name)?;
+    let _ = state.trigger.send(SyncTrigger::Local);
+    Ok(json!({"name": renamed}))
+}
+
+fn do_rename_device(state: &AppState, name: &str) -> Result<String, String> {
     let mut store = state.store.lock().map_err(|e| e.to_string())?;
     store
         .set_device_name(name.trim())
         .map_err(|e| e.to_string())?;
-    let renamed = store.device_name.clone();
-    drop(store);
-    // El nombre viaja en cada sincronización: avisar para que llegue ya.
-    let _ = state.trigger.send(SyncTrigger::Local);
-    Ok(json!({"name": renamed}))
+    Ok(store.device_name.clone())
 }
 
 pub(crate) fn peers_json(conn: &Connection) -> rusqlite::Result<Vec<Value>> {

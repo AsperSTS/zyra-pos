@@ -1,19 +1,19 @@
-//! Comandos de printing.
+//! Comandos de impresión de tickets, cajón y etiquetas.
 
 use super::prelude::*;
 use super::{authorize, require_permission, require_session};
 
 /// Abre el diálogo de impresión nativo del sistema en escritorio.
-///
-/// `window.print()` dentro del WebView no siempre abre el diálogo en macOS;
-/// esta ruta usa la impresión de WebKit a través de Tauri. En el teléfono no
-/// existe impresión directa: el ticket se comparte o se manda a una app externa.
 #[tauri::command]
 pub(crate) fn print_ticket(
     state: State<'_, Arc<AppState>>,
     window: tauri::WebviewWindow,
 ) -> Result<String, String> {
     require_permission(&state, pos_core::Permission::Vender)?;
+    do_print_window(&window)
+}
+
+fn do_print_window(window: &tauri::WebviewWindow) -> Result<String, String> {
     #[cfg(desktop)]
     {
         window.print().map_err(|e| e.to_string())?;
@@ -21,7 +21,7 @@ pub(crate) fn print_ticket(
     }
     #[cfg(mobile)]
     {
-        let _ = (state, window);
+        let _ = window;
         Ok("no-disponible".to_string())
     }
 }
@@ -43,12 +43,19 @@ pub(crate) fn save_printer_settings(
     state: State<'_, Arc<AppState>>,
     settings: printer::PrinterSettings,
 ) -> Result<printer::PrinterResult, AppError> {
-    let actor = current_actor(&state)?;
+    do_save_printer_settings(&state, &settings)
+}
+
+fn do_save_printer_settings(
+    state: &AppState,
+    settings: &printer::PrinterSettings,
+) -> Result<printer::PrinterResult, AppError> {
+    let actor = current_actor(state)?;
     let mut store = state
         .store
         .lock()
         .map_err(|e| AppError::internal(e.to_string()))?;
-    printer::save_printer_settings_in_db(&actor, &mut store, &settings)
+    printer::save_printer_settings_in_db(&actor, &mut store, settings)
         .map_err(AppError::internal)?;
     Ok(printer::PrinterResult {
         success: true,
@@ -66,29 +73,37 @@ pub(crate) fn test_printer(
         .map_err(AppError::internal)
 }
 
+/// Imprime ticket liberando el lock de SQLite antes de conectar por TCP (B35).
 #[tauri::command]
 pub(crate) fn print_sale_ticket(
     state: State<'_, Arc<AppState>>,
     sale_id: String,
 ) -> Result<printer::PrinterResult, AppError> {
     authorize(&state, pos_core::Permission::Vender)?;
-    let store = state
-        .store
-        .lock()
-        .map_err(|e| AppError::internal(e.to_string()))?;
-    printer::print_sale_ticket_job(&store.conn, &sale_id).map_err(AppError::internal)
+    let prep = {
+        let store = state
+            .store
+            .lock()
+            .map_err(|e| AppError::internal(e.to_string()))?;
+        printer::prepare_sale_ticket(&store.conn, &sale_id).map_err(AppError::internal)?
+    };
+    printer::send_prepared_ticket(prep).map_err(AppError::internal)
 }
 
+/// Envía pulso para abrir cajón liberando el lock de SQLite antes de conectar por TCP (B35).
 #[tauri::command]
 pub(crate) fn open_cash_drawer(
     state: State<'_, Arc<AppState>>,
 ) -> Result<printer::PrinterResult, AppError> {
     authorize(&state, pos_core::Permission::Vender)?;
-    let store = state
-        .store
-        .lock()
-        .map_err(|e| AppError::internal(e.to_string()))?;
-    printer::open_cash_drawer_job(&store.conn).map_err(AppError::internal)
+    let cfg = {
+        let store = state
+            .store
+            .lock()
+            .map_err(|e| AppError::internal(e.to_string()))?;
+        printer::get_printer_settings_from_db(&store.conn)
+    };
+    printer::send_open_drawer(&cfg).map_err(AppError::internal)
 }
 
 #[tauri::command]

@@ -201,12 +201,22 @@ pub(crate) fn resolve_quarantine(
     accept: bool,
     note: String,
 ) -> Result<Value, String> {
+    do_resolve_quarantine(&state, &quarantine_id, accept, &note)
+}
+
+fn do_resolve_quarantine(
+    state: &AppState,
+    quarantine_id: &str,
+    accept: bool,
+    note: &str,
+) -> Result<Value, String> {
+    let actor = current_actor(state)?;
     let mut store = state.store.lock().map_err(|e| e.to_string())?;
     Ok(json!(ops::resolve_quarantine(
-        &current_actor(&state)?,
+        &actor,
         &mut store,
-        &quarantine_id,
+        quarantine_id,
         accept,
-        &note,
+        note
     )?))
 }

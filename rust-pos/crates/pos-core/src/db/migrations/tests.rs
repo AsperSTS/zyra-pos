@@ -104,3 +104,26 @@ fn tablas_v2_fueron_creadas_correctamente() {
         assert_eq!(count, 1, "La tabla o vista {} debe existir", table);
     }
 }
+
+#[test]
+fn indices_rendimiento_ts6_existen() {
+    let conn = Connection::open_in_memory().unwrap();
+    migrate(&conn).unwrap();
+
+    let indices = [
+        "idx_sales_customer",
+        "idx_stock_moves_prod_hlc",
+        "idx_price_changes_prod_hlc",
+        "idx_sale_payments_sale",
+    ];
+    for idx in indices {
+        let count: i64 = conn
+            .query_row(
+                "SELECT COUNT(*) FROM sqlite_master WHERE type = 'index' AND name = ?1",
+                [idx],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(count, 1, "El índice {} debe existir", idx);
+    }
+}

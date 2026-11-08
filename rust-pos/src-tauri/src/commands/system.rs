@@ -1,4 +1,4 @@
-//! Comandos de system.
+//! Comandos de administración del sistema y diagnóstico.
 
 use super::prelude::*;
 use super::require_session;
@@ -7,6 +7,10 @@ use super::require_session;
 pub(crate) fn bootstrap(state: State<'_, Arc<AppState>>) -> Result<Value, String> {
     require_session(&state).map_err(|e| e.to_string())?;
     let store = state.store.lock().map_err(|e| e.to_string())?;
+    build_bootstrap_data(&state, &store)
+}
+
+fn build_bootstrap_data(state: &AppState, store: &Store) -> Result<Value, String> {
     let mut value = queries::bootstrap(&store.conn, &store.device_id)?;
     value["device"] = json!({
         "id": store.device_id,
@@ -30,11 +34,10 @@ pub(crate) fn check_compatibility(state: State<'_, Arc<AppState>>) -> compat::Co
 
 #[tauri::command]
 pub(crate) fn export_backup(state: State<'_, Arc<AppState>>) -> Result<Value, String> {
+    let actor = current_actor(&state)?;
     let dir = state.data_dir.join("backups");
     let store = lock(&state.store);
-    // Respaldo del núcleo: exige permiso, es atómico, deja manifiesto y aplica la retención (R73).
-    let path = pos_core::backup::create_backup(&current_actor(&state)?, &store, &dir)
-        .map_err(|e| e.to_string())?;
+    let path = pos_core::backup::create_backup(&actor, &store, &dir).map_err(|e| e.to_string())?;
     Ok(json!({"path": path.to_string_lossy()}))
 }
 
@@ -68,7 +71,11 @@ pub(crate) fn rebuild_projections(state: State<'_, Arc<AppState>>) -> Result<Val
 
 #[tauri::command]
 pub(crate) fn debug_state(state: State<'_, Arc<AppState>>) -> Result<Value, String> {
-    let actor = current_actor(&state)?;
+    do_debug_state(&state)
+}
+
+fn do_debug_state(state: &AppState) -> Result<Value, String> {
+    let actor = current_actor(state)?;
     let store = lock(&state.store);
     pos_core::auth::require(
         &actor,
@@ -76,9 +83,10 @@ pub(crate) fn debug_state(state: State<'_, Arc<AppState>>) -> Result<Value, Stri
         store.clock.now_ms(),
     )
     .map_err(|e| e.to_string())?;
-    Ok(json!({
-        "hash": store.state_hash().map_err(|e| e.to_string())?,
-        "events": store.event_count().map_err(|e| e.to_string())?,
-        "heads": store.heads().map_err(|e| e.to_string())?,
-    }))
+    let (hash, events, heads) = (
+        store.state_hash().map_err(|e| e.to_string())?,
+        store.event_count().map_err(|e| e.to_string())?,
+        store.heads().map_err(|e| e.to_string())?,
+    );
+    Ok(json!({ "hash": hash, "events": events, "heads": heads }))
 }

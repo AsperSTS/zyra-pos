@@ -1,4 +1,4 @@
-//! Comandos de auth.
+//! Comandos de autenticación y sesiones.
 
 use super::prelude::*;
 
@@ -16,6 +16,13 @@ pub(crate) fn initial_setup(
     state: State<'_, Arc<AppState>>,
     input: ops::InitialSetupInput,
 ) -> Result<dto::AuthUser, AppError> {
+    do_initial_setup(&state, input)
+}
+
+fn do_initial_setup(
+    state: &AppState,
+    input: ops::InitialSetupInput,
+) -> Result<dto::AuthUser, AppError> {
     let mut store = state
         .store
         .lock()
@@ -24,9 +31,9 @@ pub(crate) fn initial_setup(
     *lock(&state.current_actor) = Some(actor.clone());
     Ok(dto::AuthUser::new(
         actor.user_id.clone(),
-        actor.name.clone(),
-        actor.user_id.clone(),
-        actor.role.as_str().to_string(),
+        actor.name,
+        actor.user_id,
+        actor.role.as_str().into(),
     ))
 }
 
@@ -39,12 +46,11 @@ pub(crate) fn list_login_users(
         .lock()
         .map_err(|e| AppError::internal(e.to_string()))?;
     let users = queries::list_users(&store.conn)?;
-    let list = users
+    Ok(users
         .into_iter()
         .filter(|u| u.active)
         .map(|u| dto::AuthUser::new(u.id, u.name, u.username, u.role))
-        .collect();
-    Ok(list)
+        .collect())
 }
 
 #[tauri::command]
@@ -55,13 +61,10 @@ pub(crate) fn login(
 ) -> Result<dto::AuthUser, AppError> {
     let mut store = lock(&state.store);
     let device_id = store.device_id.clone();
-    // El núcleo aplica el bloqueo por intentos (R50), no revela si el usuario existe y deja el evento de sesión (R64).
     let actor = ops::login(&mut store, &username, &pin, &device_id)?;
     open_session(&state, &store, actor)
 }
 
-/// Deja la sesión abierta en esta terminal y devuelve el usuario para la interfaz.
-/// La comparten el PIN y el sensor; entrar cuenta como reautenticación reciente (R60).
 pub(crate) fn open_session(
     state: &AppState,
     store: &Store,
@@ -69,7 +72,6 @@ pub(crate) fn open_session(
 ) -> Result<dto::AuthUser, AppError> {
     let user = queries::get_user_by_id(&store.conn, &actor.user_id)?
         .ok_or_else(|| AppError::new("user_not_found", "Usuario no encontrado."))?;
-    // Entrar con PIN reinicia la cuenta de fallos del sensor (R59).
     pos_core::biometric::reset_failures(store, &user.id)?;
     *lock(&state.current_actor) = Some(actor.with_step_up(store.clock.now_ms()));
     Ok(dto::AuthUser::new(
@@ -90,42 +92,52 @@ pub(crate) fn logout(state: State<'_, Arc<AppState>>) -> Result<(), AppError> {
 pub(crate) fn current_session(
     state: State<'_, Arc<AppState>>,
 ) -> Result<Option<dto::AuthUser>, AppError> {
+    do_current_session(&state)
+}
+
+fn do_current_session(state: &AppState) -> Result<Option<dto::AuthUser>, AppError> {
     let guard = lock(&state.current_actor);
     let now = lock(&state.store).clock.now_ms();
-    if let Some(actor) = guard.as_ref() {
-        if now.saturating_sub(actor.last_seen_ms) > pos_core::auth::SESSION_TIMEOUT_MS {
-            return Ok(None);
-        }
-        return Ok(Some(dto::AuthUser::new(
-            actor.user_id.clone(),
-            actor.name.clone(),
-            actor.user_id.clone(),
-            actor.role.as_str().to_string(),
-        )));
+    let Some(actor) = guard.as_ref() else {
+        return Ok(None);
+    };
+    if now.saturating_sub(actor.last_seen_ms) > pos_core::auth::SESSION_TIMEOUT_MS {
+        return Ok(None);
     }
-    Ok(None)
+    Ok(Some(dto::AuthUser::new(
+        actor.user_id.clone(),
+        actor.name.clone(),
+        actor.user_id.clone(),
+        actor.role.as_str().into(),
+    )))
 }
 
 #[tauri::command]
 pub(crate) fn reauth_step_up(state: State<'_, Arc<AppState>>, pin: String) -> Result<(), AppError> {
+    let mut guard = lock(&state.current_actor);
     let store = state
         .store
         .lock()
         .map_err(|e| AppError::internal(e.to_string()))?;
-    let mut guard = lock(&state.current_actor);
+    reauth_step_up_inner(&mut guard, &store, &pin)
+}
+
+fn reauth_step_up_inner(
+    guard: &mut Option<Actor>,
+    store: &Store,
+    pin: &str,
+) -> Result<(), AppError> {
     let actor = guard
         .as_mut()
         .ok_or_else(|| AppError::new("unauthorized", "Inicie sesión primero."))?;
-
     let now = store.clock.now_ms();
     pos_core::auth::verify_user_pin_with_lockout(
         &store.conn,
         &actor.user_id,
-        &pin,
+        pin,
         &store.device_id,
         now,
     )?;
-
     actor.renew_step_up(now);
     actor.touch(now);
     Ok(())

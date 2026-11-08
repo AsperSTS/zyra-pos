@@ -257,3 +257,205 @@ fn prueba_de_corte_a_mitad_de_12000_eventos_y_reintento() {
     assert_eq!(lock(&phone.store).event_count().unwrap(), 12000);
     assert_eq!(state_hash(&phone), state_hash(&mac));
 }
+
+#[test]
+fn impresion_tcp_a_ip_inalcanzable_no_bloquea_consultas_ni_cobro_en_paralelo() {
+    let mut store = Store::open_memory("Tienda-Print-Test").unwrap();
+    seed::seed_demo(&mut store).unwrap();
+    let (tx, _rx) = mpsc::channel();
+    let state = Arc::new(AppState {
+        store: Mutex::new(store),
+        data_dir: PathBuf::new(),
+        port: 0,
+        pairing: Mutex::new(None),
+        replay: Mutex::new(ReplayGuard::default()),
+        trigger: tx,
+        app: OnceLock::new(),
+        link: Mutex::new(link::LinkInfo {
+            state: "offline",
+            detail: String::new(),
+        }),
+        online: Mutex::new(Default::default()),
+        sync_failures: Mutex::new(Default::default()),
+        current_actor: Mutex::new(Some(Actor::system())),
+        sensor: OnceLock::new(),
+    });
+    let actor = Actor::system();
+
+    // 1. Configurar impresora con IP inalcanzable (RFC 5737 TEST-NET-1)
+    let settings = crate::printer::PrinterSettings {
+        enabled: true,
+        connection_type: "network".to_string(),
+        ip: "192.0.2.1".to_string(),
+        port: 9100,
+        paper_width: pos_print::PaperWidth::Width80mm,
+        open_drawer_on_sale: false,
+        auto_print_on_sale: false,
+    };
+    {
+        let mut store = lock(&state.store);
+        crate::printer::save_printer_settings_in_db(&actor, &mut store, &settings).unwrap();
+    }
+
+    // 2. Crear una venta para imprimir con el precio de catálogo (R19)
+    let (sale_id, prod_id, unit_price) = {
+        let mut store = lock(&state.store);
+        let prods = pos_core::queries::catalog::list_products(&store.conn, "", false, 1).unwrap();
+        let prod_id = prods[0]["id"].as_str().unwrap().to_string();
+        let unit_price = prods[0]["price_cents"].as_i64().unwrap();
+        let input = pos_core::ops::SaleInput {
+            items: vec![pos_core::ops::SaleItemInput {
+                product_id: Some(prod_id.clone()),
+                code: None,
+                name: None,
+                qty_milli: 1000,
+                unit_price_cents: unit_price,
+                discount_cents: None,
+                price_override_reason: None,
+            }],
+            payment_method: pos_core::ops::PAYMENT_CASH.to_string(),
+            paid_cents: unit_price,
+            payments: None,
+            customer_id: None,
+            discount_cents: 0,
+            note: String::new(),
+        };
+        let sale = pos_core::ops::create_sale(&actor, &mut store, input).unwrap();
+        (
+            sale["id"].as_str().unwrap().to_string(),
+            prod_id,
+            unit_price,
+        )
+    };
+
+    // 3. Iniciar impresión en hilo secundario simulando comando tauri print_sale_ticket
+    let state_clone = state.clone();
+    let sale_id_clone = sale_id.clone();
+    let print_handle = std::thread::spawn(move || {
+        let prep = {
+            let store = state_clone.store.lock().unwrap();
+            crate::printer::prepare_sale_ticket(&store.conn, &sale_id_clone).unwrap()
+        };
+        crate::printer::send_prepared_ticket(prep)
+    });
+
+    // Pequeño descanso para asegurar que el hilo de impresión ya soltó el lock y está en TCP connect
+    std::thread::sleep(Duration::from_millis(50));
+
+    // 4. Medir tiempo de consultas concurrentes de catálogo mientras la impresión está pegada al socket
+    let start_query = std::time::Instant::now();
+    {
+        let store = state.store.lock().unwrap();
+        let products =
+            pos_core::queries::catalog::list_products(&store.conn, "", false, 10).unwrap();
+        assert!(!products.is_empty());
+    }
+    let query_duration = start_query.elapsed();
+    assert!(
+        query_duration < Duration::from_millis(500),
+        "list_products tardó {:?}, lo cual indica que la impresión bloqueó el lock de SQLite",
+        query_duration
+    );
+
+    // 5. Medir tiempo de creación de cobro en concurrencia
+    let start_sale = std::time::Instant::now();
+    {
+        let mut store = state.store.lock().unwrap();
+        let input = pos_core::ops::SaleInput {
+            items: vec![pos_core::ops::SaleItemInput {
+                product_id: Some(prod_id),
+                code: None,
+                name: None,
+                qty_milli: 1000,
+                unit_price_cents: unit_price,
+                discount_cents: None,
+                price_override_reason: None,
+            }],
+            payment_method: pos_core::ops::PAYMENT_CASH.to_string(),
+            paid_cents: unit_price,
+            payments: None,
+            customer_id: None,
+            discount_cents: 0,
+            note: String::new(),
+        };
+        let sale2 = pos_core::ops::create_sale(&actor, &mut store, input).unwrap();
+        assert!(sale2.get("id").is_some());
+    }
+    let sale_duration = start_sale.elapsed();
+    assert!(
+        sale_duration < Duration::from_millis(500),
+        "create_sale tardó {:?}, lo cual indica que la impresión bloqueó el lock de SQLite",
+        sale_duration
+    );
+
+    // 6. El hilo de impresión debe terminar (con error de timeout TCP tras ~4s)
+    let print_res = print_handle.join().unwrap();
+    assert!(print_res.is_err());
+}
+
+#[test]
+fn todos_los_comandos_tauri_tienen_quince_lineas_o_menos() {
+    let commands_dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/commands");
+    let mut violations = Vec::new();
+
+    for entry in std::fs::read_dir(commands_dir).unwrap() {
+        let entry = entry.unwrap();
+        let path = entry.path();
+        if path.extension().and_then(|s| s.to_str()) != Some("rs") {
+            continue;
+        }
+        let content = std::fs::read_to_string(&path).unwrap();
+        let lines: Vec<&str> = content.lines().collect();
+
+        let mut in_cmd = false;
+        let mut cmd_name = String::new();
+        let mut start_line = 0;
+        let mut brace_depth = 0;
+
+        for (i, line) in lines.iter().enumerate() {
+            if line.contains("#[tauri::command]") {
+                in_cmd = true;
+                start_line = i + 1;
+                cmd_name.clear();
+                brace_depth = 0;
+                continue;
+            }
+            if in_cmd {
+                if cmd_name.is_empty() && line.contains("fn ") {
+                    if let Some(pos) = line.find("fn ") {
+                        let after_fn = &line[pos + 3..];
+                        let name: String = after_fn
+                            .chars()
+                            .take_while(|c| c.is_ascii_alphanumeric() || *c == '_')
+                            .collect();
+                        cmd_name = name;
+                    }
+                }
+                brace_depth += line.matches('{').count() as i32;
+                brace_depth -= line.matches('}').count() as i32;
+                if brace_depth == 0 && (!cmd_name.is_empty() || line.contains("fn ")) {
+                    let has_open_brace = lines[start_line - 1..=i].iter().any(|l| l.contains('{'));
+                    if has_open_brace {
+                        let len = (i + 1) - start_line + 1;
+                        if len > 15 {
+                            violations.push(format!(
+                                "{}:{}: comando '{}' tiene {} líneas (máximo permitido: 15)",
+                                path.file_name().unwrap().to_string_lossy(),
+                                start_line,
+                                cmd_name,
+                                len
+                            ));
+                        }
+                        in_cmd = false;
+                    }
+                }
+            }
+        }
+    }
+
+    assert!(
+        violations.is_empty(),
+        "Comandos que exceden 15 líneas:\n{}",
+        violations.join("\n")
+    );
+}

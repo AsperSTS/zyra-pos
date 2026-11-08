@@ -1,5 +1,7 @@
 //! Consultas de lectura para el catálogo de productos.
 
+use std::collections::HashSet;
+
 use rusqlite::{params, Connection, Row};
 use serde_json::{json, Value};
 
@@ -26,6 +28,9 @@ fn product_row(row: &Row<'_>) -> rusqlite::Result<Value> {
         "available_milli": available_milli,
         "active": row.get::<_, i64>(10)? != 0,
         "barcodes": serde_json::from_str::<Value>(&barcodes).unwrap_or_else(|_| json!([])),
+        "has_pending_price": false,
+        "next_price_cents": serde_json::Value::Null,
+        "next_price_at_stock_milli": serde_json::Value::Null,
     }))
 }
 
@@ -41,6 +46,25 @@ const PRODUCT_COLUMNS: &str = "
                 AND NOT EXISTS (SELECT 1 FROM order_deliveries od WHERE od.order_id = o.id)
                 AND NOT EXISTS (SELECT 1 FROM order_cancellations oc WHERE oc.order_id = o.id)), 0)
 ";
+
+fn active_scheduled_products(conn: &Connection) -> Result<HashSet<String>> {
+    let mut stmt = conn.prepare(
+        "SELECT DISTINCT ps.product_id
+         FROM price_schedules ps
+         WHERE ps.cancelled = 0
+           AND NOT EXISTS (
+               SELECT 1 FROM price_schedule_cancellations psc
+               WHERE (psc.schedule_id != '' AND psc.schedule_id = ps.schedule_id)
+                  OR (psc.product_id != '' AND psc.product_id = ps.product_id)
+           )",
+    )?;
+    let rows = stmt.query_map([], |r| r.get::<_, String>(0))?;
+    let mut set = HashSet::new();
+    for r in rows {
+        set.insert(r?);
+    }
+    Ok(set)
+}
 
 pub fn list_products_cursor(
     conn: &Connection,
@@ -78,9 +102,15 @@ pub fn list_products_cursor(
         ],
         product_row,
     )?;
+    let scheduled = active_scheduled_products(conn)?;
     let mut out = Vec::new();
     for row in rows {
-        let p = enrich_price_info(conn, row?);
+        let mut p = row?;
+        if let Some(id) = p.get("id").and_then(Value::as_str) {
+            if scheduled.contains(id) {
+                p = enrich_price_info(conn, p);
+            }
+        }
         out.push(p);
     }
     Ok(out)
@@ -121,7 +151,16 @@ pub fn find_product(conn: &Connection, code: &str) -> Result<Option<Value>> {
     let mut stmt = conn.prepare(&sql)?;
     let mut rows = stmt.query_map(params![code.trim()], product_row)?;
     match rows.next() {
-        Some(row) => Ok(Some(enrich_price_info(conn, row?))),
+        Some(row) => {
+            let mut p = row?;
+            if let Some(id) = p.get("id").and_then(Value::as_str) {
+                let scheduled = active_scheduled_products(conn)?;
+                if scheduled.contains(id) {
+                    p = enrich_price_info(conn, p);
+                }
+            }
+            Ok(Some(p))
+        }
         None => Ok(None),
     }
 }
@@ -131,7 +170,14 @@ pub fn get_product(conn: &Connection, id: &str) -> Result<Option<Value>> {
     let mut stmt = conn.prepare(&sql)?;
     let mut rows = stmt.query_map(params![id], product_row)?;
     match rows.next() {
-        Some(row) => Ok(Some(enrich_price_info(conn, row?))),
+        Some(row) => {
+            let mut p = row?;
+            let scheduled = active_scheduled_products(conn)?;
+            if scheduled.contains(id) {
+                p = enrich_price_info(conn, p);
+            }
+            Ok(Some(p))
+        }
         None => Ok(None),
     }
 }
@@ -152,9 +198,16 @@ pub fn matches_by_code(conn: &Connection, code: &str) -> Result<Vec<Value>> {
     );
     let mut stmt = conn.prepare(&sql)?;
     let rows = stmt.query_map(params![norm], product_row)?;
+    let scheduled = active_scheduled_products(conn)?;
     let mut out = Vec::new();
     for row in rows {
-        out.push(enrich_price_info(conn, row?));
+        let mut p = row?;
+        if let Some(id) = p.get("id").and_then(Value::as_str) {
+            if scheduled.contains(id) {
+                p = enrich_price_info(conn, p);
+            }
+        }
+        out.push(p);
     }
     Ok(out)
 }

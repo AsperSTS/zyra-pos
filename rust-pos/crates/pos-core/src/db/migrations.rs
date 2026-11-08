@@ -14,6 +14,7 @@ pub const MIGRATIONS: &[(&str, &str)] = &[
         "M005_quarantine_determinista",
         SCHEMA_QUARANTINE_DETERMINISTA,
     ),
+    ("M006_indices_rendimiento", SCHEMA_INDICES_RENDIMIENTO),
 ];
 
 const SCHEMA_V2: &str = r#"
@@ -662,6 +663,16 @@ CREATE TABLE IF NOT EXISTS quarantine_resolutions (
     created_at      INTEGER NOT NULL DEFAULT 0
 );
 CREATE INDEX IF NOT EXISTS ix_qr_quarantine ON quarantine_resolutions(quarantine_id);
+"#;
+
+const SCHEMA_INDICES_RENDIMIENTO: &str = r#"
+-- TS.6 / B36: Índices de rendimiento para consultas frecuentes
+CREATE INDEX IF NOT EXISTS idx_sales_customer ON sales(customer_id);
+CREATE INDEX IF NOT EXISTS idx_stock_moves_prod_hlc ON stock_moves(product_id, created_at);
+CREATE INDEX IF NOT EXISTS idx_stock_moves_prod_created ON stock_moves(product_id, created_at);
+CREATE INDEX IF NOT EXISTS idx_price_changes_prod_hlc ON price_changes(product_id, created_at);
+CREATE INDEX IF NOT EXISTS idx_price_changes_prod_created ON price_changes(product_id, created_at);
+CREATE INDEX IF NOT EXISTS idx_sale_payments_sale ON sale_payments(sale_id, method);
 "#;
 
 /// Ejecuta las migraciones pendientes en orden según `PRAGMA user_version`.

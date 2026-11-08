@@ -46,8 +46,8 @@ use pos_core::Actor;
 /// Usuario autenticado en esta terminal. Cada uso renueva la ventana de inactividad (R59).
 /// Sin sesión, o con la sesión vencida, devuelve `SessionExpired`: nunca un actor con privilegios.
 pub(crate) fn current_actor(state: &AppState) -> Result<Actor, pos_core::CoreError> {
-    let now = lock(&state.store).clock.now_ms();
     let mut guard = lock(&state.current_actor);
+    let now = lock(&state.store).clock.now_ms();
     match guard.as_mut() {
         Some(actor)
             if now.saturating_sub(actor.last_seen_ms) <= pos_core::auth::SESSION_TIMEOUT_MS =>

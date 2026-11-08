@@ -20,26 +20,36 @@ pub(crate) fn list_products(
     limit: Option<i64>,
     cursor: Option<String>,
 ) -> Result<Value, String> {
-    require_session(&state).map_err(|e| e.to_string())?;
+    do_list_products(&state, query, all, limit, cursor)
+}
+
+fn do_list_products(
+    state: &AppState,
+    query: Option<String>,
+    all: Option<bool>,
+    limit: Option<i64>,
+    cursor: Option<String>,
+) -> Result<Value, String> {
+    require_session(state).map_err(|e| e.to_string())?;
     let store = state.store.lock().map_err(|e| e.to_string())?;
-    let q = query.unwrap_or_default();
-    let include_inactive = all.unwrap_or(false);
+    let (c_name, c_id) = parse_catalog_cursor(cursor.as_deref());
     let lim = limit.unwrap_or(50).clamp(1, 500);
-    let (c_name, c_id) = match cursor.as_deref() {
-        Some(c) => match c.split_once('\t') {
-            Some((name, id)) => (Some(name), Some(id)),
-            None => (None, None),
-        },
-        None => (None, None),
-    };
+    let q = query.unwrap_or_default();
     Ok(json!(queries::list_products_cursor(
         &store.conn,
         &q,
-        include_inactive,
+        all.unwrap_or(false),
         lim,
         c_name,
-        c_id,
+        c_id
     )?))
+}
+
+fn parse_catalog_cursor(cursor: Option<&str>) -> (Option<&str>, Option<&str>) {
+    match cursor.and_then(|c| c.split_once('\t')) {
+        Some((name, id)) => (Some(name), Some(id)),
+        None => (None, None),
+    }
 }
 
 #[tauri::command]
@@ -131,14 +141,25 @@ pub(crate) fn change_price(
     strategy: String,
     reason: String,
 ) -> Result<Value, String> {
+    do_change_price(&state, &product_id, price_cents, &strategy, &reason)
+}
+
+fn do_change_price(
+    state: &AppState,
+    product_id: &str,
+    price_cents: i64,
+    strategy: &str,
+    reason: &str,
+) -> Result<Value, String> {
+    let actor = current_actor(state)?;
     let mut store = state.store.lock().map_err(|e| e.to_string())?;
     Ok(ops::change_price(
-        &current_actor(&state)?,
+        &actor,
         &mut store,
-        &product_id,
+        product_id,
         price_cents,
-        &strategy,
-        &reason,
+        strategy,
+        reason,
     )?)
 }
 

@@ -282,6 +282,11 @@ pub fn test_printer_connection(
 /// Envía el pulso para abrir el cajón de dinero conectado a la impresora.
 pub fn open_cash_drawer_job(conn: &Connection) -> Result<PrinterResult, String> {
     let cfg = get_printer_settings_from_db(conn);
+    send_open_drawer(&cfg)
+}
+
+/// Envía la señal de apertura de cajón con la configuración dada sin bloquear la BD.
+pub fn send_open_drawer(cfg: &PrinterSettings) -> Result<PrinterResult, String> {
     if !cfg.enabled || cfg.connection_type != "network" {
         return Ok(PrinterResult {
             success: false,
@@ -298,15 +303,14 @@ pub fn open_cash_drawer_job(conn: &Connection) -> Result<PrinterResult, String> 
     })
 }
 
-/// Ejecuta la impresión de una venta respetando la configuración activa.
-pub fn print_sale_ticket_job(conn: &Connection, sale_id: &str) -> Result<PrinterResult, String> {
+/// Prepara los bytes del ticket leyendo la BD. Debe llamarse con la conexión activa.
+pub fn prepare_sale_ticket(
+    conn: &Connection,
+    sale_id: &str,
+) -> Result<Option<(PrinterSettings, Vec<u8>)>, String> {
     let cfg = get_printer_settings_from_db(conn);
     if !cfg.enabled || cfg.connection_type != "network" {
-        return Ok(PrinterResult {
-            success: false,
-            message: "Impresora de red desactivada. Use compartir o imprimir en pantalla."
-                .to_string(),
-        });
+        return Ok(None);
     }
 
     let opts = PrintOptions {
@@ -317,10 +321,31 @@ pub fn print_sale_ticket_job(conn: &Connection, sale_id: &str) -> Result<Printer
     };
 
     let (_, bytes) = build_receipt_from_sale(conn, sale_id, &opts)?;
+    Ok(Some((cfg, bytes)))
+}
+
+/// Envía el ticket preparado a la impresora térmica vía TCP sin mantener el lock de la BD.
+pub fn send_prepared_ticket(
+    prep: Option<(PrinterSettings, Vec<u8>)>,
+) -> Result<PrinterResult, String> {
+    let Some((cfg, bytes)) = prep else {
+        return Ok(PrinterResult {
+            success: false,
+            message: "Impresora de red desactivada. Use compartir o imprimir en pantalla."
+                .to_string(),
+        });
+    };
+
     send_tcp_printer(&cfg.ip, cfg.port, &bytes, 4)?;
 
     Ok(PrinterResult {
         success: true,
         message: "Ticket enviado a la impresora térmica.".to_string(),
     })
+}
+
+/// Ejecuta la impresión de una venta respetando la configuración activa.
+pub fn print_sale_ticket_job(conn: &Connection, sale_id: &str) -> Result<PrinterResult, String> {
+    let prep = prepare_sale_ticket(conn, sale_id)?;
+    send_prepared_ticket(prep)
 }
