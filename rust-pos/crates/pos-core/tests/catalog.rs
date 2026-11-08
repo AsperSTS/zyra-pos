@@ -253,3 +253,40 @@ fn campos_fiscales_sat_se_conservan_en_alta_y_edicion() {
     assert_eq!(sat_k.as_deref(), Some("44121708"));
     assert_eq!(sat_u.as_deref(), Some("H87"));
 }
+
+// R47, R48: un producto importado no tiene código interno, pero sigue siendo un producto existente
+#[test]
+fn el_cajero_no_puede_editar_un_producto_importado_sin_codigo_interno() {
+    let mut store = Store::open_memory("Tienda").unwrap();
+    store
+        .emit_batch(
+            None,
+            vec![pos_core::NewEvent::new(
+                pos_core::EventKind::ProductCreated.as_str(),
+                serde_json::json!({
+                    "product_id": "ELV-1",
+                    "barcode": "7501",
+                    "internal_code": null,
+                    "name": "VELA",
+                    "search_name": "VELA",
+                    "category": "",
+                    "unit": "PIEZA",
+                    "price_cents": 2500,
+                    "cost_cents": null,
+                    "stock_min_milli": 5000,
+                    "active": true,
+                    "sat_key": null,
+                    "sat_unit": null
+                }),
+            )],
+        )
+        .unwrap();
+
+    let mut edicion = sample_prod("VELA", Some("7501"), "");
+    edicion.id = Some("ELV-1".to_string());
+    edicion.price_cents = 1; // intento de bajar el precio sin permiso de edición
+
+    let err = ops::upsert_product(&cashier_actor(), &mut store, edicion.clone()).unwrap_err();
+    assert!(err.to_string().to_lowercase().contains("permiso"), "{err}");
+    assert!(ops::upsert_product(&owner_actor(), &mut store, edicion).is_ok());
+}

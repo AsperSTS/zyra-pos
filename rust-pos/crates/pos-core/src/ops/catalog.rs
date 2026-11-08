@@ -38,6 +38,35 @@ pub struct ProductInput {
     pub sat_unit: Option<String>,
 }
 
+/// Si el producto ya existe devuelve `Some(código interno)`; si es nuevo, `None`.
+/// El código interno puede faltar en productos importados, por eso se distingue "no existe" de "sin código".
+fn find_existing(store: &Store, id: Option<&str>) -> Result<Option<Option<String>>> {
+    let Some(id) = id else {
+        return Ok(None);
+    };
+    Ok(store
+        .conn
+        .query_row(
+            "SELECT internal_code FROM products WHERE id = ?1",
+            params![id],
+            |row| row.get::<_, Option<String>>(0),
+        )
+        .optional()?)
+}
+
+/// Códigos de barras alternos ya normalizados (R8), sin los vacíos.
+fn alternate_barcodes(barcodes: Option<Vec<BarcodeInput>>) -> Vec<Value> {
+    barcodes
+        .unwrap_or_default()
+        .into_iter()
+        .map(|b| {
+            let norm = text::normalize_barcode(&b.barcode);
+            json!({"barcode": norm, "label": b.label})
+        })
+        .filter(|b| !b["barcode"].as_str().unwrap_or("").is_empty())
+        .collect()
+}
+
 pub fn upsert_product(actor: &Actor, store: &mut Store, input: ProductInput) -> Result<Value> {
     if input.name.trim().is_empty() {
         return Err(CoreError::msg("El producto necesita un nombre."));
@@ -46,33 +75,21 @@ pub fn upsert_product(actor: &Actor, store: &mut Store, input: ProductInput) -> 
         return Err(CoreError::msg("El precio no puede ser negativo."));
     }
 
-    let existing = input.id.as_deref().and_then(|id| {
-        store
-            .conn
-            .query_row(
-                "SELECT internal_code FROM products WHERE id = ?1",
-                params![id],
-                |row| row.get::<_, Option<String>>(0),
-            )
-            .optional()
-            .ok()
-            .flatten()
-            .flatten()
-    });
-
     // R47, R48: Alta rápida la puede hacer el cajero; editar producto requiere rol administrativo
-    if existing.is_some() {
-        auth::require(actor, Permission::EditarProducto)?;
+    let existing = find_existing(store, input.id.as_deref())?;
+    let permission = if existing.is_some() {
+        Permission::EditarProducto
     } else {
-        auth::require(actor, Permission::AltaRapidaProducto)?;
-    }
+        Permission::AltaRapidaProducto
+    };
+    auth::require(actor, permission)?;
 
     let id = input.id.unwrap_or_else(|| Uuid::now_v7().to_string());
     let internal_code = input
         .internal_code
         .map(|c| c.trim().to_string())
         .filter(|c| !c.is_empty())
-        .or(existing)
+        .or(existing.flatten())
         .or_else(|| text::next_internal_code(&store.conn, &mut rand::rng()).ok());
 
     let raw_barcode = input
@@ -82,27 +99,12 @@ pub fn upsert_product(actor: &Actor, store: &mut Store, input: ProductInput) -> 
         .or_else(|| internal_code.clone())
         .unwrap_or_default();
 
-    let barcodes: Vec<Value> = input
-        .barcodes
-        .unwrap_or_default()
-        .into_iter()
-        .map(|b| {
-            let norm = text::normalize_barcode(&b.barcode);
-            json!({"barcode": norm, "label": b.label})
-        })
-        .filter(|b| !b["barcode"].as_str().unwrap_or("").is_empty())
-        .collect();
-
-    let clean_name = text::upper(&input.name);
-    let s_name = text::search_key(&input.name);
-
-    let initial = input.initial_stock_milli.unwrap_or(0);
     let product = json!({
         "id": id,
         "barcode": raw_barcode,
         "internal_code": internal_code,
-        "name": clean_name,
-        "search_name": s_name,
+        "name": text::upper(&input.name),
+        "search_name": text::search_key(&input.name),
         "category": input.category.map(|c| text::upper(&c)).unwrap_or_default(),
         "price_cents": input.price_cents,
         "cost_cents": input.cost_cents,
@@ -115,9 +117,9 @@ pub fn upsert_product(actor: &Actor, store: &mut Store, input: ProductInput) -> 
 
     let mut events = vec![NewEvent {
         kind: EventKind::ProductUpsert.into(),
-        payload: json!({"product": product, "barcodes": barcodes}),
+        payload: json!({"product": product, "barcodes": alternate_barcodes(input.barcodes)}),
     }];
-
+    let initial = input.initial_stock_milli.unwrap_or(0);
     if initial > 0 {
         events.push(NewEvent {
             kind: EventKind::StockReceived.into(),
