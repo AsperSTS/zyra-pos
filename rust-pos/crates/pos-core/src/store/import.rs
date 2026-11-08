@@ -45,10 +45,17 @@ impl Store {
             self.hlc.observe(&event.hlc, now);
 
             if must_quarantine(&tx, event)? {
-                quarantine_event(&tx, event, now)?;
+                quarantine_event(&tx, event, now, "device_revoked")?;
                 report.quarantined += 1;
                 continue;
             }
+
+            if check_prev_hash_mismatch(&tx, event, events)? {
+                quarantine_event(&tx, event, now, "hash_chain_broken")?;
+                report.quarantined += 1;
+                continue;
+            }
+
             match check_sequence(&tx, event, now)? {
                 SeqCheck::Duplicate => report.duplicates += 1,
                 SeqCheck::Conflict => report.conflicts += 1,
@@ -118,15 +125,51 @@ fn must_quarantine(tx: &rusqlite::Transaction<'_>, event: &Event) -> Result<bool
     Ok(!accepted && revoked && event.kind != EventKind::DeviceRevoked.as_str())
 }
 
-fn quarantine_event(tx: &rusqlite::Transaction<'_>, event: &Event, now: i64) -> Result<()> {
+fn quarantine_event(
+    tx: &rusqlite::Transaction<'_>,
+    event: &Event,
+    now: i64,
+    reason: &str,
+) -> Result<()> {
     let event_json = serde_json::to_string(event)?;
     tx.execute(
         "INSERT OR IGNORE INTO quarantine
             (quarantine_id, device_id, reason, quarantined_at, status, resolution_note)
-         VALUES (?1, ?2, 'device_revoked', ?3, 'quarantined', ?4)",
-        params![event.id, event.device_id, now, event_json],
+         VALUES (?1, ?2, ?3, ?4, 'quarantined', ?5)",
+        params![event.id, event.device_id, reason, now, event_json],
     )?;
     Ok(())
+}
+
+/// B10 / B27: verifica que para `seq > 1`, `prev_hash` coincida exactamente con el `hash` de `seq - 1`
+/// del mismo `device_id` en el lote o en la base. Si difiere, devuelve `true` (debe ir a cuarentena).
+fn check_prev_hash_mismatch(
+    tx: &rusqlite::Transaction<'_>,
+    event: &Event,
+    batch: &[Event],
+) -> Result<bool> {
+    if event.seq <= 1 {
+        return Ok(false);
+    }
+    // 1. Buscar evento anterior en el mismo lote
+    if let Some(prev) = batch
+        .iter()
+        .find(|e| e.device_id == event.device_id && e.seq == event.seq - 1)
+    {
+        return Ok(prev.hash != event.prev_hash);
+    }
+    // 2. Buscar evento anterior en la base de datos
+    let db_hash: Option<String> = tx
+        .query_row(
+            "SELECT hash FROM events WHERE device_id = ?1 AND seq = ?2",
+            params![event.device_id, event.seq - 1],
+            |r| r.get(0),
+        )
+        .optional()?;
+    if let Some(hash) = db_hash {
+        return Ok(hash != event.prev_hash);
+    }
+    Ok(false)
 }
 
 /// B11: detecta repetidos y bifurcaciones. Una bifurcación (mismo `(device_id, seq)`, otro id) se registra.

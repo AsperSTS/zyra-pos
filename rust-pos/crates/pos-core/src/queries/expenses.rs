@@ -50,14 +50,16 @@ pub fn list_expenses(
     limit: i64,
 ) -> Result<Vec<Value>> {
     let mut stmt = conn.prepare(
-        "SELECT id, category, amount_cents, description, COALESCE(recipient, ''),
-                voided, void_reason, created_at, device_id
-         FROM expenses
-         WHERE voided = 0
-           AND (?1 IS NULL OR created_at >= ?1)
-           AND (?2 IS NULL OR created_at < ?2)
-           AND (?3 IS NULL OR category = ?3)
-         ORDER BY created_at DESC
+        "SELECT e.id, e.category, e.amount_cents, e.description, COALESCE(e.recipient, ''),
+                CASE WHEN ev.expense_id IS NOT NULL OR e.voided = 1 THEN 1 ELSE 0 END AS voided,
+                COALESCE(ev.reason, e.void_reason), e.created_at, e.device_id
+         FROM expenses e
+         LEFT JOIN expense_voids ev ON ev.expense_id = e.id
+         WHERE ev.expense_id IS NULL AND e.voided = 0
+           AND (?1 IS NULL OR e.created_at >= ?1)
+           AND (?2 IS NULL OR e.created_at < ?2)
+           AND (?3 IS NULL OR e.category = ?3)
+         ORDER BY e.created_at DESC
          LIMIT ?4",
     )?;
 
@@ -82,10 +84,12 @@ pub fn list_expenses(
 
 pub fn totals_by_category(conn: &Connection, from_ms: i64, to_ms: i64) -> Result<Vec<Value>> {
     let mut stmt = conn.prepare(
-        "SELECT category, SUM(amount_cents) AS total_cents, COUNT(id) AS count
-         FROM expenses
-         WHERE voided = 0 AND created_at >= ?1 AND created_at < ?2
-         GROUP BY category
+        "SELECT e.category, SUM(e.amount_cents) AS total_cents, COUNT(e.id) AS count
+         FROM expenses e
+         WHERE e.voided = 0
+           AND NOT EXISTS (SELECT 1 FROM expense_voids ev WHERE ev.expense_id = e.id)
+           AND e.created_at >= ?1 AND e.created_at < ?2
+         GROUP BY e.category
          ORDER BY total_cents DESC",
     )?;
 
@@ -129,8 +133,10 @@ pub fn month_summary(conn: &Connection, year: i32, month: u32) -> Result<Value> 
 
     let previous_total_cents: i64 = conn
         .query_row(
-            "SELECT COALESCE(SUM(amount_cents), 0) FROM expenses
-             WHERE voided = 0 AND created_at >= ?1 AND created_at < ?2",
+            "SELECT COALESCE(SUM(e.amount_cents), 0) FROM expenses e
+             WHERE e.voided = 0
+               AND NOT EXISTS (SELECT 1 FROM expense_voids ev WHERE ev.expense_id = e.id)
+               AND e.created_at >= ?1 AND e.created_at < ?2",
             params![start_prev, end_prev],
             |r| r.get(0),
         )

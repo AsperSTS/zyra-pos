@@ -158,10 +158,9 @@ pub fn apply_expense_voided(conn: &Connection, event: &Event) -> Result<()> {
     let reason = p.get("reason").and_then(Value::as_str).unwrap_or("");
 
     conn.execute(
-        "UPDATE expenses
-         SET voided = 1, void_reason = ?1, voided_by = ?2
-         WHERE id = ?3",
-        params![reason, event.actor_id, id],
+        "INSERT OR IGNORE INTO expense_voids (expense_id, reason, voided_by, created_at, hlc)
+         VALUES (?1, ?2, ?3, ?4, ?5)",
+        params![id, reason, event.actor_id, event.created_at, event.hlc],
     )?;
     Ok(())
 }

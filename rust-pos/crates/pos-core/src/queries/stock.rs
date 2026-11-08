@@ -40,10 +40,16 @@ pub fn get_price_info(conn: &Connection, product_id: &str) -> Result<Value> {
     };
 
     let mut sched_stmt = conn.prepare(
-        "SELECT schedule_id, scheduled_price_cents, effective_at, apply_mode, created_at
-         FROM price_schedules
-         WHERE product_id = ?1 AND cancelled = 0
-         ORDER BY created_at ASC",
+        "SELECT ps.schedule_id, ps.scheduled_price_cents, ps.effective_at, ps.apply_mode, ps.created_at
+         FROM price_schedules ps
+         WHERE ps.product_id = ?1
+           AND ps.cancelled = 0
+           AND NOT EXISTS (
+               SELECT 1 FROM price_schedule_cancellations psc
+               WHERE (psc.schedule_id != '' AND psc.schedule_id = ps.schedule_id)
+                  OR (psc.product_id != '' AND psc.product_id = ps.product_id)
+           )
+         ORDER BY ps.created_at ASC",
     )?;
     let schedules = sched_stmt.query_map(params![product_id], |r| {
         Ok((
@@ -196,6 +202,11 @@ pub fn list_pending_price_schedules(conn: &Connection) -> Result<Vec<Value>> {
         FROM price_schedules ps
         JOIN products p ON p.id = ps.product_id
         WHERE ps.cancelled = 0
+          AND NOT EXISTS (
+              SELECT 1 FROM price_schedule_cancellations psc
+              WHERE (psc.schedule_id != '' AND psc.schedule_id = ps.schedule_id)
+                 OR (psc.product_id != '' AND psc.product_id = ps.product_id)
+          )
         ORDER BY p.name COLLATE NOCASE
     ";
     let mut stmt = conn.prepare(sql)?;

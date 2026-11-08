@@ -84,6 +84,12 @@ fn tablas_v2_fueron_creadas_correctamente() {
         "promotion_ends",
         "promotion_updates",
         "customer_special_prices",
+        "expense_voids",
+        "price_schedule_cancellations",
+        "barcode_removals",
+        "code_conflict_resolutions",
+        "session_ends",
+        "user_fields_hlc",
     ];
 
     for table in tables {

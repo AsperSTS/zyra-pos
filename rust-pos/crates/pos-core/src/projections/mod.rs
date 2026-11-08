@@ -63,6 +63,17 @@ pub const PROJECTION_TABLES: &[&str] = &[
     "users",
 ];
 
+/// Tablas de hechos inmutables creadas para conmutatividad estricta (TS.2, B26).
+/// Se borran al reconstruir proyecciones y se auditan para convergencia.
+pub const COMMUTATIVE_FACT_TABLES: &[&str] = &[
+    "barcode_removals",
+    "code_conflict_resolutions",
+    "expense_voids",
+    "price_schedule_cancellations",
+    "session_ends",
+    "user_fields_hlc",
+];
+
 /// Aplica un evento a las tablas de proyección de SQLite según su `kind`.
 pub fn apply(conn: &Connection, event: &Event) -> Result<()> {
     // Forma canónica antes de proyectar: el upcaster nunca toca el evento guardado (paso 2 de AUD4).
@@ -125,9 +136,9 @@ fn apply_canonico(conn: &Connection, event: &Event) -> Result<()> {
         "user.created" => users::apply_user_created(conn, event),
         "user.updated" => users::apply_user_updated(conn, event),
         "user.pin_changed" => users::apply_user_pin_changed(conn, event),
-        "user.deactivated" => users::apply_user_deactivated(conn, event),
+        "user.deactivated" | "user.disabled" => users::apply_user_disabled(conn, event),
         "auth.session_started" | "session.started" => users::apply_session_started(conn, event),
-        "session.ended" => users::apply_session_ended(conn, event),
+        "session.ended" | "auth.session_ended" => users::apply_session_ended(conn, event),
         "device.revoked" => users::apply_device_revocation(conn, event),
         "settings.updated" => users::apply_setting_updated(conn, event),
 

@@ -11,6 +11,11 @@ impl Store {
             rows.sort_by_key(|a| a.to_string());
             state.insert(table.to_string(), Value::Array(rows));
         }
+        for &table in crate::projections::COMMUTATIVE_FACT_TABLES {
+            let mut rows = dump_table(&self.conn, &format!("SELECT * FROM {table}"))?;
+            rows.sort_by_key(|a| a.to_string());
+            state.insert(table.to_string(), Value::Array(rows));
+        }
         let json = serde_json::to_string(&state)?;
         let mut hasher = Sha256::new();
         hasher.update(json.as_bytes());
@@ -23,6 +28,9 @@ impl Store {
         let events = self.all_events()?;
         let tx = self.conn.transaction()?;
         for &table in PROJECTION_TABLES {
+            tx.execute(&format!("DELETE FROM {table}"), [])?;
+        }
+        for &table in crate::projections::COMMUTATIVE_FACT_TABLES {
             tx.execute(&format!("DELETE FROM {table}"), [])?;
         }
         crate::db::migrations::seed_default_units(&tx)?;

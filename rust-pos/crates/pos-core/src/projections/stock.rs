@@ -179,19 +179,22 @@ pub fn apply_price_scheduled(conn: &Connection, event: &Event) -> Result<()> {
 
 pub fn apply_price_schedule_cancelled(conn: &Connection, event: &Event) -> Result<()> {
     let p = &event.payload;
-    let schedule_id = p.get("schedule_id").and_then(Value::as_str);
-    let product_id = p.get("product_id").and_then(Value::as_str);
+    let schedule_id = p.get("schedule_id").and_then(Value::as_str).unwrap_or("");
+    let product_id = p.get("product_id").and_then(Value::as_str).unwrap_or("");
+    let reason = p.get("reason").and_then(Value::as_str).unwrap_or("");
 
-    if let Some(sid) = schedule_id {
-        conn.execute(
-            "UPDATE price_schedules SET cancelled = 1 WHERE schedule_id = ?1",
-            params![sid],
-        )?;
-    } else if let Some(pid) = product_id {
-        conn.execute(
-            "UPDATE price_schedules SET cancelled = 1 WHERE product_id = ?1",
-            params![pid],
-        )?;
-    }
+    conn.execute(
+        "INSERT OR IGNORE INTO price_schedule_cancellations
+            (id, schedule_id, product_id, reason, created_at, hlc)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+        params![
+            event.id,
+            schedule_id,
+            product_id,
+            reason,
+            event.created_at,
+            event.hlc
+        ],
+    )?;
     Ok(())
 }

@@ -9,6 +9,7 @@ pub const MIGRATIONS: &[(&str, &str)] = &[
     ("M001_esquema_v2", SCHEMA_V2),
     ("M002_orders", SCHEMA_ORDERS),
     ("M003_promotions", SCHEMA_PROMOTIONS),
+    ("M004_proyecciones_conmutativas", SCHEMA_CONMUTATIVIDAD),
 ];
 
 const SCHEMA_V2: &str = r#"
@@ -584,6 +585,63 @@ CREATE TABLE IF NOT EXISTS customer_special_prices (
     device_id           TEXT NOT NULL DEFAULT ''
 );
 CREATE INDEX IF NOT EXISTS ix_cust_special_prices ON customer_special_prices(customer_id, product_id, created_at DESC);
+"#;
+
+const SCHEMA_CONMUTATIVIDAD: &str = r#"
+-- Tablas de hechos inmutables para conmutatividad estricta (TS.2, B26)
+CREATE TABLE IF NOT EXISTS expense_voids (
+    expense_id  TEXT PRIMARY KEY,
+    reason      TEXT NOT NULL DEFAULT '',
+    voided_by   TEXT NOT NULL DEFAULT '',
+    created_at  INTEGER NOT NULL,
+    hlc         TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS ix_expense_voids_hlc ON expense_voids(hlc);
+
+CREATE TABLE IF NOT EXISTS price_schedule_cancellations (
+    id          TEXT PRIMARY KEY,
+    schedule_id TEXT NOT NULL DEFAULT '',
+    product_id  TEXT NOT NULL DEFAULT '',
+    reason      TEXT NOT NULL DEFAULT '',
+    created_at  INTEGER NOT NULL,
+    hlc         TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS ix_psc_sched ON price_schedule_cancellations(schedule_id);
+CREATE INDEX IF NOT EXISTS ix_psc_prod  ON price_schedule_cancellations(product_id);
+
+CREATE TABLE IF NOT EXISTS barcode_removals (
+    product_id TEXT NOT NULL,
+    barcode    TEXT NOT NULL,
+    hlc        TEXT NOT NULL,
+    created_at INTEGER NOT NULL,
+    PRIMARY KEY (product_id, barcode)
+);
+
+CREATE TABLE IF NOT EXISTS code_conflict_resolutions (
+    conflict_id       TEXT PRIMARY KEY,
+    barcode           TEXT NOT NULL,
+    chosen_product_id TEXT NOT NULL,
+    hlc               TEXT NOT NULL,
+    created_at        INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS ix_ccr_barcode ON code_conflict_resolutions(barcode);
+
+CREATE TABLE IF NOT EXISTS session_ends (
+    session_id TEXT PRIMARY KEY,
+    ended_at   INTEGER NOT NULL,
+    hlc        TEXT NOT NULL,
+    created_at INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS user_fields_hlc (
+    user_id    TEXT NOT NULL,
+    field_name TEXT NOT NULL,
+    hlc        TEXT NOT NULL,
+    PRIMARY KEY (user_id, field_name)
+);
+
+-- Columna hlc en settings para LWW monotónico
+ALTER TABLE settings ADD COLUMN hlc TEXT NOT NULL DEFAULT '';
 "#;
 
 /// Ejecuta las migraciones pendientes en orden según `PRAGMA user_version`.
