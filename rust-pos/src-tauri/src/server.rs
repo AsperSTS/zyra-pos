@@ -14,7 +14,7 @@ use std::sync::Arc;
 use axum::{
     body::{Body, Bytes},
     extract::{ConnectInfo, DefaultBodyLimit, State},
-    http::{header, HeaderMap, StatusCode},
+    http::{header, HeaderMap, HeaderValue, StatusCode},
     response::{IntoResponse, Response},
     routing::{get, post},
     Json, Router,
@@ -27,7 +27,7 @@ use crate::security::{
     decode_key, derive_session_key, encode_key, open, pair_ack_proof, pair_request_proof,
     request_aad, response_aad, seal, verify_hex_proof, PendingPairing, MAX_PAIR_ATTEMPTS,
 };
-use crate::AppState;
+use crate::state::{lock, AppState};
 
 const PROTOCOL: u32 = 2;
 const MAX_BODY: usize = 16 * 1024 * 1024;
@@ -73,7 +73,7 @@ pub async fn serve(state: Arc<AppState>, port: u16) {
 }
 
 async fn hello(State(state): State<Arc<AppState>>) -> Json<Value> {
-    let store = state.store.lock().unwrap();
+    let store = lock(&state.store);
     Json(json!({
         "protocol": PROTOCOL,
         "device_id": store.device_id,
@@ -92,12 +92,12 @@ async fn pair(
 ) -> Result<Json<Value>, StatusCode> {
     let now = now_ms();
     let (host_id, host_name) = {
-        let store = state.store.lock().unwrap();
+        let store = lock(&state.store);
         (store.device_id.clone(), store.device_name.clone())
     };
 
     let token = {
-        let mut guard = state.pairing.lock().unwrap();
+        let mut guard = lock(&state.pairing);
         let Some(pending) = guard.as_mut() else {
             return Err(StatusCode::FORBIDDEN);
         };
@@ -119,11 +119,12 @@ async fn pair(
         token
     };
 
-    let key = derive_session_key(&token, &request.device_id, &host_id);
+    let key = derive_session_key(&token, &request.device_id, &host_id)
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
     let address = format!("{}:{}", remote.ip(), request.port);
     {
-        let store = state.store.lock().unwrap();
-        crate::upsert_peer(
+        let store = lock(&state.store);
+        crate::peers::upsert_peer(
             &store.conn,
             &request.device_id,
             &request.name,
@@ -133,7 +134,7 @@ async fn pair(
         )
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
     }
-    let _ = state.trigger.send(crate::SyncTrigger::Seen {
+    let _ = state.trigger.send(crate::state::SyncTrigger::Seen {
         device_id: request.device_id.clone(),
         address: address.clone(),
     });
@@ -183,7 +184,7 @@ fn open_request(
         .map_err(|_| StatusCode::UNAUTHORIZED)?;
 
     let key = {
-        let store = state.store.lock().unwrap();
+        let store = lock(&state.store);
         // R62: Rechazar conexiones de un equipo revocado
         let is_revoked: bool = store
             .conn
@@ -212,10 +213,7 @@ fn open_request(
 
     let plain = open(&key, &nonce, &request_aad(path, &device, ts, &nonce), body)
         .map_err(|_| StatusCode::UNAUTHORIZED)?;
-    state
-        .replay
-        .lock()
-        .unwrap()
+    lock(&state.replay)
         .check(&device, &nonce, ts, now_ms())
         .map_err(|_| StatusCode::UNAUTHORIZED)?;
 
@@ -231,17 +229,25 @@ fn open_request(
 /// Cifra la respuesta atada a la petición que contestó.
 fn seal_response(key: &[u8; 32], path: &str, request_nonce: &str, plain: &[u8]) -> Response {
     let ts = now_ms();
-    let sealed = seal(
+    let Ok(sealed) = seal(
         key,
         |nonce| response_aad(path, request_nonce, ts, nonce),
         plain,
-    );
+    ) else {
+        return StatusCode::INTERNAL_SERVER_ERROR.into_response();
+    };
+    let (Ok(ts_value), Ok(nonce_value)) = (
+        HeaderValue::from_str(&ts.to_string()),
+        HeaderValue::from_str(&sealed.nonce_b64),
+    ) else {
+        return StatusCode::INTERNAL_SERVER_ERROR.into_response();
+    };
     let mut headers = HeaderMap::new();
-    headers.insert("x-zyra-ts", ts.to_string().parse().unwrap());
-    headers.insert("x-zyra-nonce", sealed.nonce_b64.parse().unwrap());
+    headers.insert("x-zyra-ts", ts_value);
+    headers.insert("x-zyra-nonce", nonce_value);
     headers.insert(
         header::CONTENT_TYPE,
-        "application/octet-stream".parse().unwrap(),
+        HeaderValue::from_static("application/octet-stream"),
     );
     (StatusCode::OK, headers, Body::from(sealed.ciphertext)).into_response()
 }
@@ -283,14 +289,11 @@ async fn state_route(
             // El otro equipo manda su nombre actual: se guarda para mostrarlo.
             if let Ok(hello) = serde_json::from_slice::<Value>(plain) {
                 if let Some(name) = hello.get("name").and_then(Value::as_str) {
-                    let store = state.store.lock().unwrap();
-                    let _ = store.conn.execute(
-                        "UPDATE peers SET name = ?2 WHERE device_id = ?1",
-                        rusqlite::params![device, name],
-                    );
+                    let store = lock(&state.store);
+                    let _ = crate::peers::rename_peer(&store.conn, device, name);
                 }
             }
-            let store = state.store.lock().unwrap();
+            let store = lock(&state.store);
             let out = json!({
                 "device_id": store.device_id,
                 "name": store.device_name,
@@ -315,7 +318,7 @@ async fn pull_events(
         |state, _device, plain| {
             let request: PullRequest = serde_json::from_slice(plain).map_err(|e| e.to_string())?;
             let limit = request.limit.unwrap_or(1000).clamp(1, 5000);
-            let store = state.store.lock().unwrap();
+            let store = lock(&state.store);
             let events = store
                 .export_since(request.device.as_deref(), request.after.unwrap_or(0), limit)
                 .map_err(|e| e.to_string())?;
@@ -345,7 +348,7 @@ async fn push_events(
                     ));
                 }
             }
-            let mut store = state.store.lock().unwrap();
+            let mut store = lock(&state.store);
             let applied = store.import_applied(&events).map_err(|e| e.to_string())?;
             let (own_id, own_name) = (store.device_id.clone(), store.device_name.clone());
             // Avisa a este equipo de lo que hizo el otro: así cada caja ve las
@@ -359,7 +362,7 @@ async fn push_events(
             );
             if !applied.is_empty() {
                 // Llegaron cambios de otro equipo: la pantalla tiene que recargarse.
-                crate::notify_data_changed(state);
+                crate::state::notify_data_changed(state);
             }
             serde_json::to_vec(&json!({ "accepted": applied.len() })).map_err(|e| e.to_string())
         },
@@ -375,7 +378,7 @@ async fn bye(State(state): State<Arc<AppState>>, headers: HeaderMap, body: Bytes
         &headers,
         &body,
         |state, device, _plain| {
-            state.online.lock().unwrap().remove(device);
+            lock(&state.online).remove(device);
             let name = crate::link::peer_name_of(state, device);
             crate::link::set_link(state, "away", &format!("{name} está fuera de línea"));
             serde_json::to_vec(&json!({ "ok": true })).map_err(|e| e.to_string())
@@ -387,6 +390,6 @@ async fn bye(State(state): State<Arc<AppState>>, headers: HeaderMap, body: Bytes
 pub fn open_pairing(state: &AppState) -> [u8; 32] {
     let pending = PendingPairing::new(now_ms());
     let token = pending.token;
-    *state.pairing.lock().unwrap() = Some(pending);
+    *lock(&state.pairing) = Some(pending);
     token
 }

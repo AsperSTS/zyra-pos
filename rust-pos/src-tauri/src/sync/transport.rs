@@ -7,7 +7,7 @@ use pos_core::now_ms;
 use serde_json::{json, Value};
 
 use crate::security;
-use crate::AppState;
+use crate::state::AppState;
 
 /// Fallo de una llamada al otro equipo. Cada tipo tiene un aviso distinto.
 #[derive(Debug)]
@@ -48,7 +48,7 @@ pub fn secure_call(
         key,
         |nonce| security::request_aad(path, our_id, ts, nonce),
         &plain,
-    );
+    )?;
     let response = client
         .post(format!("{base}{path}"))
         .header("x-zyra-device", our_id)

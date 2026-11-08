@@ -5,19 +5,22 @@ mod discovery;
 pub mod error;
 pub mod labels;
 mod link;
+mod peers;
 pub mod printer;
 mod security;
 mod server;
+mod state;
 pub mod sync;
 pub use error::AppError;
 pub use sync::*;
 
 use std::path::PathBuf;
-use std::sync::mpsc::{self, Receiver, Sender};
+use std::sync::mpsc::{self, Receiver};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
+use peers::{paired_peer_ids, remember_address, upsert_peer};
 use pos_core::now_ms;
 use pos_core::ops::{
     self, AdjustStockInput, CustomerInput, LossStockInput, ProductInput, ReceiveStockInput,
@@ -25,29 +28,11 @@ use pos_core::ops::{
 };
 use pos_core::{dto, queries, seed, Actor, Store};
 use rusqlite::{params, Connection};
-use security::{PendingPairing, ReplayGuard};
+use security::ReplayGuard;
 use serde::Deserialize;
 use serde_json::{json, Value};
+pub use state::{lock, notify_data_changed, AppState, SyncTrigger};
 use tauri::{Emitter, Manager, State};
-
-pub struct AppState {
-    pub store: Mutex<Store>,
-    pub data_dir: PathBuf,
-    pub port: u16,
-    pub pairing: Mutex<Option<PendingPairing>>,
-    pub replay: Mutex<ReplayGuard>,
-    pub trigger: Sender<SyncTrigger>,
-    /// Para avisar a la interfaz. Se fija en `setup`; en pruebas queda vacío.
-    pub app: OnceLock<tauri::AppHandle>,
-    /// Semáforo de conexión: ver `link::set_link`.
-    pub link: Mutex<link::LinkInfo>,
-    /// Equipos emparejados que se están anunciando en la red ahora mismo.
-    pub online: Mutex<std::collections::HashSet<String>>,
-    /// Contador de fallos consecutivos por equipo para modo apagón (R77).
-    pub sync_failures: Mutex<std::collections::HashMap<String, u32>>,
-    /// Usuario / actor autenticado actualmente en la terminal.
-    pub current_actor: Mutex<Option<Actor>>,
-}
 
 /// Idle state for the traffic light: no network, no pairs, or waiting to connect.
 pub fn idle_link(state: &AppState) -> (&'static str, String) {
@@ -69,13 +54,6 @@ pub fn refresh_idle_link(state: &AppState) {
     ) {
         let (next, detail) = idle_link(state);
         link::set_link(state, next, &detail);
-    }
-}
-
-/// Le avisa a la interfaz que los datos cambiaron y debe recargarse.
-pub fn notify_data_changed(state: &AppState) {
-    if let Some(app) = state.app.get() {
-        let _ = app.emit("data-changed", ());
     }
 }
 
@@ -221,7 +199,7 @@ fn initial_setup(
         .lock()
         .map_err(|e| AppError::internal(e.to_string()))?;
     let actor = ops::setup_business(&mut store, input)?;
-    *state.current_actor.lock().unwrap() = Some(actor.clone());
+    *lock(&state.current_actor) = Some(actor.clone());
     Ok(dto::AuthUser {
         id: actor.user_id.clone(),
         name: actor.name.clone(),
@@ -299,7 +277,7 @@ fn login(
         _ => pos_core::auth::Role::Cashier,
     };
     let actor = Actor::new(&user.id, &user.name, role, now).with_step_up(now);
-    *state.current_actor.lock().unwrap() = Some(actor);
+    *lock(&state.current_actor) = Some(actor);
 
     Ok(dto::AuthUser {
         id: user.id,
@@ -311,13 +289,13 @@ fn login(
 
 #[tauri::command]
 fn logout(state: State<'_, Arc<AppState>>) -> Result<(), AppError> {
-    *state.current_actor.lock().unwrap() = None;
+    *lock(&state.current_actor) = None;
     Ok(())
 }
 
 #[tauri::command]
 fn current_session(state: State<'_, Arc<AppState>>) -> Result<Option<dto::AuthUser>, AppError> {
-    let guard = state.current_actor.lock().unwrap();
+    let guard = lock(&state.current_actor);
     let now = pos_core::now_ms();
     if let Some(actor) = guard.as_ref() {
         if now.saturating_sub(actor.last_seen_ms) > pos_core::auth::SESSION_TIMEOUT_MS {
@@ -339,7 +317,7 @@ fn reauth_step_up(state: State<'_, Arc<AppState>>, pin: String) -> Result<(), Ap
         .store
         .lock()
         .map_err(|e| AppError::internal(e.to_string()))?;
-    let mut guard = state.current_actor.lock().unwrap();
+    let mut guard = lock(&state.current_actor);
     let actor = guard
         .as_mut()
         .ok_or_else(|| AppError::new("unauthorized", "Inicie sesión primero."))?;
@@ -1067,7 +1045,7 @@ fn pair_blocking(state: &AppState, text: &str) -> Result<Value, String> {
         .unwrap_or(&code.name)
         .to_string();
 
-    let key = security::derive_session_key(&token, &our_id, &host_id);
+    let key = security::derive_session_key(&token, &our_id, &host_id)?;
     {
         let store = state.store.lock().map_err(|e| e.to_string())?;
         upsert_peer(
@@ -1156,48 +1134,6 @@ fn resolve_quarantine(
     )?))
 }
 
-/// Las bases creadas antes del emparejamiento no tienen la columna de clave.
-/// Un equipo sin clave no se sincroniza hasta emparejarse de nuevo.
-fn add_secret_column(conn: &Connection) -> rusqlite::Result<()> {
-    let columns: Vec<String> = conn
-        .prepare("PRAGMA table_info(peers)")?
-        .query_map([], |row| row.get::<_, String>(1))?
-        .filter_map(Result::ok)
-        .collect();
-    if !columns.iter().any(|name| name == "secret") {
-        conn.execute(
-            "ALTER TABLE peers ADD COLUMN secret TEXT NOT NULL DEFAULT ''",
-            [],
-        )?;
-    }
-    if !columns.iter().any(|name| name == "acked_seq") {
-        conn.execute(
-            "ALTER TABLE peers ADD COLUMN acked_seq INTEGER NOT NULL DEFAULT 0",
-            [],
-        )?;
-    }
-    Ok(())
-}
-
-pub fn upsert_peer(
-    conn: &Connection,
-    device_id: &str,
-    name: &str,
-    address: &str,
-    secret: &str,
-    now: i64,
-) -> rusqlite::Result<()> {
-    conn.execute(
-        "INSERT INTO peers (device_id, name, address, last_seen, last_result, secret)
-         VALUES (?1, ?2, ?3, ?4, '', ?5)
-         ON CONFLICT(device_id) DO UPDATE SET
-            name = excluded.name, address = excluded.address,
-            secret = excluded.secret, last_seen = excluded.last_seen",
-        params![device_id, name, address, now, secret],
-    )?;
-    Ok(())
-}
-
 #[tauri::command]
 async fn sync_now(state: State<'_, Arc<AppState>>, device_id: String) -> Result<Value, String> {
     let state = state.inner().clone();
@@ -1219,42 +1155,6 @@ fn check_compatibility() -> compat::CompatReport {
     compat::generate_compat_report()
 }
 
-/// Motivos para revisar la sincronización. Se juntan y se procesan en lote.
-pub enum SyncTrigger {
-    /// Este equipo guardó un hecho nuevo.
-    Local,
-    /// Se abrió o volvió a primer plano la app: revisar a todos.
-    All,
-    /// Apareció en la red un equipo conocido, posiblemente con otra IP.
-    Seen { device_id: String, address: String },
-    /// Un equipo conocido dejó de anunciarse en la red.
-    Gone { device_id: String },
-}
-
-fn paired_peer_ids(state: &AppState) -> Vec<String> {
-    let Ok(store) = state.store.lock() else {
-        return Vec::new();
-    };
-    let Ok(mut stmt) = store
-        .conn
-        .prepare("SELECT device_id FROM peers WHERE secret != ''")
-    else {
-        return Vec::new();
-    };
-    stmt.query_map([], |row| row.get::<_, String>(0))
-        .map(|rows| rows.filter_map(Result::ok).collect())
-        .unwrap_or_default()
-}
-
-fn remember_address(state: &AppState, device_id: &str, address: &str) {
-    if let Ok(store) = state.store.lock() {
-        let _ = store.conn.execute(
-            "UPDATE peers SET address = ?2, last_seen = ?3 WHERE device_id = ?1 AND secret != ''",
-            params![device_id, address, now_ms()],
-        );
-    }
-}
-
 /// Un único hilo que sincroniza cuando hay cambios o aparece un equipo.
 /// No hay latidos: si no pasa nada, no hay tráfico en la red.
 fn sync_worker(rx: Receiver<SyncTrigger>, state: Arc<AppState>, app: tauri::AppHandle) {
@@ -1273,7 +1173,7 @@ fn sync_worker(rx: Receiver<SyncTrigger>, state: Arc<AppState>, app: tauri::AppH
             match trigger {
                 SyncTrigger::Local | SyncTrigger::All => everyone = true,
                 SyncTrigger::Seen { device_id, address } => {
-                    state.online.lock().unwrap().insert(device_id.clone());
+                    lock(&state.online).insert(device_id.clone());
                     if !paired_peer_ids(&state).contains(&device_id) {
                         // Un equipo sin emparejar solo se anuncia; no se sincroniza.
                         link::set_link(&state, "new_device", "Hay un equipo nuevo en la red");
@@ -1285,7 +1185,7 @@ fn sync_worker(rx: Receiver<SyncTrigger>, state: Arc<AppState>, app: tauri::AppH
                     }
                 }
                 SyncTrigger::Gone { device_id } => {
-                    state.online.lock().unwrap().remove(&device_id);
+                    lock(&state.online).remove(&device_id);
                     if paired_peer_ids(&state).contains(&device_id) {
                         let name = peer_name(&state, &device_id);
                         link::set_link(&state, "away", &format!("{name} está fuera de línea"));
@@ -1509,7 +1409,7 @@ pub fn run() {
     // Notificaciones del sistema solo en escritorio: iOS no las usa aquí.
     #[cfg(desktop)]
     let builder = builder.plugin(tauri_plugin_notification::init());
-    builder
+    let result = builder
         .setup(|app| {
             let data_dir = match std::env::var("POS_DATA_DIR") {
                 Ok(value) => PathBuf::from(value),
@@ -1520,7 +1420,6 @@ pub fn run() {
             };
             std::fs::create_dir_all(&data_dir)?;
             let mut store = Store::open(data_dir.join("pos.db"), "Zyra")?;
-            add_secret_column(&store.conn)?;
             // En el teléfono no se siembra catálogo: se recibe del equipo
             // principal en la primera sincronización. Sembrar en ambos crearía
             // productos duplicados con el mismo código de barras.
@@ -1707,8 +1606,11 @@ pub fn run() {
             generate_labels_pdf,
             generate_code_sheet_pdf,
         ])
-        .run(tauri::generate_context!())
-        .expect("error al arrancar Zyra");
+        .run(tauri::generate_context!());
+    if let Err(error) = result {
+        eprintln!("error al arrancar Zyra: {error}");
+        std::process::exit(1);
+    }
 }
 
 #[cfg(test)]
@@ -1724,7 +1626,6 @@ mod e2e {
         if seed {
             seed::seed_demo(&mut store).unwrap();
         }
-        add_secret_column(&store.conn).unwrap();
         let (tx, _rx) = mpsc::channel();
         let state = Arc::new(AppState {
             store: Mutex::new(store),
@@ -1764,7 +1665,7 @@ mod e2e {
     }
 
     fn device_id(state: &AppState) -> String {
-        state.store.lock().unwrap().device_id.clone()
+        lock(&state.store).device_id.clone()
     }
 
     fn secret_for(state: &AppState, other: &str) -> String {
@@ -1782,7 +1683,7 @@ mod e2e {
     }
 
     fn state_hash(state: &AppState) -> String {
-        state.store.lock().unwrap().state_hash().unwrap()
+        lock(&state.store).state_hash().unwrap()
     }
 
     #[test]
@@ -1819,7 +1720,7 @@ mod e2e {
             .unwrap();
         ops::add_stock(
             &current_actor(&phone),
-            &mut phone.store.lock().unwrap(),
+            &mut lock(&phone.store),
             &product_id,
             2000,
             "prueba",
@@ -1860,7 +1761,7 @@ mod e2e {
         assert!(pair_blocking(&phone, &text).is_err());
 
         // 5b. Al irse, el teléfono avisa y la Mac lo marca fuera de línea al instante.
-        mac.online.lock().unwrap().insert(phone_id.clone());
+        lock(&mac.online).insert(phone_id.clone());
         let phone_key = security::decode_key(&secret_for(&phone, &mac_id)).unwrap();
         let client = http_client().unwrap();
         secure_call(
@@ -1872,7 +1773,7 @@ mod e2e {
             &json!({}),
         )
         .unwrap();
-        assert!(!mac.online.lock().unwrap().contains(&phone_id));
+        assert!(!lock(&mac.online).contains(&phone_id));
         assert_eq!(link::current(&mac).state, "away");
 
         // 6. Quitar un equipo en la Mac lo deja fuera: ya no entra con la clave.
@@ -1917,8 +1818,8 @@ mod e2e {
         let events: Vec<_> = (0..12_000)
             .map(|i| pos_core::NewEvent::new("device.renamed", json!({"name": format!("Mac-{i}")})))
             .collect();
-        mac.store.lock().unwrap().emit_batch(None, events).unwrap();
-        assert_eq!(mac.store.lock().unwrap().event_count().unwrap(), 12000);
+        lock(&mac.store).emit_batch(None, events).unwrap();
+        assert_eq!(lock(&mac.store).event_count().unwrap(), 12000);
 
         let start = std::time::Instant::now();
         let result = sync_peer_blocking(&phone, &mac_id).unwrap();
@@ -1946,12 +1847,12 @@ mod e2e {
                 pos_core::NewEvent::new("device.renamed", json!({"name": format!("Corte-{i}")}))
             })
             .collect();
-        mac.store.lock().unwrap().emit_batch(None, events).unwrap();
+        lock(&mac.store).emit_batch(None, events).unwrap();
 
         let client = http_client().unwrap();
         let key = security::decode_key(&secret_for(&phone, &mac_id)).unwrap();
         for _ in 0..6 {
-            let local_seq = phone.store.lock().unwrap().max_seq_for(&mac_id).unwrap();
+            let local_seq = lock(&phone.store).max_seq_for(&mac_id).unwrap();
             let resp = secure_call(
                 &client,
                 "http://127.0.0.1:48107",
@@ -1962,16 +1863,13 @@ mod e2e {
             )
             .unwrap();
             let batch: Vec<pos_core::Event> = serde_json::from_value(resp).unwrap();
-            phone.store.lock().unwrap().import_applied(&batch).unwrap();
+            lock(&phone.store).import_applied(&batch).unwrap();
         }
-        assert_eq!(
-            phone.store.lock().unwrap().max_seq_for(&mac_id).unwrap(),
-            6000
-        );
+        assert_eq!(lock(&phone.store).max_seq_for(&mac_id).unwrap(), 6000);
 
         let result = sync_peer_blocking(&phone, &mac_id).unwrap();
         assert_eq!(result["received"], 6000);
-        assert_eq!(phone.store.lock().unwrap().event_count().unwrap(), 12000);
+        assert_eq!(lock(&phone.store).event_count().unwrap(), 12000);
         assert_eq!(state_hash(&phone), state_hash(&mac));
     }
 }

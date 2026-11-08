@@ -57,33 +57,38 @@ impl PendingPairing {
     }
 }
 
-fn hmac(key: &[u8], message: &str) -> Vec<u8> {
-    let mut mac =
-        <HmacSha256 as Mac>::new_from_slice(key).expect("HMAC acepta claves de cualquier tamaño");
+/// HMAC acepta claves de cualquier tamaño, así que `None` no ocurre en la práctica.
+/// Si ocurriera, la prueba queda vacía y `verify_hex_proof` la rechaza (falla cerrado).
+fn hmac(key: &[u8], message: &str) -> Option<Vec<u8>> {
+    let mut mac = <HmacSha256 as Mac>::new_from_slice(key).ok()?;
     mac.update(message.as_bytes());
-    mac.finalize().into_bytes().to_vec()
+    Some(mac.finalize().into_bytes().to_vec())
 }
 
 /// Prueba que el equipo que pide emparejar conoce el token del QR.
 pub fn pair_request_proof(token: &[u8], requester: &str, host: &str) -> String {
-    hex::encode(hmac(token, &format!("pair-request|{requester}|{host}")))
+    hmac(token, &format!("pair-request|{requester}|{host}"))
+        .map(hex::encode)
+        .unwrap_or_default()
 }
 
 /// Prueba que el equipo que muestra el QR también conoce el token.
 pub fn pair_ack_proof(token: &[u8], requester: &str, host: &str) -> String {
-    hex::encode(hmac(token, &format!("pair-ack|{requester}|{host}")))
+    hmac(token, &format!("pair-ack|{requester}|{host}"))
+        .map(hex::encode)
+        .unwrap_or_default()
 }
 
 pub fn verify_hex_proof(expected_hex: &str, provided_hex: &str) -> bool {
     match (hex::decode(expected_hex), hex::decode(provided_hex)) {
-        (Ok(a), Ok(b)) => a.len() == b.len() && bool::from(a.ct_eq(&b)),
+        (Ok(a), Ok(b)) => !a.is_empty() && a.len() == b.len() && bool::from(a.ct_eq(&b)),
         _ => false,
     }
 }
 
 /// Clave de sesión por par de equipos. Los ids se ordenan para que ambos lados
 /// deriven exactamente la misma clave.
-pub fn derive_session_key(token: &[u8], a: &str, b: &str) -> [u8; 32] {
+pub fn derive_session_key(token: &[u8], a: &str, b: &str) -> Result<[u8; 32], String> {
     let (first, second) = if a <= b { (a, b) } else { (b, a) };
     let hk = Hkdf::<Sha256>::new(Some(b"zyra-pair-salt-v1"), token);
     let mut key = [0u8; 32];
@@ -91,8 +96,8 @@ pub fn derive_session_key(token: &[u8], a: &str, b: &str) -> [u8; 32] {
         format!("zyra-session-v1|{first}|{second}").as_bytes(),
         &mut key,
     )
-    .expect("32 bytes es un tamaño válido para HKDF");
-    key
+    .map_err(|_| "No se pudo derivar la clave de sesión.".to_string())?;
+    Ok(key)
 }
 
 pub fn encode_key(key: &[u8; 32]) -> String {
@@ -118,7 +123,11 @@ pub struct Sealed {
     pub ciphertext: Vec<u8>,
 }
 
-pub fn seal(key: &[u8; 32], aad: impl Fn(&str) -> Vec<u8>, plaintext: &[u8]) -> Sealed {
+pub fn seal(
+    key: &[u8; 32],
+    aad: impl Fn(&str) -> Vec<u8>,
+    plaintext: &[u8],
+) -> Result<Sealed, String> {
     let nonce_bytes: [u8; 12] = random_bytes();
     let nonce_b64 = URL_SAFE_NO_PAD.encode(nonce_bytes);
     let cipher = ChaCha20Poly1305::new(Key::from_slice(key));
@@ -131,11 +140,11 @@ pub fn seal(key: &[u8; 32], aad: impl Fn(&str) -> Vec<u8>, plaintext: &[u8]) -> 
                 aad: &aad_bytes,
             },
         )
-        .expect("cifrar nunca falla con entradas válidas");
-    Sealed {
+        .map_err(|_| "No se pudo cifrar el mensaje.".to_string())?;
+    Ok(Sealed {
         nonce_b64,
         ciphertext,
-    }
+    })
 }
 
 pub fn open(
@@ -214,22 +223,22 @@ mod tests {
     #[test]
     fn session_key_is_the_same_on_both_sides() {
         let token = random_bytes::<32>();
-        let a = derive_session_key(&token, "mac-id", "phone-id");
-        let b = derive_session_key(&token, "phone-id", "mac-id");
+        let a = derive_session_key(&token, "mac-id", "phone-id").unwrap();
+        let b = derive_session_key(&token, "phone-id", "mac-id").unwrap();
         assert_eq!(a, b);
     }
 
     #[test]
     fn session_key_changes_with_token() {
-        let a = derive_session_key(&random_bytes::<32>(), "mac", "phone");
-        let b = derive_session_key(&random_bytes::<32>(), "mac", "phone");
+        let a = derive_session_key(&random_bytes::<32>(), "mac", "phone").unwrap();
+        let b = derive_session_key(&random_bytes::<32>(), "mac", "phone").unwrap();
         assert_ne!(a, b);
     }
 
     #[test]
     fn seal_and_open_round_trip() {
         let key = random_bytes::<32>();
-        let sealed = seal(&key, |n| request_aad("/v2/state", "dev", 1000, n), b"hola");
+        let sealed = seal(&key, |n| request_aad("/v2/state", "dev", 1000, n), b"hola").unwrap();
         let plain = open(
             &key,
             &sealed.nonce_b64,
@@ -247,7 +256,8 @@ mod tests {
             &key,
             |n| request_aad("/v2/state", "dev", 1000, n),
             b"venta 100",
-        );
+        )
+        .unwrap();
         sealed.ciphertext[0] ^= 0x01;
         let result = open(
             &key,
@@ -261,7 +271,7 @@ mod tests {
     #[test]
     fn changing_the_path_breaks_authentication() {
         let key = random_bytes::<32>();
-        let sealed = seal(&key, |n| request_aad("/v2/state", "dev", 1000, n), b"x");
+        let sealed = seal(&key, |n| request_aad("/v2/state", "dev", 1000, n), b"x").unwrap();
         let result = open(
             &key,
             &sealed.nonce_b64,
@@ -277,7 +287,8 @@ mod tests {
             &random_bytes::<32>(),
             |n| request_aad("/p", "d", 1, n),
             b"x",
-        );
+        )
+        .unwrap();
         let result = open(
             &random_bytes::<32>(),
             &sealed.nonce_b64,

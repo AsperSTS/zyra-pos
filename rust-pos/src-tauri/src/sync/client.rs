@@ -11,7 +11,7 @@ use serde_json::{json, Value};
 use super::transport::{http_client, secure_call, CallError};
 use crate::link;
 use crate::security;
-use crate::AppState;
+use crate::state::{lock, AppState};
 
 pub fn pending_changes(state: &AppState, device_id: &str) -> i64 {
     let Ok(store) = state.store.lock() else {
@@ -40,9 +40,9 @@ pub fn run_sync(state: &AppState, device_id: &str) -> Result<Value, String> {
     link::set_link(state, "connecting", &format!("Conectando con {name}"));
     match sync_peer_blocking(state, device_id) {
         Ok(result) => {
-            state.online.lock().unwrap().insert(device_id.to_string());
-            state.sync_failures.lock().unwrap().remove(device_id);
-            crate::notify_data_changed(state);
+            lock(&state.online).insert(device_id.to_string());
+            lock(&state.sync_failures).remove(device_id);
+            crate::state::notify_data_changed(state);
             link::set_link(state, "connected", &format!("Conectado con {name}"));
             Ok(result)
         }
@@ -83,7 +83,7 @@ fn handle_unreachable(
     error: &str,
 ) -> Result<Value, String> {
     eprintln!("Zyra sync {name}: sin respuesta ({error})");
-    let mut failures = state.sync_failures.lock().unwrap();
+    let mut failures = lock(&state.sync_failures);
     let count = failures.entry(device_id.to_string()).or_insert(0);
     *count += 1;
     let current_failures = *count;
@@ -112,7 +112,7 @@ fn handle_unreachable(
         );
     } else if local_ip_address::local_ip().is_err() {
         link::set_link(state, "offline", "Sin WiFi. Los cambios se guardan aquí");
-    } else if state.online.lock().unwrap().contains(device_id) {
+    } else if lock(&state.online).contains(device_id) {
         link::set_link(
             state,
             "conn_error",

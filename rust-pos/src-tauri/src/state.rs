@@ -1,0 +1,56 @@
+//! Estado compartido de la aplicación. Vive aparte de `lib.rs` para que los módulos
+//! hijos (`server`, `sync`, `link`) no dependan del archivo raíz.
+
+use std::path::PathBuf;
+use std::sync::mpsc::Sender;
+use std::sync::{Mutex, MutexGuard, OnceLock, PoisonError};
+
+use pos_core::{Actor, Store};
+use tauri::Emitter;
+
+use crate::link;
+use crate::security::{PendingPairing, ReplayGuard};
+
+/// Toma un candado sin entrar en pánico. Si otro hilo falló con el candado tomado,
+/// se recupera el contenido: SQLite ya garantiza que cada escritura es atómica.
+pub fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+pub struct AppState {
+    pub store: Mutex<Store>,
+    pub data_dir: PathBuf,
+    pub port: u16,
+    pub pairing: Mutex<Option<PendingPairing>>,
+    pub replay: Mutex<ReplayGuard>,
+    pub trigger: Sender<SyncTrigger>,
+    /// Para avisar a la interfaz. Se fija en `setup`; en pruebas queda vacío.
+    pub app: OnceLock<tauri::AppHandle>,
+    /// Semáforo de conexión: ver `link::set_link`.
+    pub link: Mutex<link::LinkInfo>,
+    /// Equipos emparejados que se están anunciando en la red ahora mismo.
+    pub online: Mutex<std::collections::HashSet<String>>,
+    /// Contador de fallos consecutivos por equipo para modo apagón (R77).
+    pub sync_failures: Mutex<std::collections::HashMap<String, u32>>,
+    /// Usuario / actor autenticado actualmente en la terminal.
+    pub current_actor: Mutex<Option<Actor>>,
+}
+
+/// Le avisa a la interfaz que los datos cambiaron y debe recargarse.
+pub fn notify_data_changed(state: &AppState) {
+    if let Some(app) = state.app.get() {
+        let _ = app.emit("data-changed", ());
+    }
+}
+
+/// Motivos para revisar la sincronización. Se juntan y se procesan en lote.
+pub enum SyncTrigger {
+    /// Este equipo guardó un hecho nuevo.
+    Local,
+    /// Se abrió o volvió a primer plano la app: revisar a todos.
+    All,
+    /// Apareció en la red un equipo conocido, posiblemente con otra IP.
+    Seen { device_id: String, address: String },
+    /// Un equipo conocido dejó de anunciarse en la red.
+    Gone { device_id: String },
+}

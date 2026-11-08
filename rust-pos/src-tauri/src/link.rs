@@ -10,7 +10,7 @@ use serde::Serialize;
 use serde_json::json;
 use tauri::Emitter;
 
-use crate::AppState;
+use crate::state::{lock, AppState};
 
 /// Estados de conexión. Cada uno tiene color, icono y movimiento en la interfaz.
 /// - neutros (sin alarma): `unpaired`, `offline`, `away`, `new_device`
@@ -44,7 +44,7 @@ pub struct LinkInfo {
 /// Cambia el semáforo y lo comunica a la interfaz.
 pub fn set_link(state: &AppState, link: &'static str, detail: &str) {
     {
-        let mut current = state.link.lock().unwrap();
+        let mut current = lock(&state.link);
         *current = LinkInfo {
             state: link,
             detail: detail.to_string(),
@@ -71,7 +71,7 @@ pub fn peer_name_of(state: &AppState, device_id: &str) -> String {
 }
 
 pub fn current(state: &AppState) -> LinkInfo {
-    state.link.lock().unwrap().clone()
+    lock(&state.link).clone()
 }
 
 #[derive(Clone, Debug, Serialize)]
