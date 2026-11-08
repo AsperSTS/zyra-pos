@@ -81,6 +81,12 @@ pub enum EventKind {
     LicenseInstalled,
 
     // Eventos futuros desconocidos
+    // Heredados: la app los sigue emitiendo y están en logs reales. Nunca se renombran.
+    ProductUpsert,
+    CustomerUpsert,
+    LoanGranted,
+    LoanPayment,
+    PaymentReceived,
     Unknown(String),
 }
 
@@ -132,6 +138,11 @@ impl EventKind {
             Self::PromoEnded => "promo.ended",
             Self::CustomerPriceSet => "customer.price_set",
             Self::LicenseInstalled => "license.installed",
+            Self::ProductUpsert => "product.upsert",
+            Self::CustomerUpsert => "customer.upsert",
+            Self::LoanGranted => "loan.granted",
+            Self::LoanPayment => "loan.payment",
+            Self::PaymentReceived => "payment.received",
             Self::Unknown(s) => s.as_str(),
         }
     }
@@ -185,6 +196,11 @@ impl From<&str> for EventKind {
             "promo.ended" => Self::PromoEnded,
             "customer.price_set" => Self::CustomerPriceSet,
             "license.installed" => Self::LicenseInstalled,
+            "product.upsert" => Self::ProductUpsert,
+            "customer.upsert" => Self::CustomerUpsert,
+            "loan.granted" => Self::LoanGranted,
+            "loan.payment" => Self::LoanPayment,
+            "payment.received" => Self::PaymentReceived,
             other => Self::Unknown(other.to_string()),
         }
     }

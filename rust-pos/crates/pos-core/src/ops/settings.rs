@@ -7,7 +7,7 @@ use serde_json::{json, Value};
 
 use crate::auth::{self, Actor, Permission};
 use crate::error::{CoreError, Result};
-use crate::events::NewEvent;
+use crate::events::{EventKind, NewEvent};
 use crate::ops::users::setup_initial_owner;
 use crate::store::Store;
 use crate::text;
@@ -43,7 +43,7 @@ pub fn setup_business(store: &mut Store, input: InitialSetupInput) -> Result<Act
 
     // Guarda los ajustes iniciales
     let mut batch = vec![NewEvent {
-        kind: "settings.updated".into(),
+        kind: EventKind::SettingsUpdated.into(),
         payload: json!({
             "key": KEY_BUSINESS_NAME,
             "value": clean_biz,
@@ -52,7 +52,7 @@ pub fn setup_business(store: &mut Store, input: InitialSetupInput) -> Result<Act
 
     if let Some(req_open) = input.require_open_register {
         batch.push(NewEvent {
-            kind: "settings.updated".into(),
+            kind: EventKind::SettingsUpdated.into(),
             payload: json!({
                 "key": KEY_REQUIRE_OPEN_REGISTER,
                 "value": if req_open { "true" } else { "false" },
@@ -62,7 +62,7 @@ pub fn setup_business(store: &mut Store, input: InitialSetupInput) -> Result<Act
 
     if let Some(demo) = input.seed_demo_data {
         batch.push(NewEvent {
-            kind: "settings.updated".into(),
+            kind: EventKind::SettingsUpdated.into(),
             payload: json!({
                 "key": KEY_SEED_DEMO_DATA,
                 "value": if demo { "true" } else { "false" },
@@ -84,7 +84,7 @@ pub fn update_setting(actor: &Actor, store: &mut Store, key: &str, value: &str) 
     }
 
     let event = NewEvent {
-        kind: "settings.updated".into(),
+        kind: EventKind::SettingsUpdated.into(),
         payload: json!({
             "key": clean_key,
             "value": value.trim(),
@@ -117,7 +117,7 @@ pub fn update_settings(
             continue;
         }
         batch.push(NewEvent {
-            kind: "settings.updated".into(),
+            kind: EventKind::SettingsUpdated.into(),
             payload: json!({
                 "key": clean_k,
                 "value": v.trim(),

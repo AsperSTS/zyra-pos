@@ -6,7 +6,7 @@ use uuid::Uuid;
 
 use crate::auth::{self, Actor, Permission};
 use crate::error::{CoreError, Result};
-use crate::events::NewEvent;
+use crate::events::{EventKind, NewEvent};
 use crate::money::Cents;
 use crate::now_ms;
 use crate::store::Store;
@@ -34,7 +34,7 @@ pub fn open_cash(
     store.emit_batch(
         Some(&actor.user_id),
         vec![NewEvent {
-            kind: "cash.opened".into(),
+            kind: EventKind::CashOpened.into(),
             payload: json!({
                 "session": {
                     "id": session_id,
@@ -96,7 +96,7 @@ pub fn close_cash(
     store.emit_batch(
         Some(&actor.user_id),
         vec![NewEvent {
-            kind: "cash.closed".into(),
+            kind: EventKind::CashClosed.into(),
             payload: json!({
                 "session_id": session_id,
                 "closed_at": closed_at,
@@ -148,7 +148,7 @@ pub fn add_cash_move(
     store.emit_batch(
         Some(&actor.user_id),
         vec![NewEvent {
-            kind: "cash.moved".into(),
+            kind: EventKind::CashMoved.into(),
             payload: json!({
                 "id": move_id,
                 "session_id": session_id,
@@ -181,7 +181,7 @@ pub fn add_expense(
     store.emit_batch(
         Some(&actor.user_id),
         vec![NewEvent {
-            kind: "expense.recorded".into(),
+            kind: EventKind::ExpenseRecorded.into(),
             payload: json!({
                 "id": id,
                 "category": category,
@@ -207,7 +207,7 @@ pub(crate) fn cash_effect(
     now_ms: i64,
 ) -> NewEvent {
     NewEvent {
-        kind: "cash.moved".into(),
+        kind: EventKind::CashMoved.into(),
         payload: json!({
             "id": Uuid::now_v7().to_string(),
             "session_id": session_id,

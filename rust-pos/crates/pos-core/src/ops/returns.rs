@@ -7,7 +7,7 @@ use uuid::Uuid;
 
 use crate::auth::{self, Actor, Permission};
 use crate::error::{CoreError, Result};
-use crate::events::NewEvent;
+use crate::events::{EventKind, NewEvent};
 use crate::ops::cash::open_session;
 use crate::queries::returns::sale_for_return;
 use crate::store::Store;
@@ -89,7 +89,7 @@ pub fn register_refund(
     batch.insert(
         0,
         NewEvent {
-            kind: "sale.refunded".into(),
+            kind: EventKind::SaleRefunded.into(),
             payload: json!({
                 "refund_id": refund_id,
                 "sale_id": input.sale_id,
@@ -182,7 +182,7 @@ fn resolve_refund_funding(
             remaining -= credit_part;
 
             batch.push(NewEvent {
-                kind: "credit.adjusted".into(),
+                kind: EventKind::CreditAdjusted.into(),
                 payload: json!({
                     "adjustment_id": format!("adj_{}", Uuid::now_v7()),
                     "credit_id": credit_id,
@@ -212,7 +212,7 @@ fn resolve_refund_funding(
                 })?;
                 cash_part = remaining;
                 batch.push(NewEvent {
-                    kind: "cash.moved".into(),
+                    kind: EventKind::CashMoved.into(),
                     payload: json!({
                         "id": format!("cm_{}", Uuid::now_v7()),
                         "session_id": session.0,

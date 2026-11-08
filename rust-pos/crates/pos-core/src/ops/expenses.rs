@@ -7,7 +7,7 @@ use uuid::Uuid;
 
 use crate::auth::{self, Actor, Permission};
 use crate::error::{CoreError, Result};
-use crate::events::NewEvent;
+use crate::events::{EventKind, NewEvent};
 use crate::now_ms;
 use crate::store::Store;
 use crate::text::upper;
@@ -53,7 +53,7 @@ pub fn add_expense(actor: &Actor, store: &mut Store, input: ExpenseInput) -> Res
     let now = now_ms();
 
     let event = NewEvent {
-        kind: "expense.recorded".into(),
+        kind: EventKind::ExpenseRecorded.into(),
         payload: json!({
             "expense_id": expense_id,
             "id": expense_id,
@@ -100,7 +100,7 @@ pub fn delete_expense(
     let reason_str = reason.unwrap_or_else(|| "Gasto cancelado".to_string());
 
     let event = NewEvent {
-        kind: "expense.voided".into(),
+        kind: EventKind::ExpenseVoided.into(),
         payload: json!({
             "expense_id": expense_id,
             "id": expense_id,

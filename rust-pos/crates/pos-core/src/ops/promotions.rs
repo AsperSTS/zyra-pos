@@ -8,7 +8,7 @@ use crate::auth::{self, Actor, Permission};
 use crate::dto::promotions::{CreatePromotionInput, EndPromotionInput, SetCustomerPriceInput};
 use crate::error::{CoreError, Result};
 use crate::events::payloads::{CustomerPriceSetPayload, PromoCreatedPayload, PromoEndedPayload};
-use crate::events::NewEvent;
+use crate::events::{EventKind, NewEvent};
 use crate::money::Cents;
 use crate::now_ms;
 use crate::store::Store;
@@ -39,7 +39,7 @@ pub fn create_promotion(
     };
 
     let mut events = vec![NewEvent {
-        kind: "promo.created".to_string(),
+        kind: EventKind::PromoCreated.into(),
         payload: serde_json::to_value(&payload).map_err(|e| CoreError::msg(e.to_string()))?,
     }];
 
@@ -57,7 +57,7 @@ pub fn create_promotion(
             {
                 for pid in &input.product_ids {
                     events.push(NewEvent {
-                        kind: "customer.price_set".to_string(),
+                        kind: EventKind::CustomerPriceSet.into(),
                         payload: json!({
                             "customer_id": cid,
                             "product_id": pid,
@@ -183,7 +183,7 @@ pub fn end_promotion(actor: &Actor, store: &mut Store, input: EndPromotionInput)
     };
 
     let event = NewEvent {
-        kind: "promo.ended".to_string(),
+        kind: EventKind::PromoEnded.into(),
         payload: serde_json::to_value(&payload).map_err(|e| CoreError::msg(e.to_string()))?,
     };
 
@@ -233,7 +233,7 @@ pub fn set_customer_price(
     };
 
     let event = NewEvent {
-        kind: "customer.price_set".to_string(),
+        kind: EventKind::CustomerPriceSet.into(),
         payload: serde_json::to_value(&payload).map_err(|e| CoreError::msg(e.to_string()))?,
     };
 

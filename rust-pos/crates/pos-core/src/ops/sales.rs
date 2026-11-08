@@ -7,7 +7,7 @@ use uuid::Uuid;
 
 use crate::auth::{self, Actor, Permission};
 use crate::error::{CoreError, Result};
-use crate::events::NewEvent;
+use crate::events::{EventKind, NewEvent};
 use crate::money::{allocate, line_total, Cents, Milli};
 use crate::now_ms;
 use crate::store::Store;
@@ -383,7 +383,7 @@ fn build_sale_batch(
     });
 
     let mut batch = vec![NewEvent {
-        kind: "sale.completed".into(),
+        kind: EventKind::SaleCompleted.into(),
         payload: json!({"sale": sale, "items": items, "payments": payments_payload}),
     }];
 
@@ -392,7 +392,7 @@ fn build_sale_batch(
             CoreError::msg("Indique el nombre del cliente para registrar la venta a fiado.")
         })?;
         batch.push(NewEvent {
-            kind: "credit.opened".into(),
+            kind: EventKind::CreditOpened.into(),
             payload: json!({
                 "credit_id": format!("ln_{}", Uuid::now_v7()),
                 "customer_id": customer_id,

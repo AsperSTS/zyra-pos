@@ -5,7 +5,7 @@ use serde_json::json;
 
 use crate::auth::{self, Actor, Permission};
 use crate::error::{CoreError, Result};
-use crate::events::NewEvent;
+use crate::events::{EventKind, NewEvent};
 use crate::store::Store;
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
@@ -54,7 +54,7 @@ pub fn create_unit(actor: &Actor, store: &mut Store, input: CreateUnitInput) -> 
     });
 
     let event = NewEvent {
-        kind: "unit.created".to_string(),
+        kind: EventKind::UnitCreated.into(),
         payload,
     };
 

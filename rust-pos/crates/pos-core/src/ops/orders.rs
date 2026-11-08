@@ -18,7 +18,7 @@ use crate::events::payloads::{
     OrderCancelledPayload, OrderCreatedPayload, OrderDeliveredPayload, OrderDepositAddedPayload,
     OrderItemPayload, OrderReadyPayload, SaleCompletedPayload, SaleItemPayload, SalePaymentPayload,
 };
-use crate::events::NewEvent;
+use crate::events::{EventKind, NewEvent};
 use crate::money::{line_total, Cents, Milli};
 use crate::now_ms;
 use crate::ops::cash::open_session;
@@ -143,14 +143,14 @@ pub fn create_order(
         note: input.note,
     };
     batch.push(NewEvent {
-        kind: "order.created".into(),
+        kind: EventKind::OrderCreated.into(),
         payload: serde_json::to_value(&created_payload)?,
     });
 
     if dep > 0 && method == "efectivo" {
         if let Some((sess_id, _, _)) = open_session(store)? {
             batch.push(NewEvent {
-                kind: "cash.moved".into(),
+                kind: EventKind::CashMoved.into(),
                 payload: json!({
                     "session_id": sess_id,
                     "kind": "in",
@@ -192,7 +192,7 @@ pub fn add_deposit(actor: &Actor, store: &mut Store, input: AddDepositInput) -> 
     let dep_id = Uuid::now_v7().to_string();
 
     batch.push(NewEvent {
-        kind: "order.deposit_added".into(),
+        kind: EventKind::OrderDepositAdded.into(),
         payload: serde_json::to_value(&OrderDepositAddedPayload {
             order_id: input.order_id.clone(),
             deposit_id: dep_id,
@@ -205,7 +205,7 @@ pub fn add_deposit(actor: &Actor, store: &mut Store, input: AddDepositInput) -> 
     if input.method == "efectivo" {
         if let Some((sess_id, _, _)) = open_session(store)? {
             batch.push(NewEvent {
-                kind: "cash.moved".into(),
+                kind: EventKind::CashMoved.into(),
                 payload: json!({
                     "session_id": sess_id,
                     "kind": "in",
@@ -239,7 +239,7 @@ pub fn mark_ready(
     }
 
     let batch = vec![NewEvent {
-        kind: "order.ready".into(),
+        kind: EventKind::OrderReady.into(),
         payload: serde_json::to_value(&OrderReadyPayload {
             order_id: order_id.to_string(),
             ready_at: now_ms(),
@@ -356,7 +356,7 @@ fn build_delivery_events(
 ) -> Result<Vec<NewEvent>> {
     let mut batch = vec![
         NewEvent {
-            kind: "order.delivered".into(),
+            kind: EventKind::OrderDelivered.into(),
             payload: serde_json::to_value(&OrderDeliveredPayload {
                 order_id: order.id.clone(),
                 delivered_at: now_ms(),
@@ -365,14 +365,14 @@ fn build_delivery_events(
             })?,
         },
         NewEvent {
-            kind: "sale.completed".into(),
+            kind: EventKind::SaleCompleted.into(),
             payload: serde_json::to_value(sale_payload)?,
         },
     ];
     if cash_paid > 0 {
         if let Some(sid) = session_id {
             batch.push(NewEvent {
-                kind: "cash.moved".into(),
+                kind: EventKind::CashMoved.into(),
                 payload: json!({
                     "session_id": sid,
                     "kind": "in",
@@ -456,7 +456,7 @@ fn build_cancel_events(
 
     if refund_cash {
         batch.push(NewEvent {
-            kind: "order.cancelled".into(),
+            kind: EventKind::OrderCancelled.into(),
             payload: serde_json::to_value(&OrderCancelledPayload {
                 order_id: order.id.clone(),
                 cancelled_at: now,
@@ -467,7 +467,7 @@ fn build_cancel_events(
         if dep > 0 {
             if let Some(sid) = session_id {
                 batch.push(NewEvent {
-                    kind: "cash.moved".into(),
+                    kind: EventKind::CashMoved.into(),
                     payload: json!({
                         "session_id": sid,
                         "kind": "out",
@@ -479,7 +479,7 @@ fn build_cancel_events(
         }
     } else {
         batch.push(NewEvent {
-            kind: "order.cancelled".into(),
+            kind: EventKind::OrderCancelled.into(),
             payload: serde_json::to_value(&OrderCancelledPayload {
                 order_id: order.id.clone(),
                 cancelled_at: now,
@@ -490,7 +490,7 @@ fn build_cancel_events(
         if dep > 0 {
             let credit_id = Uuid::now_v7().to_string();
             batch.push(NewEvent {
-                kind: "credit.opened".into(),
+                kind: EventKind::CreditOpened.into(),
                 payload: json!({
                     "credit_id": credit_id,
                     "customer_id": order.customer_id,
@@ -504,7 +504,7 @@ fn build_cancel_events(
                 }),
             });
             batch.push(NewEvent {
-                kind: "credit.payment".into(),
+                kind: EventKind::CreditPayment.into(),
                 payload: json!({
                     "payment_id": Uuid::now_v7().to_string(),
                     "credit_id": credit_id,

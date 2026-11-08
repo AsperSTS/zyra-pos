@@ -7,7 +7,7 @@ use uuid::Uuid;
 
 use crate::auth::{self, Actor, Permission};
 use crate::error::{CoreError, Result};
-use crate::events::NewEvent;
+use crate::events::{EventKind, NewEvent};
 use crate::store::Store;
 use crate::text;
 
@@ -114,13 +114,13 @@ pub fn upsert_product(actor: &Actor, store: &mut Store, input: ProductInput) -> 
     });
 
     let mut events = vec![NewEvent {
-        kind: "product.upsert".into(),
+        kind: EventKind::ProductUpsert.into(),
         payload: json!({"product": product, "barcodes": barcodes}),
     }];
 
     if initial > 0 {
         events.push(NewEvent {
-            kind: "stock.received".into(),
+            kind: EventKind::StockReceived.into(),
             payload: json!({
                 "product_id": id,
                 "delta_milli": initial,
@@ -160,7 +160,7 @@ pub fn add_stock(
     store.emit_batch(
         Some(&actor.user_id),
         vec![NewEvent {
-            kind: "stock.received".into(),
+            kind: EventKind::StockReceived.into(),
             payload: json!({
                 "product_id": product_id,
                 "delta_milli": delta_milli,
@@ -208,7 +208,7 @@ pub fn add_barcode(
     }
 
     let new_ev = NewEvent::new(
-        "product.barcode_added",
+        EventKind::ProductBarcodeAdded.as_str(),
         json!({
             "product_id": product_id,
             "barcode": norm,
@@ -228,7 +228,7 @@ pub fn remove_barcode(
     auth::require(actor, Permission::EditarProducto)?;
     let norm = text::normalize_barcode(barcode);
     let new_ev = NewEvent::new(
-        "product.barcode_removed",
+        EventKind::ProductBarcodeRemoved.as_str(),
         json!({
             "product_id": product_id,
             "barcode": norm,
@@ -247,7 +247,7 @@ pub fn resolve_code_conflict(
     auth::require(actor, Permission::EditarProducto)?;
     let norm = text::normalize_barcode(barcode);
     let new_ev = NewEvent::new(
-        "code_conflict.resolved",
+        EventKind::CodeConflictResolved.as_str(),
         json!({
             "barcode": norm,
             "chosen_product_id": chosen_product_id,

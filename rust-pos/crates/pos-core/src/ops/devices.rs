@@ -5,7 +5,7 @@ use serde_json::json;
 
 use crate::auth::{self, Actor, Permission};
 use crate::error::{CoreError, Error, Result};
-use crate::events::NewEvent;
+use crate::events::{EventKind, NewEvent};
 use crate::store::Store;
 use crate::Event;
 
@@ -31,7 +31,7 @@ pub fn revoke_device(
         "revoked_at": now,
     });
 
-    let new_ev = NewEvent::new("device.revoked", payload);
+    let new_ev = NewEvent::new(EventKind::DeviceRevoked.as_str(), payload);
     let mut emitted = store.emit_batch(Some(&actor.user_id), vec![new_ev])?;
     emitted
         .pop()
@@ -85,7 +85,7 @@ pub fn resolve_quarantine(
         "resolved_by": actor.user_id,
         "resolved_at": now,
     });
-    let new_ev = NewEvent::new("device.quarantine_resolved", payload);
+    let new_ev = NewEvent::new(EventKind::DeviceQuarantineResolved.as_str(), payload);
     store.emit_batch(Some(&actor.user_id), vec![new_ev])?;
 
     Ok(accepted_event)

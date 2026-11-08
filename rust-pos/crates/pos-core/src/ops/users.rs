@@ -8,7 +8,7 @@ use crate::auth::{
     self, format_pin_hash, hash_pin, validate_pin, verify_pin, Actor, Permission, Role,
 };
 use crate::error::{CoreError, Result};
-use crate::events::NewEvent;
+use crate::events::{EventKind, NewEvent};
 use crate::now_ms;
 use crate::queries::users as user_queries;
 use crate::store::Store;
@@ -47,7 +47,7 @@ pub fn setup_initial_owner(
         Some(&user_id),
         vec![
             NewEvent {
-                kind: "user.created".into(),
+                kind: EventKind::UserCreated.into(),
                 payload: json!({
                     "user_id": user_id,
                     "name": clean_name,
@@ -59,7 +59,7 @@ pub fn setup_initial_owner(
                 }),
             },
             NewEvent {
-                kind: "auth.session_started".into(),
+                kind: EventKind::AuthSessionStarted.into(),
                 payload: json!({
                     "session_id": session_id,
                     "user_id": user_id,
@@ -116,7 +116,7 @@ pub fn create_user(
     store.emit_batch(
         Some(&actor.user_id),
         vec![NewEvent {
-            kind: "user.created".into(),
+            kind: EventKind::UserCreated.into(),
             payload: json!({
                 "user_id": user_id,
                 "name": clean_name,
@@ -167,7 +167,7 @@ pub fn change_pin(
     store.emit_batch(
         Some(&actor.user_id),
         vec![NewEvent {
-            kind: "user.pin_changed".into(),
+            kind: EventKind::UserPinChanged.into(),
             payload: json!({
                 "user_id": target_user_id,
                 "pin_hash": pin_hash,
@@ -205,7 +205,7 @@ pub fn set_user_active(
     }
 
     let mut events = vec![NewEvent {
-        kind: "user.updated".into(),
+        kind: EventKind::UserUpdated.into(),
         payload: json!({
             "user_id": target_user_id,
             "active": active,
@@ -214,7 +214,7 @@ pub fn set_user_active(
 
     if !active {
         events.push(NewEvent {
-            kind: "user.deactivated".into(),
+            kind: EventKind::UserDeactivated.into(),
             payload: json!({
                 "user_id": target_user_id,
                 "reason": "Desactivado por administración",
@@ -262,7 +262,7 @@ pub fn login(store: &mut Store, username: &str, pin: &str, device_id: &str) -> R
     store.emit_batch(
         Some(&u.id),
         vec![NewEvent {
-            kind: "auth.session_started".into(),
+            kind: EventKind::AuthSessionStarted.into(),
             payload: json!({
                 "session_id": session_id,
                 "user_id": u.id,

@@ -7,7 +7,7 @@ use uuid::Uuid;
 
 use crate::auth::{self, Actor, Permission};
 use crate::error::{CoreError, Result};
-use crate::events::NewEvent;
+use crate::events::{EventKind, NewEvent};
 use crate::now_ms;
 use crate::ops::cash::{cash_effect, open_session};
 use crate::store::Store;
@@ -50,7 +50,7 @@ pub fn upsert_customer(actor: &Actor, store: &mut Store, input: CustomerInput) -
     store.emit_batch(
         Some(&actor.user_id),
         vec![NewEvent {
-            kind: "customer.upsert".into(),
+            kind: EventKind::CustomerUpsert.into(),
             payload: json!({"customer": customer}),
         }],
     )?;
@@ -86,7 +86,7 @@ pub fn add_payment(
     let cash_session_id = open_sess.as_ref().map(|(id, _, _)| id.clone());
 
     let mut events = vec![NewEvent {
-        kind: "payment.received".into(),
+        kind: EventKind::PaymentReceived.into(),
         payload: json!({
             "id": payment_id,
             "customer_id": customer_id,
@@ -156,7 +156,7 @@ pub fn grant_loan(
     let now = now_ms();
 
     let mut events = vec![NewEvent {
-        kind: "loan.granted".into(),
+        kind: EventKind::LoanGranted.into(),
         payload: json!({
             "id": loan_id,
             "customer_id": customer_id,
@@ -237,7 +237,7 @@ pub fn add_loan_payment(
     let now = now_ms();
 
     let mut events = vec![NewEvent {
-        kind: "loan.payment".into(),
+        kind: EventKind::LoanPayment.into(),
         payload: json!({
             "id": payment_id,
             "loan_id": loan_id,

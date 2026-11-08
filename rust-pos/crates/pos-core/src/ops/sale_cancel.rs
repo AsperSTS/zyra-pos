@@ -5,7 +5,7 @@ use serde_json::{json, Value};
 
 use crate::auth::{self, Actor, Permission};
 use crate::error::{CoreError, Result};
-use crate::events::NewEvent;
+use crate::events::{EventKind, NewEvent};
 use crate::store::Store;
 
 /// Cancela una venta cerrada si no tiene fiado ni devoluciones (R29, R30).
@@ -24,7 +24,7 @@ pub fn cancel_sale(actor: &Actor, store: &mut Store, sale_id: &str, reason: &str
     store.emit_batch(
         Some(&actor.user_id),
         vec![NewEvent {
-            kind: "sale.cancelled".into(),
+            kind: EventKind::SaleCancelled.into(),
             payload: json!({"sale_id": sale_id, "reason": reason.trim()}),
         }],
     )?;

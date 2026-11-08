@@ -7,7 +7,7 @@ use uuid::Uuid;
 
 use crate::auth::{self, Actor, Permission};
 use crate::error::{CoreError, Result};
-use crate::events::NewEvent;
+use crate::events::{EventKind, NewEvent};
 use crate::money::{split_installments, Cents};
 use crate::now_ms;
 use crate::ops::cash::open_session;
@@ -79,7 +79,7 @@ pub fn create_flexible_credit(
     let notes = input.notes.unwrap_or_default();
 
     let event = NewEvent {
-        kind: "credit.opened".into(),
+        kind: EventKind::CreditOpened.into(),
         payload: json!({
             "credit_id": credit_id,
             "customer_id": input.customer_id,
@@ -159,7 +159,7 @@ pub fn create_fixed_credit(
     let installments = build_installments(financed, input.installment_count, &freq, start_date)?;
 
     let mut batch = vec![NewEvent {
-        kind: "credit.opened".into(),
+        kind: EventKind::CreditOpened.into(),
         payload: json!({
             "credit_id": credit_id,
             "customer_id": input.customer_id,
@@ -179,7 +179,7 @@ pub fn create_fixed_credit(
         let session = open_session(store)?
             .ok_or_else(|| CoreError::msg("No hay caja abierta para recibir el enganche."))?;
         batch.push(NewEvent {
-            kind: "cash.moved".into(),
+            kind: EventKind::CashMoved.into(),
             payload: json!({
                 "id": format!("cm_{}", Uuid::now_v7()),
                 "session_id": session.0,
@@ -212,7 +212,7 @@ pub fn create_loan_credit(
 
     let credit_id = format!("crd_{}", Uuid::now_v7());
     let mut batch = vec![NewEvent {
-        kind: "credit.opened".into(),
+        kind: EventKind::CreditOpened.into(),
         payload: json!({
             "credit_id": credit_id,
             "customer_id": input.customer_id,
@@ -228,7 +228,7 @@ pub fn create_loan_credit(
         let session = open_session(store)?
             .ok_or_else(|| CoreError::msg("No hay caja abierta para entregar el préstamo."))?;
         batch.push(NewEvent {
-            kind: "cash.moved".into(),
+            kind: EventKind::CashMoved.into(),
             payload: json!({
                 "id": format!("cm_{}", Uuid::now_v7()),
                 "session_id": session.0,
@@ -258,7 +258,7 @@ fn build_payment_batch(
             .ok_or_else(|| CoreError::msg("No hay caja abierta para recibir el abono."))?;
         session_id = Some(session.0.clone());
         batch.push(NewEvent {
-            kind: "cash.moved".into(),
+            kind: EventKind::CashMoved.into(),
             payload: json!({
                 "id": format!("cm_{}", Uuid::now_v7()),
                 "session_id": session.0,
@@ -272,7 +272,7 @@ fn build_payment_batch(
     batch.insert(
         0,
         NewEvent {
-            kind: "credit.payment".into(),
+            kind: EventKind::CreditPayment.into(),
             payload: json!({
                 "payment_id": payment_id,
                 "credit_id": input.credit_id,

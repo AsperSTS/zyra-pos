@@ -6,6 +6,7 @@ use serde_json::{json, Value};
 
 use crate::auth::{self, Actor, Permission};
 use crate::error::{Error as CoreError, Result};
+use crate::events::EventKind;
 use crate::queries::stock::{get_current_stock, get_price_info};
 use crate::store::Store;
 use crate::NewEvent;
@@ -91,7 +92,7 @@ pub fn receive_stock(actor: &Actor, store: &mut Store, input: ReceiveStockInput)
 
     let move_id = format!("sm_{}", uuid::Uuid::now_v7());
     let mut batch = vec![NewEvent::new(
-        "stock.received",
+        EventKind::StockReceived.as_str(),
         json!({
             "move_id": move_id,
             "product_id": input.product_id,
@@ -107,7 +108,7 @@ pub fn receive_stock(actor: &Actor, store: &mut Store, input: ReceiveStockInput)
     if strategy == "ALL" {
         let new_price = input.new_price_cents.unwrap_or(current_price);
         batch.push(NewEvent::new(
-            "price.changed",
+            EventKind::PriceChanged.as_str(),
             json!({
                 "product_id": input.product_id,
                 "price_cents": new_price,
@@ -119,7 +120,7 @@ pub fn receive_stock(actor: &Actor, store: &mut Store, input: ReceiveStockInput)
     } else if strategy == "NEW_ONLY" {
         let new_price = input.new_price_cents.unwrap_or(current_price);
         batch.push(NewEvent::new(
-            "price.scheduled",
+            EventKind::PriceScheduled.as_str(),
             json!({
                 "schedule_id": format!("ps_{}", uuid::Uuid::now_v7()),
                 "product_id": input.product_id,
@@ -170,7 +171,7 @@ pub fn loss_stock(actor: &Actor, store: &mut Store, input: LossStockInput) -> Re
     }
 
     let ev = NewEvent::new(
-        "stock.loss",
+        EventKind::StockLoss.as_str(),
         json!({
             "move_id": format!("sm_{}", uuid::Uuid::now_v7()),
             "product_id": input.product_id,
@@ -205,7 +206,7 @@ pub fn adjust_stock(actor: &Actor, store: &mut Store, input: AdjustStockInput) -
     }
 
     let ev = NewEvent::new(
-        "stock.counted",
+        EventKind::StockCounted.as_str(),
         json!({
             "move_id": format!("sm_{}", uuid::Uuid::now_v7()),
             "product_id": input.product_id,
@@ -245,7 +246,7 @@ pub fn change_price(
     let old_price = price_info["current_price_cents"].as_i64().unwrap_or(0);
 
     let ev = NewEvent::new(
-        "price.changed",
+        EventKind::PriceChanged.as_str(),
         json!({
             "product_id": product_id,
             "price_cents": new_price_cents,
@@ -269,7 +270,7 @@ pub fn cancel_pending_price(actor: &Actor, store: &mut Store, product_id: &str) 
     check_product_exists(store, product_id)?;
 
     let ev = NewEvent::new(
-        "price.schedule_cancelled",
+        EventKind::PriceScheduleCancelled.as_str(),
         json!({
             "product_id": product_id,
             "reason": "cancelado por usuario",
