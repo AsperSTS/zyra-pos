@@ -8,7 +8,6 @@ use uuid::Uuid;
 use crate::auth::{self, Actor, Permission};
 use crate::error::{CoreError, Result};
 use crate::events::{EventKind, NewEvent};
-use crate::now_ms;
 use crate::store::Store;
 use crate::text::upper;
 
@@ -50,7 +49,7 @@ pub fn add_expense(actor: &Actor, store: &mut Store, input: ExpenseInput) -> Res
     };
 
     let expense_id = format!("exp_{}", Uuid::now_v7());
-    let now = now_ms();
+    let now = store.clock.now_ms();
 
     let event = NewEvent {
         kind: EventKind::ExpenseRecorded.into(),

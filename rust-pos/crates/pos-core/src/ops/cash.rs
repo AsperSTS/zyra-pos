@@ -8,7 +8,6 @@ use crate::auth::{self, Actor, Permission};
 use crate::error::{CoreError, Result};
 use crate::events::{EventKind, NewEvent};
 use crate::money::Cents;
-use crate::now_ms;
 use crate::store::Store;
 
 pub fn open_cash(
@@ -29,7 +28,7 @@ pub fn open_cash(
         )));
     }
     let session_id = Uuid::now_v7().to_string();
-    let opened_at = now_ms();
+    let opened_at = store.clock.now_ms();
 
     store.emit_batch(
         Some(&actor.user_id),
@@ -90,7 +89,7 @@ pub fn close_cash(
 
     let expected = opening_cents + cash_sales + moves;
     let difference = counted.map(|c| c.0 - expected).unwrap_or(0);
-    let closed_at = now_ms();
+    let closed_at = store.clock.now_ms();
     let uncounted = counted.is_none();
 
     store.emit_batch(
@@ -155,7 +154,7 @@ pub fn add_cash_move(
                 "kind": kind,
                 "amount_cents": amount_cents,
                 "reason": reason.trim(),
-                "created_at": now_ms(),
+                "created_at": store.clock.now_ms(),
                 "device_id": store.device_id,
             }),
         }],
@@ -187,7 +186,7 @@ pub fn add_expense(
                 "category": category,
                 "amount_cents": amount_cents,
                 "note": note,
-                "created_at": now_ms(),
+                "created_at": store.clock.now_ms(),
                 "device_id": store.device_id,
             }),
         }],

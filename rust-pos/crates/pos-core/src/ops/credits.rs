@@ -298,7 +298,7 @@ pub fn add_credit_payment(
         return Err(CoreError::msg("El abono debe ser mayor a cero."));
     }
 
-    let detail = credit_detail(&store.conn, &input.credit_id, now_ms())?
+    let detail = credit_detail(&store.conn, &input.credit_id, store.clock.now_ms())?
         .ok_or_else(|| CoreError::msg("El crédito no existe."))?;
 
     let pending = detail["pendingCents"].as_i64().unwrap_or(0);
@@ -335,7 +335,7 @@ pub fn mark_credit_paid(
     credit_id: &str,
     method: Option<String>,
 ) -> Result<Value> {
-    let detail = credit_detail(&store.conn, credit_id, now_ms())?
+    let detail = credit_detail(&store.conn, credit_id, store.clock.now_ms())?
         .ok_or_else(|| CoreError::msg("El crédito no existe."))?;
 
     let pending = detail["pendingCents"].as_i64().unwrap_or(0);

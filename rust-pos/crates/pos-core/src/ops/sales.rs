@@ -9,7 +9,6 @@ use crate::auth::{self, Actor, Permission};
 use crate::error::{CoreError, Result};
 use crate::events::{EventKind, NewEvent};
 use crate::money::{allocate, line_total, Cents, Milli};
-use crate::now_ms;
 use crate::store::Store;
 
 pub use super::cart::*;
@@ -83,7 +82,7 @@ pub fn create_sale(actor: &Actor, store: &mut Store, input: SaleInput) -> Result
     let change = cash_sum - needed_cash;
     let total_paid = cash_sum + non_cash_sum;
 
-    let now = now_ms();
+    let now = store.clock.now_ms();
     let sale_id = Uuid::now_v7().to_string();
     let folio = format!("{}-{:04}", store.short_code, store.peek_next_seq());
 

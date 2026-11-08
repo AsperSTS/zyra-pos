@@ -10,7 +10,6 @@ use crate::error::{CoreError, Result};
 use crate::events::payloads::{CustomerPriceSetPayload, PromoCreatedPayload, PromoEndedPayload};
 use crate::events::{EventKind, NewEvent};
 use crate::money::Cents;
-use crate::now_ms;
 use crate::store::Store;
 
 pub fn create_promotion(
@@ -178,7 +177,7 @@ pub fn end_promotion(actor: &Actor, store: &mut Store, input: EndPromotionInput)
 
     let payload = PromoEndedPayload {
         promo_id: input.promo_id.clone(),
-        ended_at: now_ms(),
+        ended_at: store.clock.now_ms(),
         reason: input.reason,
     };
 

@@ -20,7 +20,6 @@ use crate::events::payloads::{
 };
 use crate::events::{EventKind, NewEvent};
 use crate::money::{line_total, Cents, Milli};
-use crate::now_ms;
 use crate::ops::cash::open_session;
 use crate::queries::{get_available_stock, get_order};
 use crate::store::Store;
@@ -242,7 +241,7 @@ pub fn mark_ready(
         kind: EventKind::OrderReady.into(),
         payload: serde_json::to_value(&OrderReadyPayload {
             order_id: order_id.to_string(),
-            ready_at: now_ms(),
+            ready_at: store.clock.now_ms(),
             note,
         })?,
     }];
@@ -353,13 +352,14 @@ fn build_delivery_events(
     cash_paid: i64,
     session_id: Option<&str>,
     note: Option<String>,
+    now: i64,
 ) -> Result<Vec<NewEvent>> {
     let mut batch = vec![
         NewEvent {
             kind: EventKind::OrderDelivered.into(),
             payload: serde_json::to_value(&OrderDeliveredPayload {
                 order_id: order.id.clone(),
-                delivered_at: now_ms(),
+                delivered_at: now,
                 sale_id: Some(sale_id.to_string()),
                 note,
             })?,
@@ -431,6 +431,7 @@ pub fn deliver_order(actor: &Actor, store: &mut Store, input: DeliverOrderInput)
         cash_paid,
         session_id_ref,
         input.note,
+        store.clock.now_ms(),
     )?;
 
     store.emit_batch(Some(&actor.user_id), batch)?;
@@ -449,9 +450,9 @@ fn build_cancel_events(
     refund_cash: bool,
     reason: String,
     session_id: Option<&str>,
+    now: i64,
 ) -> Result<Vec<NewEvent>> {
     let dep = order.deposit_cents;
-    let now = now_ms();
     let mut batch = Vec::new();
 
     if refund_cash {
@@ -535,7 +536,13 @@ pub fn cancel_order(actor: &Actor, store: &mut Store, input: CancelOrderInput) -
 
     let session = open_session(store)?;
     let session_id_ref = session.as_ref().map(|(s, _, _)| s.as_str());
-    let batch = build_cancel_events(&order, input.refund_cash, input.reason, session_id_ref)?;
+    let batch = build_cancel_events(
+        &order,
+        input.refund_cash,
+        input.reason,
+        session_id_ref,
+        store.clock.now_ms(),
+    )?;
 
     store.emit_batch(Some(&actor.user_id), batch)?;
     Ok(())

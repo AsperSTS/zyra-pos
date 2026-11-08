@@ -9,7 +9,6 @@ use crate::auth::{
 };
 use crate::error::{CoreError, Result};
 use crate::events::{EventKind, NewEvent};
-use crate::now_ms;
 use crate::queries::users as user_queries;
 use crate::store::Store;
 use crate::text;
@@ -40,7 +39,7 @@ pub fn setup_initial_owner(
     let user_id = Uuid::now_v7().to_string();
     let (digest, salt) = hash_pin(pin, None);
     let pin_hash = format_pin_hash(&digest, &salt);
-    let now = now_ms();
+    let now = store.clock.now_ms();
 
     let session_id = Uuid::now_v7().to_string();
     store.emit_batch(
@@ -117,7 +116,7 @@ pub fn create_user(
     let user_id = Uuid::now_v7().to_string();
     let (digest, salt) = hash_pin(pin, None);
     let pin_hash = format_pin_hash(&digest, &salt);
-    let now = now_ms();
+    let now = store.clock.now_ms();
 
     store.emit_batch(
         Some(&actor.user_id),
@@ -256,7 +255,7 @@ pub fn set_user_active(
 /// y emite `auth.session_started` (R64).
 pub fn login(store: &mut Store, username: &str, pin: &str, device_id: &str) -> Result<Actor> {
     let uname = text::upper(username);
-    let now = now_ms();
+    let now = store.clock.now_ms();
 
     let failures = auth::recent_failures(&store.conn, &uname, now)?;
     if failures >= auth::MAX_FAILED_ATTEMPTS {
@@ -303,7 +302,7 @@ fn start_session(
     device_id: &str,
     method: &str,
 ) -> Result<Actor> {
-    let now = now_ms();
+    let now = store.clock.now_ms();
     let role = u.role.parse::<Role>().unwrap_or(Role::Cashier);
     let session_id = Uuid::now_v7().to_string();
 
@@ -333,6 +332,6 @@ pub fn step_up(actor: &mut Actor, store: &Store, pin: &str) -> Result<()> {
         return Err(CoreError::Auth("PIN incorrecto.".into()));
     }
 
-    actor.renew_step_up(now_ms());
+    actor.renew_step_up(store.clock.now_ms());
     Ok(())
 }

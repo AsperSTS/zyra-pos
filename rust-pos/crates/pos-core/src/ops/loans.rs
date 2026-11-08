@@ -8,7 +8,6 @@ use uuid::Uuid;
 use crate::auth::{self, Actor, Permission};
 use crate::error::{CoreError, Result};
 use crate::events::{EventKind, NewEvent};
-use crate::now_ms;
 use crate::ops::cash::{cash_effect, open_session};
 use crate::store::Store;
 
@@ -80,7 +79,7 @@ pub fn add_payment(
         return Err(CoreError::msg("El cliente no existe."));
     }
 
-    let now = now_ms();
+    let now = store.clock.now_ms();
     let payment_id = Uuid::now_v7().to_string();
     let open_sess = open_session(store)?;
     let cash_session_id = open_sess.as_ref().map(|(id, _, _)| id.clone());
@@ -153,7 +152,7 @@ pub fn grant_loan(
     };
 
     let loan_id = Uuid::now_v7().to_string();
-    let now = now_ms();
+    let now = store.clock.now_ms();
 
     let mut events = vec![NewEvent {
         kind: EventKind::LoanGranted.into(),
@@ -234,7 +233,7 @@ pub fn add_loan_payment(
     };
 
     let payment_id = Uuid::now_v7().to_string();
-    let now = now_ms();
+    let now = store.clock.now_ms();
 
     let mut events = vec![NewEvent {
         kind: EventKind::LoanPayment.into(),
