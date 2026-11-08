@@ -78,6 +78,7 @@ fn ida_y_vuelta_json_usuarios_y_sesion() {
 #[test]
 fn ida_y_vuelta_json_dispositivos() {
     let p1 = DeviceRevokedPayload {
+        revoked_at: 1700000000000,
         device_id: "dev_9".into(),
         revoked_by: "usr_1".into(),
         reason: "extravío".into(),

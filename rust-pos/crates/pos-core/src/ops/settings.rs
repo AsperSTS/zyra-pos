@@ -7,6 +7,7 @@ use serde_json::{json, Value};
 
 use crate::auth::{self, Actor, Permission};
 use crate::error::{CoreError, Result};
+use crate::events::payloads::SettingsUpdatedPayload;
 use crate::events::{EventKind, NewEvent};
 use crate::ops::users::setup_initial_owner;
 use crate::store::Store;
@@ -44,34 +45,36 @@ pub fn setup_business(store: &mut Store, input: InitialSetupInput) -> Result<Act
     // Guarda los ajustes iniciales
     let mut batch = vec![NewEvent {
         kind: EventKind::SettingsUpdated.into(),
-        payload: json!({
-            "key": KEY_BUSINESS_NAME,
-            "value": clean_biz,
-        }),
+        payload: setting_payload(KEY_BUSINESS_NAME, &clean_biz)?,
     }];
 
     if let Some(req_open) = input.require_open_register {
         batch.push(NewEvent {
             kind: EventKind::SettingsUpdated.into(),
-            payload: json!({
-                "key": KEY_REQUIRE_OPEN_REGISTER,
-                "value": if req_open { "true" } else { "false" },
-            }),
+            payload: setting_payload(
+                KEY_REQUIRE_OPEN_REGISTER,
+                if req_open { "true" } else { "false" },
+            )?,
         });
     }
 
     if let Some(demo) = input.seed_demo_data {
         batch.push(NewEvent {
             kind: EventKind::SettingsUpdated.into(),
-            payload: json!({
-                "key": KEY_SEED_DEMO_DATA,
-                "value": if demo { "true" } else { "false" },
-            }),
+            payload: setting_payload(KEY_SEED_DEMO_DATA, if demo { "true" } else { "false" })?,
         });
     }
 
     store.emit_batch(Some(&actor.user_id), batch)?;
     Ok(actor)
+}
+
+/// Arma el payload tipado de `settings.updated`.
+fn setting_payload(key: &str, value: &str) -> Result<Value> {
+    Ok(serde_json::to_value(SettingsUpdatedPayload {
+        key: key.to_string(),
+        value: Value::String(value.to_string()),
+    })?)
 }
 
 /// Actualiza un ajuste individual de configuración (R28, R54).
@@ -85,10 +88,7 @@ pub fn update_setting(actor: &Actor, store: &mut Store, key: &str, value: &str) 
 
     let event = NewEvent {
         kind: EventKind::SettingsUpdated.into(),
-        payload: json!({
-            "key": clean_key,
-            "value": value.trim(),
-        }),
+        payload: setting_payload(clean_key, value.trim())?,
     };
 
     store.emit_batch(Some(&actor.user_id), vec![event])?;
@@ -118,10 +118,7 @@ pub fn update_settings(
         }
         batch.push(NewEvent {
             kind: EventKind::SettingsUpdated.into(),
-            payload: json!({
-                "key": clean_k,
-                "value": v.trim(),
-            }),
+            payload: setting_payload(&clean_k, v.trim())?,
         });
     }
 

@@ -1,10 +1,10 @@
 //! Operaciones sobre dispositivos, revocación y cuarentena (R62).
 
 use rusqlite::params;
-use serde_json::json;
 
 use crate::auth::{self, Actor, Permission};
 use crate::error::{CoreError, Error, Result};
+use crate::events::payloads::{DeviceQuarantineResolvedPayload, DeviceRevokedPayload};
 use crate::events::{EventKind, NewEvent};
 use crate::store::Store;
 use crate::Event;
@@ -24,12 +24,12 @@ pub fn revoke_device(
     auth::require(actor, Permission::Configuracion)?;
 
     let now = store.clock.now_ms();
-    let payload = json!({
-        "device_id": target_device_id,
-        "reason": reason,
-        "revoked_by": actor.user_id,
-        "revoked_at": now,
-    });
+    let payload = serde_json::to_value(DeviceRevokedPayload {
+        device_id: target_device_id.to_string(),
+        revoked_by: actor.user_id.clone(),
+        reason: reason.to_string(),
+        revoked_at: now,
+    })?;
 
     let new_ev = NewEvent::new(EventKind::DeviceRevoked.as_str(), payload);
     let mut emitted = store.emit_batch(Some(&actor.user_id), vec![new_ev])?;
@@ -53,12 +53,12 @@ pub fn resolve_quarantine(
     }
     auth::require(actor, Permission::Configuracion)?;
 
-    let (event_json, device_id): (String, String) = store
+    let event_json: String = store
         .conn
         .query_row(
-            "SELECT resolution_note, device_id FROM quarantine WHERE quarantine_id = ?1 AND status = 'quarantined'",
+            "SELECT resolution_note FROM quarantine WHERE quarantine_id = ?1 AND status = 'quarantined'",
             params![quarantine_id],
-            |r| Ok((r.get(0)?, r.get(1)?)),
+            |r| r.get(0),
         )
         .map_err(|_| Error::msg("El evento no se encuentra en cuarentena"))?;
 
@@ -77,14 +77,11 @@ pub fn resolve_quarantine(
         accepted_event = Some(event);
     }
 
-    let payload = json!({
-        "quarantine_id": quarantine_id,
-        "device_id": device_id,
-        "accepted": accept,
-        "note": note,
-        "resolved_by": actor.user_id,
-        "resolved_at": now,
-    });
+    let payload = serde_json::to_value(DeviceQuarantineResolvedPayload {
+        quarantine_id: quarantine_id.to_string(),
+        action: if accept { "apply" } else { "discard" }.to_string(),
+        resolution_note: Some(note.to_string()),
+    })?;
     let new_ev = NewEvent::new(EventKind::DeviceQuarantineResolved.as_str(), payload);
     store.emit_batch(Some(&actor.user_id), vec![new_ev])?;
 

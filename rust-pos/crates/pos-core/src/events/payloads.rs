@@ -64,6 +64,7 @@ pub struct DeviceRevokedPayload {
     pub device_id: String,
     pub revoked_by: String,
     pub reason: String,
+    pub revoked_at: i64,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

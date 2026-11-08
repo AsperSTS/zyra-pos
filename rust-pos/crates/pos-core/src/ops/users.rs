@@ -8,7 +8,10 @@ use crate::auth::{
     self, format_pin_hash, hash_pin, validate_pin, verify_pin, Actor, Permission, Role,
 };
 use crate::error::{CoreError, Result};
-use crate::events::payloads::AuthSessionStartedPayload;
+use crate::events::payloads::{
+    AuthSessionStartedPayload, UserCreatedPayload, UserDeactivatedPayload, UserPinChangedPayload,
+    UserUpdatedPayload,
+};
 use crate::events::{EventKind, NewEvent};
 use crate::queries::users as user_queries;
 use crate::store::Store;
@@ -48,15 +51,15 @@ pub fn setup_initial_owner(
         vec![
             NewEvent {
                 kind: EventKind::UserCreated.into(),
-                payload: json!({
-                    "user_id": user_id,
-                    "name": clean_name,
-                    "username": uname,
-                    "role": "owner",
-                    "pin_hash": pin_hash,
-                    "active": true,
-                    "created_at": now,
-                }),
+                payload: serde_json::to_value(UserCreatedPayload {
+                    user_id: user_id.clone(),
+                    name: clean_name.clone(),
+                    username: uname.clone(),
+                    role: "owner".to_string(),
+                    pin_hash: pin_hash.clone(),
+                    active: true,
+                    created_at: now,
+                })?,
             },
             NewEvent {
                 kind: EventKind::AuthSessionStarted.into(),
@@ -124,15 +127,15 @@ pub fn create_user(
         Some(&actor.user_id),
         vec![NewEvent {
             kind: EventKind::UserCreated.into(),
-            payload: json!({
-                "user_id": user_id,
-                "name": clean_name,
-                "username": uname,
-                "role": role.as_str(),
-                "pin_hash": pin_hash,
-                "active": true,
-                "created_at": now,
-            }),
+            payload: serde_json::to_value(UserCreatedPayload {
+                user_id: user_id.clone(),
+                name: clean_name.clone(),
+                username: uname.clone(),
+                role: role.as_str().to_string(),
+                pin_hash: pin_hash.clone(),
+                active: true,
+                created_at: now,
+            })?,
         }],
     )?;
 
@@ -187,10 +190,10 @@ pub fn change_pin(
         Some(&actor.user_id),
         vec![NewEvent {
             kind: EventKind::UserPinChanged.into(),
-            payload: json!({
-                "user_id": target_user_id,
-                "pin_hash": pin_hash,
-            }),
+            payload: serde_json::to_value(UserPinChangedPayload {
+                user_id: target_user_id.to_string(),
+                pin_hash,
+            })?,
         }],
     )?;
 
@@ -233,19 +236,22 @@ pub fn set_user_active(
 
     let mut events = vec![NewEvent {
         kind: EventKind::UserUpdated.into(),
-        payload: json!({
-            "user_id": target_user_id,
-            "active": active,
-        }),
+        payload: serde_json::to_value(UserUpdatedPayload {
+            user_id: target_user_id.to_string(),
+            name: None,
+            username: None,
+            role: None,
+            active: Some(active),
+        })?,
     }];
 
     if !active {
         events.push(NewEvent {
             kind: EventKind::UserDeactivated.into(),
-            payload: json!({
-                "user_id": target_user_id,
-                "reason": "Desactivado por administración",
-            }),
+            payload: serde_json::to_value(UserDeactivatedPayload {
+                user_id: target_user_id.to_string(),
+                reason: Some("Desactivado por administración".to_string()),
+            })?,
         });
     }
 

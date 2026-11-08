@@ -1,10 +1,10 @@
 //! Operaciones para unidades de medida (R2, R58).
 
 use serde::{Deserialize, Serialize};
-use serde_json::json;
 
 use crate::auth::{self, Actor, Permission};
 use crate::error::{CoreError, Result};
+use crate::events::payloads::UnitCreatedPayload;
 use crate::events::{EventKind, NewEvent};
 use crate::store::Store;
 
@@ -46,12 +46,12 @@ pub fn create_unit(actor: &Actor, store: &mut Store, input: CreateUnitInput) -> 
         .filter(|s| !s.is_empty())
         .unwrap_or_else(|| id.clone());
 
-    let payload = json!({
-        "unit_id": id,
-        "name": name,
-        "symbol": symbol,
-        "allow_fractional": input.allow_fractional,
-    });
+    let payload = serde_json::to_value(UnitCreatedPayload {
+        unit_id: id.clone(),
+        name: name.to_string(),
+        symbol,
+        allow_fractional: input.allow_fractional,
+    })?;
 
     let event = NewEvent {
         kind: EventKind::UnitCreated.into(),
