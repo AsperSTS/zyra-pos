@@ -3,6 +3,11 @@ import { AlertTriangle, CheckCircle2, Copy, ShieldAlert, Sparkles } from "lucide
 import { api } from "../../api";
 import { Button, Card, Modal, Spinner, useToast } from "../../components/ui";
 
+/** Megabytes para mostrar; `null` es un valor que el sistema no dejó medir. */
+function megabytes(value: number | null): string {
+  return value === null ? "no medido" : `${value} MB`;
+}
+
 type ReportType = Awaited<ReturnType<typeof api.checkCompatibility>>;
 
 export function CompatModal({
@@ -50,8 +55,8 @@ export function CompatModal({
       "=== REPORTE DE COMPATIBILIDAD (SIN DATOS PERSONALES) ===",
       `Fecha: ${new Date(report.timestamp).toISOString()}`,
       `Plataforma: ${report.osName} (${report.osVersion})`,
-      `RAM: ${report.ramMb} MB`,
-      `Disco libre: ${report.diskFreeMb} MB`,
+      `RAM: ${megabytes(report.ramMb)}`,
+      `Disco libre: ${megabytes(report.diskFreeMb)}`,
       `Puerto 47821 libre: ${report.portAvailable ? "Sí" : "En uso"}`,
       `Estado general: ${report.overallStatus.toUpperCase()}`,
       `Modo ligero recomendado: ${report.recommendLightMode ? "Sí" : "No"}`,
@@ -119,7 +124,7 @@ export function CompatModal({
                       : "Requisitos no cumplidos. La app puede fallar."}
                 </span>
                 <div className="text-[11px] text-muted">
-                  {report.osName} · {report.ramMb} MB RAM · {report.diskFreeMb} MB libres
+                  {report.osName} · RAM {megabytes(report.ramMb)} · {megabytes(report.diskFreeMb)} libres
                 </div>
               </div>
             </div>

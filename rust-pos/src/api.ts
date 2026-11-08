@@ -510,8 +510,8 @@ export const api = {
       timestamp: number;
       osName: string;
       osVersion: string;
-      ramMb: number;
-      diskFreeMb: number;
+      ramMb: number | null;
+      diskFreeMb: number | null;
       portAvailable: boolean;
       hasGpuAcceleration: boolean;
       checks: {

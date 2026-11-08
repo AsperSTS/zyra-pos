@@ -24,8 +24,8 @@ pub(crate) fn bootstrap(state: State<'_, Arc<AppState>>) -> Result<Value, String
 }
 
 #[tauri::command]
-pub(crate) fn check_compatibility() -> compat::CompatReport {
-    compat::generate_compat_report()
+pub(crate) fn check_compatibility(state: State<'_, Arc<AppState>>) -> compat::CompatReport {
+    compat::generate_compat_report(&state.data_dir, state.port)
 }
 
 #[tauri::command]
