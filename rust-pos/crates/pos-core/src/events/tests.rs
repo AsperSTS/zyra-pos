@@ -313,7 +313,7 @@ fn ida_y_vuelta_json_ventas_completas_con_pagos_mixtos_y_articulos() {
 
     let cancel = SaleCancelledPayload {
         sale_id: "sale_123".into(),
-        cancel_id: "can_1".into(),
+        cancel_id: Some("can_1".into()),
         reason: "Cliente devolvió mercancía".into(),
         restored_stock: true,
     };

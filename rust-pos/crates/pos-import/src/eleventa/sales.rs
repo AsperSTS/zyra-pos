@@ -230,7 +230,7 @@ fn emit_single_sale(
             EventKind::SaleCancelled.as_str(),
             serde_json::to_value(SaleCancelledPayload {
                 sale_id: sid,
-                cancel_id: format!("ELV-CAN-{}", s.id),
+                cancel_id: Some(format!("ELV-CAN-{}", s.id)),
                 reason: "Cancelada en Eleventa".into(),
                 restored_stock: true,
             })

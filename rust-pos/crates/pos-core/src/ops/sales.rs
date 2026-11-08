@@ -7,7 +7,7 @@ use uuid::Uuid;
 
 use crate::auth::{self, Actor, Permission};
 use crate::error::{CoreError, Result};
-use crate::events::payloads::CreditOpenedPayload;
+use crate::events::payloads::{CreditOpenedPayload, SaleCompletedPayload, SalePaymentPayload};
 use crate::events::{EventKind, NewEvent};
 use crate::money::{allocate, line_total, Cents, Milli};
 use crate::store::Store;
@@ -371,7 +371,14 @@ fn build_sale_batch(
 ) -> Result<Vec<NewEvent>> {
     let payments_payload: Vec<Value> = payments
         .into_iter()
-        .map(|p| json!({"method": p.method, "amount_cents": p.amount_cents, "reference": p.reference}))
+        .map(|p| {
+            serde_json::to_value(SalePaymentPayload {
+                method: p.method,
+                amount: Cents(p.amount_cents),
+                reference: p.reference,
+            })
+            .unwrap_or(Value::Null)
+        })
         .collect();
 
     let sale = json!({
@@ -384,7 +391,11 @@ fn build_sale_batch(
 
     let mut batch = vec![NewEvent {
         kind: EventKind::SaleCompleted.into(),
-        payload: json!({"sale": sale, "items": items, "payments": payments_payload}),
+        payload: serde_json::to_value(SaleCompletedPayload {
+            sale,
+            items,
+            payments: payments_payload,
+        })?,
     }];
 
     if fiado > 0 {

@@ -5,6 +5,7 @@ use serde_json::{json, Value};
 
 use crate::auth::{self, Actor, Permission};
 use crate::error::{CoreError, Result};
+use crate::events::payloads::SaleCancelledPayload;
 use crate::events::{EventKind, NewEvent};
 use crate::store::Store;
 
@@ -25,7 +26,12 @@ pub fn cancel_sale(actor: &Actor, store: &mut Store, sale_id: &str, reason: &str
         Some(&actor.user_id),
         vec![NewEvent {
             kind: EventKind::SaleCancelled.into(),
-            payload: json!({"sale_id": sale_id, "reason": reason.trim()}),
+            payload: serde_json::to_value(SaleCancelledPayload {
+                sale_id: sale_id.to_string(),
+                cancel_id: None,
+                reason: reason.trim().to_string(),
+                restored_stock: true,
+            })?,
         }],
     )?;
 

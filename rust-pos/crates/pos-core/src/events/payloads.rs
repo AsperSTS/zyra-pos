@@ -301,11 +301,17 @@ pub struct SaleCompletedPayload {
     pub payments: Vec<serde_json::Value>,
 }
 
+fn default_true() -> bool {
+    true
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SaleCancelledPayload {
     pub sale_id: String,
-    pub cancel_id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cancel_id: Option<String>,
     pub reason: String,
+    #[serde(default = "default_true")]
     pub restored_stock: bool,
 }
 
