@@ -1,5 +1,7 @@
 //! Devoluciones de mercancía y reembolsos atómicos (R31–R34a).
 
+use std::collections::HashSet;
+
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -42,6 +44,7 @@ pub struct RegisterRefundInput {
     pub method: Option<String>,
 }
 
+// R33: Acotar la devolución a lo pagado menos lo ya devuelto
 pub fn calculate_line_refund(
     paid_cents: i64,
     refunded_cents: i64,
@@ -52,10 +55,12 @@ pub fn calculate_line_refund(
     if total_qty_milli <= 0 || return_qty_milli <= 0 {
         return 0;
     }
+    let max_refundable = (paid_cents - refunded_cents).max(0);
     if return_qty_milli >= available_qty_milli {
-        return (paid_cents - refunded_cents).max(0);
+        return max_refundable;
     }
-    (paid_cents * return_qty_milli * 2 + total_qty_milli) / (2 * total_qty_milli)
+    let line = (paid_cents * return_qty_milli * 2 + total_qty_milli) / (2 * total_qty_milli);
+    line.min(max_refundable)
 }
 
 pub fn register_refund(
@@ -137,10 +142,16 @@ fn prepare_refund_lines(
         .as_array()
         .ok_or_else(|| CoreError::msg("Datos de partidas inválidos."))?;
 
+    let mut seen_items = HashSet::new();
     let mut processed = Vec::new();
     let mut total_refund: i64 = 0;
 
     for req in items {
+        if !seen_items.insert(&req.sale_item_id) {
+            return Err(CoreError::msg(
+                "No se puede incluir la misma partida más de una vez en la devolución.",
+            ));
+        }
         if req.qty_milli <= 0 {
             return Err(CoreError::msg(
                 "La cantidad a devolver debe ser mayor a cero.",
@@ -223,6 +234,18 @@ fn resolve_refund_funding(
         Some(m) if m != "efectivo" => m.to_string(),
         _ => {
             if remaining > 0 {
+                // R33, R34a: Limitar la devolución en efectivo al efectivo neto realmente cobrado
+                let net_cash_available = get_sale_net_cash(&store.conn, sale_id)?;
+                if remaining > net_cash_available {
+                    return Err(CoreError::msg(format!(
+                        "No se puede devolver en efectivo (${}.{:02}) más del efectivo neto cobrado en esta venta (${}.{:02}).",
+                        remaining / 100,
+                        (remaining % 100).abs(),
+                        net_cash_available / 100,
+                        (net_cash_available % 100).abs(),
+                    )));
+                }
+
                 let session = open_session(store)?.ok_or_else(|| {
                     CoreError::msg("Se requiere una caja abierta para devolver efectivo.")
                 })?;
@@ -304,4 +327,45 @@ fn check_sale_has_cash(conn: &Connection, sale_id: &str) -> Result<bool> {
         )
         .unwrap_or(false);
     Ok(has)
+}
+
+fn get_sale_net_cash(conn: &Connection, sale_id: &str) -> Result<i64> {
+    let has_payments: bool = conn.query_row(
+        "SELECT EXISTS(SELECT 1 FROM sale_payments WHERE sale_id = ?1)",
+        params![sale_id],
+        |r| r.get(0),
+    )?;
+
+    let net_collected: i64 = if has_payments {
+        let cash_paid: i64 = conn.query_row(
+            "SELECT COALESCE(SUM(amount_cents), 0) FROM sale_payments WHERE sale_id = ?1 AND method = 'efectivo'",
+            params![sale_id],
+            |r| r.get(0),
+        )?;
+        let change: i64 = conn.query_row(
+            "SELECT COALESCE(change_cents, 0) FROM sales WHERE id = ?1",
+            params![sale_id],
+            |r| r.get(0),
+        )?;
+        (cash_paid - change).max(0)
+    } else {
+        let (method, total): (String, i64) = conn.query_row(
+            "SELECT payment_method, total_cents FROM sales WHERE id = ?1",
+            params![sale_id],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )?;
+        if method == "efectivo" {
+            total.max(0)
+        } else {
+            0
+        }
+    };
+
+    let refunded_cash: i64 = conn.query_row(
+        "SELECT COALESCE(SUM(amount_cents), 0) FROM sale_refunds WHERE sale_id = ?1 AND method = 'efectivo'",
+        params![sale_id],
+        |r| r.get(0),
+    )?;
+
+    Ok((net_collected - refunded_cash).max(0))
 }

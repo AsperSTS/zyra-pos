@@ -151,6 +151,8 @@ fn exec_sale_op(tracker: &mut DevTracker, store: &mut Store, op: &Op) {
                     qty_milli: *qty * 1000,
                     unit_price_cents: 1000,
                     discount_cents: None,
+
+                    price_override_reason: None,
                 }],
                 payment_method: method.into(),
                 paid_cents: total,

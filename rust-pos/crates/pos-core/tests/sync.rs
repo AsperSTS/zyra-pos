@@ -38,8 +38,17 @@ fn product(store: &mut Store, name: &str, barcode: &str, price: i64, stock: i64)
 
 fn sell(store: &mut Store, product_id: &str, qty: i64, method: &str, paid: i64) -> String {
     let act = actor();
+    let price: i64 = store
+        .conn
+        .query_row(
+            "SELECT price_cents FROM products WHERE id = ?1",
+            rusqlite::params![product_id],
+            |r| r.get(0),
+        )
+        .unwrap_or(1000);
+    let total = qty * price;
     let paid = if method == "efectivo" {
-        paid.max(qty * 1000)
+        paid.max(total)
     } else {
         paid
     };
@@ -52,8 +61,9 @@ fn sell(store: &mut Store, product_id: &str, qty: i64, method: &str, paid: i64) 
                 code: None,
                 name: None,
                 qty_milli: qty * 1000,
-                unit_price_cents: 1000,
+                unit_price_cents: price,
                 discount_cents: None,
+                price_override_reason: None,
             }],
             payment_method: method.to_string(),
             paid_cents: paid,

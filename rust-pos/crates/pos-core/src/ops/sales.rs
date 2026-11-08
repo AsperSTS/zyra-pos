@@ -37,6 +37,8 @@ pub struct SaleItemInput {
     pub qty_milli: i64,
     pub unit_price_cents: i64,
     pub discount_cents: Option<i64>,
+    #[serde(default)]
+    pub price_override_reason: Option<String>,
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -65,7 +67,7 @@ pub fn create_sale(actor: &Actor, store: &mut Store, input: SaleInput) -> Result
 
     let cash_session_id = check_open_register_requirement(store)?;
     let (items_payload, gross_sum, line_disc_sum) =
-        prepare_sale_items(store, &input.items, input.customer_id.as_deref())?;
+        prepare_sale_items(actor, store, &input.items, input.customer_id.as_deref())?;
 
     let subtotal_after_lines = gross_sum - line_disc_sum;
     let cart_disc = input.discount_cents;
@@ -85,7 +87,8 @@ pub fn create_sale(actor: &Actor, store: &mut Store, input: SaleInput) -> Result
 
     let now = store.clock.now_ms();
     let sale_id = Uuid::now_v7().to_string();
-    let folio = format!("{}-{:04}", store.short_code, store.peek_next_seq());
+    // B13, R26: Folio vacío para que store.rs::fill_sale_numbering asigne el consecutivo de 5 dígitos
+    let folio = String::new();
 
     let batch = build_sale_batch(
         &sale_id,
@@ -104,11 +107,23 @@ pub fn create_sale(actor: &Actor, store: &mut Store, input: SaleInput) -> Result
         raw_payments,
         fiado_amount,
     )?;
-    store.emit_batch(Some(&actor.user_id), batch)?;
+    let emitted = store.emit_batch(Some(&actor.user_id), batch)?;
+
+    let final_folio = emitted
+        .first()
+        .and_then(|e| {
+            e.payload
+                .get("sale")
+                .and_then(|s| s.get("folio"))
+                .or_else(|| e.payload.get("folio"))
+                .and_then(Value::as_str)
+        })
+        .unwrap_or("")
+        .to_string();
 
     Ok(json!({
         "id": sale_id,
-        "folio": folio,
+        "folio": final_folio,
         "total_cents": total,
         "paid_cents": total_paid,
         "change_cents": change,
@@ -157,6 +172,7 @@ struct PreparedItem {
     code: String,
     unit: String,
     cost: Option<i64>,
+    list_price: i64,
     gross: i64,
     line_disc: i64,
     subtotal: i64,
@@ -164,6 +180,7 @@ struct PreparedItem {
 }
 
 fn prepare_sale_items(
+    actor: &Actor,
     store: &Store,
     items: &[SaleItemInput],
     customer_id: Option<&str>,
@@ -195,6 +212,22 @@ fn prepare_sale_items(
             return Err(CoreError::msg(format!(
                 "La unidad {u_norm} no acepta decimales."
             )));
+        }
+
+        // R19, R25: Obtener precio de lista efectivo y exigir permiso y motivo si difiere
+        let list_price_cents = match item.product_id.as_deref() {
+            Some(pid) => crate::queries::stock::get_effective_price(&store.conn, pid, customer_id)?,
+            None => item.unit_price_cents,
+        };
+
+        if item.unit_price_cents != list_price_cents {
+            auth::require(actor, Permission::CambiarPrecio)?;
+            let reason = item.price_override_reason.as_deref().unwrap_or("").trim();
+            if reason.is_empty() {
+                return Err(CoreError::msg(
+                    "Debe indicar el motivo del cambio de precio (R19, R25).",
+                ));
+            }
         }
 
         let gross = line_total(Milli(item.qty_milli), Cents(item.unit_price_cents))?.0;
@@ -230,6 +263,7 @@ fn prepare_sale_items(
             code,
             unit: u_norm,
             cost,
+            list_price: list_price_cents,
             gross,
             line_disc,
             subtotal,
@@ -247,12 +281,32 @@ fn fetch_product_data(
         Some(product_id) => {
             let found = conn
                 .query_row(
-                    "SELECT name, barcode, unit, cost_cents FROM products WHERE id = ?1",
+                    "SELECT name, barcode, unit, cost_cents, active FROM products WHERE id = ?1",
                     params![product_id],
-                    |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+                    |r| {
+                        Ok((
+                            r.get(0)?,
+                            r.get(1)?,
+                            r.get(2)?,
+                            r.get(3)?,
+                            r.get::<_, i64>(4)?,
+                        ))
+                    },
                 )
                 .optional()?;
-            found.ok_or_else(|| CoreError::msg("Uno de los productos ya no existe."))
+            match found {
+                Some((name, barcode, unit, cost, active)) => {
+                    // R12: Rechazar productos inactivos
+                    if active == 0 {
+                        return Err(CoreError::msg(format!(
+                            "El producto '{}' está inactivo y no se puede vender.",
+                            name
+                        )));
+                    }
+                    Ok((name, barcode, unit, cost))
+                }
+                None => Err(CoreError::msg("Uno de los productos ya no existe.")),
+            }
         }
         None => Ok((
             item.name.clone().unwrap_or_else(|| "Producto".to_string()),
@@ -280,6 +334,13 @@ fn apply_cart_discount(
     let mut out = Vec::new();
     for (i, p) in prepared.into_iter().enumerate() {
         let disc = p.line_disc + distributed[i];
+        let subtotal = p.gross - disc;
+        // R21: validar después de allocate que cada línea cumpla line_gross - line_discount > 0
+        if subtotal <= 0 {
+            return Err(CoreError::msg(
+                "Un descuento no puede dejar una línea en cero o menos.",
+            ));
+        }
         out.push(json!({
             "id": Uuid::now_v7().to_string(),
             "product_id": p.item.product_id,
@@ -287,10 +348,13 @@ fn apply_cart_discount(
             "name": p.name,
             "unit": p.unit,
             "qty_milli": p.item.qty_milli,
+            "list_price": p.list_price,
+            "list_price_cents": p.list_price,
             "unit_price_cents": p.item.unit_price_cents,
             "unit_cost_cents": p.cost,
             "discount_cents": disc,
-            "subtotal_cents": p.gross - disc,
+            "subtotal_cents": subtotal,
+            "price_override_reason": p.item.price_override_reason,
             "promo_id": p.promo_id,
         }));
     }
@@ -316,6 +380,12 @@ fn parse_payments(input: &SaleInput, total: i64) -> Result<(Vec<PaymentPartInput
 
     let (mut non_cash, mut cash, mut fiado) = (0, 0, 0);
     for p in &raw {
+        // R23: Rechazar pagos con monto menor o igual a cero
+        if p.amount_cents <= 0 {
+            return Err(CoreError::msg(
+                "El monto de cada pago debe ser mayor que cero.",
+            ));
+        }
         match p.method.as_str() {
             PAYMENT_CASH => cash += p.amount_cents,
             PAYMENT_CREDIT => {

@@ -111,6 +111,12 @@ pub fn quote_cart(conn: &Connection, input: &QuoteCartInput) -> Result<Value> {
     let mut net_total: i64 = 0;
     for (idx, line) in lines.iter_mut().enumerate() {
         let net = line_subtotals[idx] - allocated[idx];
+        // R21: validar después de allocate que cada línea cumpla line_gross - line_discount > 0
+        if net <= 0 {
+            return Err(CoreError::msg(
+                "Un descuento no puede dejar una línea en cero o menos.",
+            ));
+        }
         net_total += net;
         line["cartDiscountAllocatedCents"] = json!(allocated[idx]);
         line["netCents"] = json!(net);
@@ -229,7 +235,7 @@ fn resolve_item_price(conn: &Connection, item: &QuoteItemInput) -> Result<i64> {
     let unit_price = match &item.product_id {
         Some(pid) => match item.price_override_cents {
             Some(ov) => ov,
-            None => get_effective_price(conn, pid)?,
+            None => get_effective_price(conn, pid, None)?,
         },
         None => item
             .price_override_cents

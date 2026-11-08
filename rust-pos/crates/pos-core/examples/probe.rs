@@ -85,6 +85,8 @@ fn sell(args: &[String]) -> Result<Value, String> {
                 qty_milli: count * 1000,
                 unit_price_cents: price,
                 discount_cents: None,
+
+                price_override_reason: None,
             }],
             payment_method: "efectivo".to_string(),
             paid_cents: price * count,

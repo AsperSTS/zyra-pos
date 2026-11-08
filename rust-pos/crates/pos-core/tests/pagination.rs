@@ -124,6 +124,8 @@ fn paginacion_de_ventas_por_cursor_es_cronologica_descendente() {
                     qty_milli: 1000,
                     unit_price_cents: 2500,
                     discount_cents: None,
+
+                    price_override_reason: None,
                 }],
                 payment_method: PAYMENT_CASH.into(),
                 paid_cents: 2500,

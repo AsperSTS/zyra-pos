@@ -40,8 +40,10 @@ pub fn get_price_info(conn: &Connection, product_id: &str) -> Result<Value> {
     };
 
     let mut sched_stmt = conn.prepare(
-        "SELECT ps.schedule_id, ps.scheduled_price_cents, ps.effective_at, ps.apply_mode, ps.created_at
+        "SELECT ps.schedule_id, ps.scheduled_price_cents, ps.effective_at, ps.apply_mode, ps.created_at,
+                COALESCE(e.hlc, '')
          FROM price_schedules ps
+         LEFT JOIN events e ON e.id = ps.schedule_id
          WHERE ps.product_id = ?1
            AND ps.cancelled = 0
            AND NOT EXISTS (
@@ -49,7 +51,7 @@ pub fn get_price_info(conn: &Connection, product_id: &str) -> Result<Value> {
                WHERE (psc.schedule_id != '' AND psc.schedule_id = ps.schedule_id)
                   OR (psc.product_id != '' AND psc.product_id = ps.product_id)
            )
-         ORDER BY ps.created_at ASC",
+         ORDER BY COALESCE(e.hlc, printf('%020d', ps.created_at)) ASC",
     )?;
     let schedules = sched_stmt.query_map(params![product_id], |r| {
         Ok((
@@ -58,6 +60,7 @@ pub fn get_price_info(conn: &Connection, product_id: &str) -> Result<Value> {
             r.get::<_, i64>(2)?,
             r.get::<_, String>(3)?,
             r.get::<_, i64>(4)?,
+            r.get::<_, String>(5)?,
         ))
     })?;
 
@@ -67,11 +70,20 @@ pub fn get_price_info(conn: &Connection, product_id: &str) -> Result<Value> {
     let mut next_stock = None;
 
     for s in schedules {
-        let (_sid, scheduled_price, threshold, mode, created_at) = s?;
+        let (_sid, scheduled_price, threshold, mode, created_at, sched_hlc) = s?;
         if mode == "NEW_ONLY" {
+            // R13: Verificar si hubo cambio de precio posterior usando HLC
             let later_change: bool = conn.query_row(
-                "SELECT EXISTS(SELECT 1 FROM price_changes WHERE product_id = ?1 AND created_at > ?2)",
-                params![product_id, created_at],
+                "SELECT EXISTS(
+                    SELECT 1 FROM price_changes pc
+                    LEFT JOIN events e ON e.id = pc.id
+                    WHERE pc.product_id = ?1
+                      AND (
+                          (e.hlc IS NOT NULL AND e.hlc != '' AND ?2 != '' AND e.hlc > ?2)
+                          OR pc.created_at > ?3
+                      )
+                )",
+                params![product_id, sched_hlc, created_at],
                 |r| r.get(0),
             )?;
             if later_change {
@@ -79,9 +91,17 @@ pub fn get_price_info(conn: &Connection, product_id: &str) -> Result<Value> {
             }
 
             // R13: el precio nuevo entra cuando el stock acumulado baja a stock_before (threshold) o menos
+            // Filtrar y ordenar stock_moves por hlc > schedule.hlc
             let stock_at_sched: i64 = conn.query_row(
-                "SELECT COALESCE(SUM(delta_milli), 0) FROM stock_moves WHERE product_id = ?1 AND created_at <= ?2",
-                params![product_id, created_at],
+                "SELECT COALESCE(SUM(sm.delta_milli), 0)
+                 FROM stock_moves sm
+                 LEFT JOIN events e ON e.id = sm.id
+                 WHERE sm.product_id = ?1
+                   AND (
+                       (e.hlc IS NOT NULL AND e.hlc != '' AND ?2 != '' AND e.hlc <= ?2)
+                       OR sm.created_at <= ?3
+                   )",
+                params![product_id, sched_hlc, created_at],
                 |r| r.get(0),
             )?;
 
@@ -90,10 +110,20 @@ pub fn get_price_info(conn: &Connection, product_id: &str) -> Result<Value> {
 
             if !activated {
                 let mut moves_stmt = conn.prepare(
-                    "SELECT delta_milli FROM stock_moves WHERE product_id = ?1 AND created_at > ?2 ORDER BY created_at ASC",
+                    "SELECT sm.delta_milli
+                     FROM stock_moves sm
+                     LEFT JOIN events e ON e.id = sm.id
+                     WHERE sm.product_id = ?1
+                       AND (
+                           (e.hlc IS NOT NULL AND e.hlc != '' AND ?2 != '' AND e.hlc > ?2)
+                           OR sm.created_at > ?3
+                       )
+                     ORDER BY COALESCE(e.hlc, printf('%020d', sm.created_at)) ASC",
                 )?;
                 let moves = moves_stmt
-                    .query_map(params![product_id, created_at], |r| r.get::<_, i64>(0))?;
+                    .query_map(params![product_id, sched_hlc, created_at], |r| {
+                        r.get::<_, i64>(0)
+                    })?;
                 for m in moves {
                     running += m?;
                     if running <= threshold {
@@ -121,7 +151,18 @@ pub fn get_price_info(conn: &Connection, product_id: &str) -> Result<Value> {
     }))
 }
 
-pub fn get_effective_price(conn: &Connection, product_id: &str) -> Result<i64> {
+pub fn get_effective_price(
+    conn: &Connection,
+    product_id: &str,
+    customer_id: Option<&str>,
+) -> Result<i64> {
+    if let Some(cid) = customer_id {
+        if let Some(sp) =
+            crate::queries::promotions::get_customer_special_price(conn, cid, product_id)?
+        {
+            return Ok(sp.special_price_cents);
+        }
+    }
     let info = get_price_info(conn, product_id)?;
     Ok(info["current_price_cents"].as_i64().unwrap_or(0))
 }

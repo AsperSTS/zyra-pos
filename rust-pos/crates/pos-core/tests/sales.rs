@@ -65,6 +65,8 @@ fn pagos_mixtos_efectivo_y_transferencia_con_cambio() {
                 qty_milli: 1000,
                 unit_price_cents: 15000,
                 discount_cents: None,
+
+                price_override_reason: None,
             }],
             payment_method: PAYMENT_CASH.to_string(),
             paid_cents: 20000,
@@ -126,6 +128,8 @@ fn pagos_mixtos_transferencia_mayor_al_total_es_rechazada() {
                 qty_milli: 1000,
                 unit_price_cents: 15000,
                 discount_cents: None,
+
+                price_override_reason: None,
             }],
             payment_method: PAYMENT_TRANSFER.to_string(),
             paid_cents: 20000,
@@ -169,6 +173,8 @@ fn pagos_mixtos_con_fiado_sin_cliente_da_error() {
                 qty_milli: 1000,
                 unit_price_cents: 15000,
                 discount_cents: None,
+
+                price_override_reason: None,
             }],
             payment_method: PAYMENT_CASH.to_string(),
             paid_cents: 15000,
@@ -234,6 +240,8 @@ fn pagos_mixtos_con_fiado_y_cliente_abre_credito_por_monto_exacto() {
                 qty_milli: 1000,
                 unit_price_cents: 15000,
                 discount_cents: None,
+
+                price_override_reason: None,
             }],
             payment_method: PAYMENT_CASH.to_string(),
             paid_cents: 15000,
@@ -463,6 +471,8 @@ fn cancelar_venta_exige_motivo_y_step_up() {
                 qty_milli: 1000,
                 unit_price_cents: 1000,
                 discount_cents: None,
+
+                price_override_reason: None,
             }],
             payment_method: PAYMENT_CASH.to_string(),
             paid_cents: 1000,
@@ -511,6 +521,8 @@ fn cancelar_venta_devuelve_el_stock() {
                 qty_milli: 2000,
                 unit_price_cents: 1000,
                 discount_cents: None,
+
+                price_override_reason: None,
             }],
             payment_method: PAYMENT_CASH.to_string(),
             paid_cents: 2000,
@@ -568,6 +580,8 @@ fn no_se_puede_cancelar_venta_a_fiado() {
                 qty_milli: 1000,
                 unit_price_cents: 1000,
                 discount_cents: None,
+
+                price_override_reason: None,
             }],
             payment_method: PAYMENT_CREDIT.to_string(),
             paid_cents: 1000,
@@ -606,6 +620,8 @@ fn venta_congela_costo_y_precio_al_momento() {
                 qty_milli: 1000,
                 unit_price_cents: 4500,
                 discount_cents: None,
+
+                price_override_reason: None,
             }],
             payment_method: PAYMENT_CARD.to_string(),
             paid_cents: 4500,
@@ -622,4 +638,290 @@ fn venta_congela_costo_y_precio_al_momento() {
     let item = &detail["items"][0];
     assert_eq!(item["unit_price_cents"], 4500);
     assert_eq!(item["unit_cost_cents"], 2250); // congela el costo original (4500/2)
+}
+
+// R12: Rechazar venta de producto inactivo
+#[test]
+fn venta_rechaza_producto_inactivo() {
+    let mut store = Store::open_memory("Tienda").unwrap();
+    let owner = owner_actor();
+    let mut prod_input = sample_prod("Descontinuado", "9901", 1000, 5);
+    prod_input.active = Some(false);
+    let p = upsert_product(&owner, &mut store, prod_input).unwrap();
+    let p_id = p["id"].as_str().unwrap();
+
+    let err = create_sale(
+        &owner,
+        &mut store,
+        SaleInput {
+            items: vec![SaleItemInput {
+                product_id: Some(p_id.to_string()),
+                code: None,
+                name: None,
+                qty_milli: 1000,
+                unit_price_cents: 1000,
+                discount_cents: None,
+                price_override_reason: None,
+            }],
+            payment_method: PAYMENT_CASH.to_string(),
+            paid_cents: 1000,
+            payments: None,
+            customer_id: None,
+            note: String::new(),
+            discount_cents: 0,
+        },
+    )
+    .unwrap_err();
+
+    assert!(err.to_string().contains("inactivo"));
+}
+
+// R19, R25: Cambio de precio exige permiso y motivo, y congela list_price_cents
+#[test]
+fn venta_cambio_de_precio_exige_permiso_y_motivo_y_congela_precio_lista() {
+    let mut store = Store::open_memory("Tienda").unwrap();
+    let owner = owner_actor();
+    let cashier = cashier_actor();
+
+    let p = upsert_product(&owner, &mut store, sample_prod("Manzana", "4002", 2000, 10)).unwrap();
+    let p_id = p["id"].as_str().unwrap();
+
+    // Cajero sin permiso de cambiar precio intenta vender a $15.00 en vez de $20.00
+    let err_perm = create_sale(
+        &cashier,
+        &mut store,
+        SaleInput {
+            items: vec![SaleItemInput {
+                product_id: Some(p_id.to_string()),
+                code: None,
+                name: None,
+                qty_milli: 1000,
+                unit_price_cents: 1500,
+                discount_cents: None,
+                price_override_reason: Some("Descuento especial".to_string()),
+            }],
+            payment_method: PAYMENT_CASH.to_string(),
+            paid_cents: 1500,
+            payments: None,
+            customer_id: None,
+            note: String::new(),
+            discount_cents: 0,
+        },
+    )
+    .unwrap_err();
+    assert!(err_perm.to_string().contains("cambiar_precio"));
+
+    // Dueño intenta cambiar precio sin motivo
+    let err_reason = create_sale(
+        &owner,
+        &mut store,
+        SaleInput {
+            items: vec![SaleItemInput {
+                product_id: Some(p_id.to_string()),
+                code: None,
+                name: None,
+                qty_milli: 1000,
+                unit_price_cents: 1500,
+                discount_cents: None,
+                price_override_reason: None,
+            }],
+            payment_method: PAYMENT_CASH.to_string(),
+            paid_cents: 1500,
+            payments: None,
+            customer_id: None,
+            note: String::new(),
+            discount_cents: 0,
+        },
+    )
+    .unwrap_err();
+    assert!(err_reason
+        .to_string()
+        .contains("motivo del cambio de precio"));
+
+    // Dueño con motivo válido
+    let res = create_sale(
+        &owner,
+        &mut store,
+        SaleInput {
+            items: vec![SaleItemInput {
+                product_id: Some(p_id.to_string()),
+                code: None,
+                name: None,
+                qty_milli: 1000,
+                unit_price_cents: 1500,
+                discount_cents: None,
+                price_override_reason: Some("Promoción mostrador".to_string()),
+            }],
+            payment_method: PAYMENT_CASH.to_string(),
+            paid_cents: 1500,
+            payments: None,
+            customer_id: None,
+            note: String::new(),
+            discount_cents: 0,
+        },
+    )
+    .unwrap();
+    let sale_id = res["id"].as_str().unwrap();
+
+    let detail = get_sale(&store.conn, sale_id).unwrap().unwrap();
+    let item = &detail["items"][0];
+    assert_eq!(item["unit_price_cents"], 1500);
+
+    let list_price: i64 = store
+        .conn
+        .query_row(
+            "SELECT list_price_cents FROM sale_items WHERE sale_id = ?1",
+            rusqlite::params![sale_id],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(list_price, 2000);
+}
+
+// R21: Descuento que deja línea en cero o menos es rechazado
+#[test]
+fn venta_descuento_global_no_puede_dejar_linea_en_cero() {
+    let mut store = Store::open_memory("Tienda").unwrap();
+    let owner = owner_actor();
+
+    let p = upsert_product(&owner, &mut store, sample_prod("Caramelo", "4003", 50, 10)).unwrap();
+    let p_id = p["id"].as_str().unwrap();
+
+    // Descuento igual al total del producto (50 centavos de descuento en carrito de 50 centavos)
+    let err = create_sale(
+        &owner,
+        &mut store,
+        SaleInput {
+            items: vec![SaleItemInput {
+                product_id: Some(p_id.to_string()),
+                code: None,
+                name: None,
+                qty_milli: 1000,
+                unit_price_cents: 50,
+                discount_cents: None,
+                price_override_reason: None,
+            }],
+            payment_method: PAYMENT_CASH.to_string(),
+            paid_cents: 50,
+            payments: None,
+            customer_id: None,
+            note: String::new(),
+            discount_cents: 50,
+        },
+    )
+    .unwrap_err();
+    assert!(
+        err.to_string().contains("superar el total") || err.to_string().contains("cero o menos")
+    );
+}
+
+// R23: Pagos con monto <= 0 son rechazados
+#[test]
+fn venta_rechaza_pago_con_monto_menor_o_igual_a_cero() {
+    let mut store = Store::open_memory("Tienda").unwrap();
+    let owner = owner_actor();
+
+    let p = upsert_product(&owner, &mut store, sample_prod("Agua", "4004", 1000, 10)).unwrap();
+    let p_id = p["id"].as_str().unwrap();
+
+    let err = create_sale(
+        &owner,
+        &mut store,
+        SaleInput {
+            items: vec![SaleItemInput {
+                product_id: Some(p_id.to_string()),
+                code: None,
+                name: None,
+                qty_milli: 1000,
+                unit_price_cents: 1000,
+                discount_cents: None,
+                price_override_reason: None,
+            }],
+            payment_method: PAYMENT_CASH.to_string(),
+            paid_cents: 1000,
+            payments: Some(vec![
+                PaymentPartInput {
+                    method: PAYMENT_CASH.to_string(),
+                    amount_cents: 1000,
+                    reference: None,
+                },
+                PaymentPartInput {
+                    method: PAYMENT_CARD.to_string(),
+                    amount_cents: 0, // Invalido R23
+                    reference: None,
+                },
+            ]),
+            customer_id: None,
+            note: String::new(),
+            discount_cents: 0,
+        },
+    )
+    .unwrap_err();
+    assert!(err.to_string().contains("mayor que cero"));
+}
+
+// R26, B13: Asignacion de folio consecutivo de 5 digitos desde meta.sale_seq
+#[test]
+fn venta_asigna_folio_consecutivo_de_5_digitos() {
+    let mut store = Store::open_memory("Tienda").unwrap();
+    let owner = owner_actor();
+
+    let p = upsert_product(&owner, &mut store, sample_prod("Jugo", "4005", 1500, 10)).unwrap();
+    let p_id = p["id"].as_str().unwrap();
+
+    let s1 = create_sale(
+        &owner,
+        &mut store,
+        SaleInput {
+            items: vec![SaleItemInput {
+                product_id: Some(p_id.to_string()),
+                code: None,
+                name: None,
+                qty_milli: 1000,
+                unit_price_cents: 1500,
+                discount_cents: None,
+                price_override_reason: None,
+            }],
+            payment_method: PAYMENT_CASH.to_string(),
+            paid_cents: 1500,
+            payments: None,
+            customer_id: None,
+            note: String::new(),
+            discount_cents: 0,
+        },
+    )
+    .unwrap();
+    let folio1 = s1["folio"].as_str().unwrap();
+    assert!(
+        folio1.ends_with("-00001"),
+        "Folio debe terminar en -00001: {folio1}"
+    );
+
+    let s2 = create_sale(
+        &owner,
+        &mut store,
+        SaleInput {
+            items: vec![SaleItemInput {
+                product_id: Some(p_id.to_string()),
+                code: None,
+                name: None,
+                qty_milli: 1000,
+                unit_price_cents: 1500,
+                discount_cents: None,
+                price_override_reason: None,
+            }],
+            payment_method: PAYMENT_CASH.to_string(),
+            paid_cents: 1500,
+            payments: None,
+            customer_id: None,
+            note: String::new(),
+            discount_cents: 0,
+        },
+    )
+    .unwrap();
+    let folio2 = s2["folio"].as_str().unwrap();
+    assert!(
+        folio2.ends_with("-00002"),
+        "Folio debe terminar en -00002: {folio2}"
+    );
 }

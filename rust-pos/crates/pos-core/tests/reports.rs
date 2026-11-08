@@ -61,6 +61,8 @@ fn prueba_totales_utilidad_y_margen_con_costo_congelado() {
                 qty_milli: 1_000,
                 unit_price_cents: 10_000,
                 discount_cents: None,
+
+                price_override_reason: None,
             }],
             discount_cents: 0,
             payments: None,
@@ -104,6 +106,8 @@ fn prueba_devoluciones_reducen_ventas_y_costos_en_reporte() {
                 qty_milli: 2_000,
                 unit_price_cents: 5_000,
                 discount_cents: None,
+
+                price_override_reason: None,
             }],
             discount_cents: 0,
             payments: None,
@@ -169,6 +173,8 @@ fn prueba_exportacion_csv_con_formato_correcto() {
                 qty_milli: 1_000,
                 unit_price_cents: 10_000,
                 discount_cents: None,
+
+                price_override_reason: None,
             }],
             discount_cents: 0,
             payments: Some(vec![PaymentPartInput {

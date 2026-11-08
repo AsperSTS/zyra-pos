@@ -487,6 +487,8 @@ fn venta_completa_congela_promocion_y_se_muestra_en_ticket_y_detalle() {
                 qty_milli: 2000,
                 unit_price_cents: 2000,
                 discount_cents: None,
+
+                price_override_reason: None,
             }],
             payment_method: "efectivo".into(),
             paid_cents: 2000,

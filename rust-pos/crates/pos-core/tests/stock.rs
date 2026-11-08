@@ -55,6 +55,8 @@ fn sell_units(store: &mut Store, actor: &Actor, prod_id: &str, units: i64, unit_
                 qty_milli: units * 1000,
                 unit_price_cents: unit_price,
                 discount_cents: None,
+
+                price_override_reason: None,
             }],
             payment_method: PAYMENT_CASH.to_string(),
             paid_cents: total,
@@ -604,4 +606,72 @@ fn costo_desconocido_no_se_vuelve_cero_y_se_sugiere_ultimo_costo() {
     // Sin importar mayúsculas ni acentos
     let suggested = suggest_last_known_cost(&store.conn, "jamón de pavo").unwrap();
     assert_eq!(suggested, Some(3150));
+}
+
+// R13: Precio NEW_ONLY se activa cuando stock_moves consumen el stock anterior
+#[test]
+fn precio_new_only_se_activa_con_orden_causal_de_movimientos() {
+    let mut store = Store::open_memory("Tienda").unwrap();
+    let owner = owner_actor();
+
+    // 10 piezas a $20.00
+    let p = upsert_product(
+        &owner,
+        &mut store,
+        sample_product("Galletas", "3002", 2000, 10),
+    )
+    .unwrap();
+    let prod_id = p["id"].as_str().unwrap();
+
+    // Programar cambio NEW_ONLY a $25.00 para entrar después de liquidar las 10 piezas existentes
+    receive_stock(
+        &owner,
+        &mut store,
+        ReceiveStockInput {
+            product_id: prod_id.to_string(),
+            qty_milli: 5000, // 5 piezas nuevas
+            unit_cost_cents: Some(1500),
+            price_strategy: Some("NEW_ONLY".to_string()),
+            new_price_cents: Some(2500),
+            supplier: None,
+            reference: None,
+            note: None,
+            reason: Some("compra".to_string()),
+        },
+    )
+    .unwrap();
+
+    // Precio vigente sigue siendo $20.00 porque aún hay 15 piezas en stock (umbral es 10 piezas)
+    let p_info = get_price_info(&store.conn, prod_id).unwrap();
+    assert_eq!(p_info["current_price_cents"], 2000);
+    assert_eq!(p_info["has_pending_price"], true);
+    assert_eq!(p_info["next_price_cents"], 2500);
+
+    // Vendemos 5 piezas: stock baja a 10 piezas (alcanza el umbral de activación)
+    create_sale(
+        &owner,
+        &mut store,
+        SaleInput {
+            items: vec![SaleItemInput {
+                product_id: Some(prod_id.to_string()),
+                code: None,
+                name: None,
+                qty_milli: 5000,
+                unit_price_cents: 2000,
+                discount_cents: None,
+                price_override_reason: None,
+            }],
+            payment_method: PAYMENT_CASH.to_string(),
+            paid_cents: 10000,
+            payments: None,
+            customer_id: None,
+            discount_cents: 0,
+            note: String::new(),
+        },
+    )
+    .unwrap();
+
+    // Ahora el precio nuevo de $25.00 debe estar activo (R13)
+    let p_info_after = get_price_info(&store.conn, prod_id).unwrap();
+    assert_eq!(p_info_after["current_price_cents"], 2500);
 }

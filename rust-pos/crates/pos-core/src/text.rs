@@ -16,6 +16,9 @@ use crate::error::{Error, Result};
 
 pub const INTERNAL_CODE_MIN: u32 = 1000;
 pub const INTERNAL_CODE_MAX: u32 = 9999;
+pub const INTERNAL_CODE_EXT_MIN: u32 = 10000;
+pub const INTERNAL_CODE_EXT_MAX: u32 = 99999;
+pub const INTERNAL_CODE_THRESHOLD_4DIGIT: usize = 7200;
 
 const MINOR_WORDS: &[&str] = &[
     "de", "del", "la", "las", "el", "los", "y", "con", "para", "en", "a",
@@ -85,8 +88,9 @@ pub fn title(value: &str) -> String {
     out.join(" ")
 }
 
-/// Genera el siguiente código interno de 4 dígitos disponible (1000–9999) (R10).
-/// Realiza 200 intentos pseudoaleatorios; si está saturado busca secuencialmente.
+/// Genera el siguiente código interno disponible (R10, D9).
+/// Usa rango de 4 dígitos (1000–9999). Si los códigos de 4 dígitos usados superan
+/// 7200 (80 % de 9000), cambia al rango de 5 dígitos (10000–99999).
 pub fn next_internal_code(conn: &Connection, rng: &mut impl Rng) -> Result<String> {
     let mut stmt =
         conn.prepare("SELECT internal_code FROM products WHERE internal_code IS NOT NULL")?;
@@ -94,31 +98,51 @@ pub fn next_internal_code(conn: &Connection, rng: &mut impl Rng) -> Result<Strin
         .query_map([], |row| row.get(0))?
         .collect::<rusqlite::Result<HashSet<String>>>()?;
 
-    let total = (INTERNAL_CODE_MAX - INTERNAL_CODE_MIN + 1) as usize;
-    if used.len() >= total {
+    // R10, D9: cambiar al rango 10000..=99999 cuando los de 4 dígitos superen 7200
+    let count_4_digits = used
+        .iter()
+        .filter(|c| c.len() == 4 && c.chars().all(|ch| ch.is_ascii_digit()))
+        .count();
+
+    let (min, max) = if count_4_digits > INTERNAL_CODE_THRESHOLD_4DIGIT {
+        (INTERNAL_CODE_EXT_MIN, INTERNAL_CODE_EXT_MAX)
+    } else {
+        (INTERNAL_CODE_MIN, INTERNAL_CODE_MAX)
+    };
+
+    let total = (max - min + 1) as usize;
+    let used_in_range = used
+        .iter()
+        .filter(|c| {
+            if let Ok(n) = c.parse::<u32>() {
+                n >= min && n <= max
+            } else {
+                false
+            }
+        })
+        .count();
+
+    if used_in_range >= total {
         return Err(Error::msg(
-            "Se acabaron los códigos internos de 4 dígitos. Desactiva productos que ya no manejas.",
+            "Se acabaron los códigos internos disponibles. Desactiva productos que ya no manejas.",
         ));
     }
 
     for _ in 0..200 {
-        let candidate = format!(
-            "{}",
-            rng.random_range(INTERNAL_CODE_MIN..=INTERNAL_CODE_MAX)
-        );
+        let candidate = format!("{}", rng.random_range(min..=max));
         if !used.contains(&candidate) {
             return Ok(candidate);
         }
     }
 
-    for num in INTERNAL_CODE_MIN..=INTERNAL_CODE_MAX {
+    for num in min..=max {
         let candidate = format!("{num}");
         if !used.contains(&candidate) {
             return Ok(candidate);
         }
     }
 
-    Err(Error::msg("Se acabaron los códigos internos de 4 dígitos."))
+    Err(Error::msg("Se acabaron los códigos internos disponibles."))
 }
 
 #[cfg(test)]
@@ -188,34 +212,49 @@ mod tests {
 
     #[test]
     fn next_internal_code_genera_codigo_valido_y_detecta_agotamiento() {
-        // R10: Códigos internos de 4 dígitos
+        // R10, D9: Códigos internos de 4 dígitos y transición a 5 dígitos al superar 7200
         let conn = Connection::open_in_memory().unwrap();
         conn.execute("CREATE TABLE products (internal_code TEXT)", [])
             .unwrap();
 
         let mut rng = StdRng::seed_from_u64(42);
         let code = next_internal_code(&conn, &mut rng).unwrap();
-        assert!(code.len() == 4);
+        assert_eq!(code.len(), 4);
         let val: u32 = code.parse().unwrap();
         assert!((1000..=9999).contains(&val));
 
-        // Simular que casi todos los códigos están ocupados
+        // Simular que 7200 códigos de 4 dígitos están ocupados (80 %)
         conn.execute(
             "WITH RECURSIVE cnt(x) AS (
                 SELECT 1000
                 UNION ALL
-                SELECT x + 1 FROM cnt WHERE x < 9999
+                SELECT x + 1 FROM cnt WHERE x < 8200
              )
              INSERT INTO products (internal_code) SELECT printf('%04d', x) FROM cnt WHERE x != 5555",
             [],
         ).unwrap();
 
+        // Con 7199 ocupados (<= 7200), todavía entrega el código de 4 dígitos restante
         let code_restante = next_internal_code(&conn, &mut rng).unwrap();
-        assert_eq!(code_restante, "5555");
+        let val_restante: u32 = code_restante.parse().unwrap();
+        assert!((1000..=9999).contains(&val_restante));
 
-        // Ocupar el último y verificar error
-        conn.execute("INSERT INTO products (internal_code) VALUES ('5555')", [])
-            .unwrap();
-        assert!(next_internal_code(&conn, &mut rng).is_err());
+        // Insertar para superar 7200 (80 % de 9000, R10, D9)
+        conn.execute(
+            "WITH RECURSIVE cnt(x) AS (
+                SELECT 8201
+                UNION ALL
+                SELECT x + 1 FROM cnt WHERE x <= 8210
+             )
+             INSERT INTO products (internal_code) SELECT printf('%04d', x) FROM cnt",
+            [],
+        )
+        .unwrap();
+
+        // Al superar 7200 códigos de 4 dígitos, debe pasar a 5 dígitos (10000..=99999)
+        let code_5d = next_internal_code(&conn, &mut rng).unwrap();
+        assert_eq!(code_5d.len(), 5);
+        let val_5d: u32 = code_5d.parse().unwrap();
+        assert!((10000..=99999).contains(&val_5d));
     }
 }

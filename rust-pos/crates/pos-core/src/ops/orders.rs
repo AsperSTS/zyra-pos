@@ -4,7 +4,7 @@
 //! - R69: Encargo para artículos que pueden no existir en catálogo; líneas de texto libre, precio, fecha de entrega.
 //! - R70: Anticipos en efectivo entran a la caja del turno automáticamente.
 
-use rusqlite::params;
+use rusqlite::{params, OptionalExtension};
 use serde_json::{json, Value};
 use uuid::Uuid;
 
@@ -75,6 +75,23 @@ fn build_order_items(
         }
         if item.unit_price_cents <= 0 {
             return Err(CoreError::msg("El precio debe ser mayor que cero."));
+        }
+        if let Some(ref pid) = item.product_id {
+            let active: Option<i64> = store
+                .conn
+                .query_row(
+                    "SELECT active FROM products WHERE id = ?1",
+                    params![pid],
+                    |r| r.get(0),
+                )
+                .optional()?;
+            // R12: Rechazar productos inactivos
+            if active == Some(0) {
+                return Err(CoreError::msg(format!(
+                    "El producto '{}' está inactivo y no se puede vender ni apartar.",
+                    item.name
+                )));
+            }
         }
         if kind == "layaway" {
             let pid = item.product_id.as_deref().ok_or_else(|| {
@@ -409,8 +426,8 @@ pub fn deliver_order(actor: &Actor, store: &mut Store, input: DeliverOrderInput)
     let rem = order.balance_cents;
     let (sale_payments, cash_paid) = build_delivery_payments(&order, rem, &input)?;
     let sale_id = Uuid::now_v7().to_string();
-    let next_num = store.peek_next_seq();
-    let folio = format!("{}-{:04}", store.short_code, next_num);
+    // B13, R26: Folio vacío para que store.rs::fill_sale_numbering asigne el consecutivo de 5 dígitos
+    let folio = String::new();
     let session = open_session(store)?;
 
     let sale_items = build_delivery_sale_items(store, &order);
@@ -418,7 +435,7 @@ pub fn deliver_order(actor: &Actor, store: &mut Store, input: DeliverOrderInput)
         sale: json!({
             "id": sale_id,
             "folio": folio,
-            "sale_number": next_num,
+            "sale_number": 0,
             "device_id": store.device_id,
             "cash_session_id": session.as_ref().map(|(s, _, _)| s.clone()),
             "customer_id": order.customer_id,
@@ -453,12 +470,25 @@ pub fn deliver_order(actor: &Actor, store: &mut Store, input: DeliverOrderInput)
         store.clock.now_ms(),
     )?;
 
-    store.emit_batch(Some(&actor.user_id), batch)?;
+    let emitted = store.emit_batch(Some(&actor.user_id), batch)?;
+
+    let final_folio = emitted
+        .iter()
+        .find(|e| e.kind == EventKind::SaleCompleted.as_str())
+        .and_then(|e| {
+            e.payload
+                .get("sale")
+                .and_then(|s| s.get("folio"))
+                .or_else(|| e.payload.get("folio"))
+                .and_then(Value::as_str)
+        })
+        .unwrap_or("")
+        .to_string();
 
     Ok(json!({
         "orderId": order.id,
         "saleId": sale_id,
-        "folio": folio,
+        "folio": final_folio,
         "totalCents": order.total_cents,
         "paidCents": order.total_cents,
     }))

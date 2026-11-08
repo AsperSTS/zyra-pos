@@ -21,9 +21,9 @@ use pos_core::Store;
 use rusqlite::types::ValueRef;
 use sha2::{Digest, Sha256};
 
-/// Digest de referencia del estado proyectado tras el escenario. Se fija la primera vez que la prueba corre
-/// con el código base y NO debe cambiar en la migración (cada paso lo verifica).
-const GOLDEN: &str = "e3c6c548beb62186cbf46d831540bad3e018d842561ce2fb16c65e5565c8dc25";
+/// Digest de referencia del estado proyectado tras el escenario.
+/// Actualizado en TS.4 tras corrección de B29 (corte con pagos mixtos R36) y B31 (folio de 5 dígitos R26).
+const GOLDEN: &str = "efa7d8247f71208717f733b2b2fe3683e4b8b38e63b8b9f80436b4a10840410e";
 
 const T0: i64 = 1_767_225_600_000; // 1 ene 2026, 00:00 UTC
 
@@ -60,6 +60,7 @@ fn item(product_id: &str, qty_milli: i64, precio: i64) -> SaleItemInput {
         qty_milli,
         unit_price_cents: precio,
         discount_cents: None,
+        price_override_reason: None,
     }
 }
 

@@ -2,9 +2,9 @@
 
 use pos_core::auth::{Actor, Role};
 use pos_core::ops::{
-    cancel_sale, create_sale, open_cash, register_refund, upsert_customer, upsert_product,
-    BarcodeInput, CustomerInput, PaymentPartInput, ProductInput, RefundItemInput,
-    RegisterRefundInput, SaleInput, SaleItemInput, PAYMENT_CASH, PAYMENT_CREDIT,
+    calculate_line_refund, cancel_sale, create_sale, open_cash, register_refund, upsert_customer,
+    upsert_product, BarcodeInput, CustomerInput, PaymentPartInput, ProductInput, RefundItemInput,
+    RegisterRefundInput, SaleInput, SaleItemInput, PAYMENT_CARD, PAYMENT_CASH, PAYMENT_CREDIT,
     REFUND_REASON_DAMAGED, REFUND_REASON_REGRET,
 };
 use pos_core::queries::{cash_status, get_current_stock, list_refunds, sale_for_return};
@@ -56,6 +56,8 @@ fn devolver_una_pieza_de_tres_suma_stock_y_actualiza_disponibles() {
                 qty_milli: 3000,
                 unit_price_cents: 2000,
                 discount_cents: None,
+
+                price_override_reason: None,
             }],
             payment_method: PAYMENT_CASH.to_string(),
             paid_cents: 6000,
@@ -127,6 +129,8 @@ fn no_se_puede_devolver_mas_de_lo_que_se_llevo_ni_en_dos_intentos() {
                 qty_milli: 2000,
                 unit_price_cents: 5000,
                 discount_cents: None,
+
+                price_override_reason: None,
             }],
             payment_method: PAYMENT_CASH.to_string(),
             paid_cents: 10000,
@@ -219,6 +223,8 @@ fn mercancia_danada_no_vuelve_al_inventario() {
                 qty_milli: 2000,
                 unit_price_cents: 1000,
                 discount_cents: None,
+
+                price_override_reason: None,
             }],
             payment_method: PAYMENT_CASH.to_string(),
             paid_cents: 2000,
@@ -278,6 +284,8 @@ fn devolucion_en_efectivo_requiere_caja_y_descuenta_esperado_en_corte() {
                 qty_milli: 1000,
                 unit_price_cents: 3000,
                 discount_cents: None,
+
+                price_override_reason: None,
             }],
             payment_method: PAYMENT_CASH.to_string(),
             paid_cents: 3000,
@@ -354,6 +362,8 @@ fn devolucion_de_venta_a_fiado_baja_deuda_y_bloquea_si_excede_saldo() {
                 qty_milli: 2000,
                 unit_price_cents: 5000,
                 discount_cents: None,
+
+                price_override_reason: None,
             }],
             payment_method: PAYMENT_CREDIT.to_string(),
             paid_cents: 0,
@@ -453,6 +463,8 @@ fn devolucion_con_pagos_mixtos_primero_baja_fiado_y_resto_en_efectivo() {
                 qty_milli: 1000,
                 unit_price_cents: 15000,
                 discount_cents: None,
+
+                price_override_reason: None,
             }],
             payment_method: "mixto".to_string(),
             paid_cents: 10000,
@@ -534,6 +546,8 @@ fn venta_con_devolucion_no_puede_ser_cancelada() {
                 qty_milli: 2000,
                 unit_price_cents: 3000,
                 discount_cents: None,
+
+                price_override_reason: None,
             }],
             payment_method: PAYMENT_CASH.to_string(),
             paid_cents: 6000,
@@ -594,6 +608,8 @@ fn devolucion_sin_step_up_da_error() {
                 qty_milli: 1000,
                 unit_price_cents: 2000,
                 discount_cents: None,
+
+                price_override_reason: None,
             }],
             payment_method: PAYMENT_CASH.to_string(),
             paid_cents: 2000,
@@ -651,7 +667,9 @@ fn devolucion_parcial_con_descuento_calcula_proporcional_exacto() {
                 name: None,
                 qty_milli: 2000,
                 unit_price_cents: 10000,
-                discount_cents: Some(4000), // descuento de $40.00
+                discount_cents: Some(4000),
+
+                price_override_reason: None, // descuento de $40.00
             }],
             payment_method: PAYMENT_CASH.to_string(),
             paid_cents: 16000,
@@ -703,4 +721,214 @@ fn devolucion_parcial_con_descuento_calcula_proporcional_exacto() {
     )
     .unwrap();
     assert_eq!(refund2["totalCents"], 8000);
+}
+
+// R33: calculate_line_refund acota a (paid - refunded).max(0)
+#[test]
+fn calculo_devolucion_acota_a_lo_pagado_menos_reembolsado() {
+    let refund = calculate_line_refund(1000, 800, 2000, 1000, 1000);
+    assert_eq!(refund, 200);
+
+    let over_refund = calculate_line_refund(1000, 1000, 2000, 1000, 1000);
+    assert_eq!(over_refund, 0);
+}
+
+// R34a: Bloqueo de devolucion sobre venta cancelada
+#[test]
+fn devolucion_bloqueada_en_venta_cancelada() {
+    let mut store = Store::open_memory("Tienda").unwrap();
+    let owner = owner_actor();
+    open_cash(&owner, &mut store, 50_000, "Fondo").unwrap();
+
+    let p = upsert_product(
+        &owner,
+        &mut store,
+        sample_prod("Pantalón", "1010", 3000, 10),
+    )
+    .unwrap();
+    let prod_id = p["id"].as_str().unwrap();
+
+    let sale = create_sale(
+        &owner,
+        &mut store,
+        SaleInput {
+            items: vec![SaleItemInput {
+                product_id: Some(prod_id.to_string()),
+                code: None,
+                name: None,
+                qty_milli: 1000,
+                unit_price_cents: 3000,
+                discount_cents: None,
+                price_override_reason: None,
+            }],
+            payment_method: PAYMENT_CASH.to_string(),
+            paid_cents: 3000,
+            payments: None,
+            customer_id: None,
+            discount_cents: 0,
+            note: String::new(),
+        },
+    )
+    .unwrap();
+    let sale_id = sale["id"].as_str().unwrap();
+
+    // Cancelamos la venta
+    cancel_sale(&owner, &mut store, sale_id, "Error de captura").unwrap();
+
+    // Intentar consultar o devolver debe ser rechazado (R34a)
+    let err = sale_for_return(&store.conn, sale_id).unwrap_err();
+    assert!(err.to_string().contains("cancelada"));
+
+    let err_reg = register_refund(
+        &owner,
+        &mut store,
+        RegisterRefundInput {
+            sale_id: sale_id.to_string(),
+            items: vec![RefundItemInput {
+                sale_item_id: "item1".to_string(),
+                qty_milli: 1000,
+                restock: true,
+            }],
+            reason: "Intento en cancelada".to_string(),
+            reason_code: None,
+            method: None,
+        },
+    )
+    .unwrap_err();
+    assert!(err_reg.to_string().contains("cancelada"));
+}
+
+// R33, R34a: Rechazar partidas duplicadas en devolución
+#[test]
+fn devolucion_rechaza_partidas_duplicadas() {
+    let mut store = Store::open_memory("Tienda").unwrap();
+    let owner = owner_actor();
+    open_cash(&owner, &mut store, 50_000, "Fondo").unwrap();
+
+    let p = upsert_product(&owner, &mut store, sample_prod("Falda", "1011", 4000, 10)).unwrap();
+    let prod_id = p["id"].as_str().unwrap();
+
+    let sale = create_sale(
+        &owner,
+        &mut store,
+        SaleInput {
+            items: vec![SaleItemInput {
+                product_id: Some(prod_id.to_string()),
+                code: None,
+                name: None,
+                qty_milli: 2000,
+                unit_price_cents: 4000,
+                discount_cents: None,
+                price_override_reason: None,
+            }],
+            payment_method: PAYMENT_CASH.to_string(),
+            paid_cents: 8000,
+            payments: None,
+            customer_id: None,
+            discount_cents: 0,
+            note: String::new(),
+        },
+    )
+    .unwrap();
+    let sale_id = sale["id"].as_str().unwrap();
+    let info = sale_for_return(&store.conn, sale_id).unwrap();
+    let line_id = info["lines"][0]["saleItemId"].as_str().unwrap();
+
+    let err = register_refund(
+        &owner,
+        &mut store,
+        RegisterRefundInput {
+            sale_id: sale_id.to_string(),
+            items: vec![
+                RefundItemInput {
+                    sale_item_id: line_id.to_string(),
+                    qty_milli: 1000,
+                    restock: true,
+                },
+                RefundItemInput {
+                    sale_item_id: line_id.to_string(), // duplicada
+                    qty_milli: 1000,
+                    restock: true,
+                },
+            ],
+            reason: "Duplicada".to_string(),
+            reason_code: None,
+            method: None,
+        },
+    )
+    .unwrap_err();
+    assert!(err.to_string().contains("más de una vez"));
+}
+
+// R33, R34a: Limitar devolución en efectivo al efectivo neto realmente cobrado
+#[test]
+fn devolucion_limita_efectivo_al_efectivo_neto_cobrado() {
+    let mut store = Store::open_memory("Tienda").unwrap();
+    let owner = owner_actor();
+    open_cash(&owner, &mut store, 50_000, "Fondo").unwrap();
+
+    let p = upsert_product(
+        &owner,
+        &mut store,
+        sample_prod("Zapatos", "1012", 10000, 10),
+    )
+    .unwrap();
+    let prod_id = p["id"].as_str().unwrap();
+
+    // Venta con pago mixto: $20.00 en efectivo y $80.00 en tarjeta
+    let sale = create_sale(
+        &owner,
+        &mut store,
+        SaleInput {
+            items: vec![SaleItemInput {
+                product_id: Some(prod_id.to_string()),
+                code: None,
+                name: None,
+                qty_milli: 1000,
+                unit_price_cents: 10000,
+                discount_cents: None,
+                price_override_reason: None,
+            }],
+            payment_method: PAYMENT_CASH.to_string(),
+            paid_cents: 10000,
+            payments: Some(vec![
+                PaymentPartInput {
+                    method: PAYMENT_CASH.to_string(),
+                    amount_cents: 2000, // solo $20.00 en efectivo
+                    reference: None,
+                },
+                PaymentPartInput {
+                    method: PAYMENT_CARD.to_string(),
+                    amount_cents: 8000,
+                    reference: Some("AUTH1".into()),
+                },
+            ]),
+            customer_id: None,
+            discount_cents: 0,
+            note: String::new(),
+        },
+    )
+    .unwrap();
+    let sale_id = sale["id"].as_str().unwrap();
+    let info = sale_for_return(&store.conn, sale_id).unwrap();
+    let line_id = info["lines"][0]["saleItemId"].as_str().unwrap();
+
+    // Intentar devolver en efectivo $100.00 cuando solo se cobraron $20.00 en efectivo
+    let err = register_refund(
+        &owner,
+        &mut store,
+        RegisterRefundInput {
+            sale_id: sale_id.to_string(),
+            items: vec![RefundItemInput {
+                sale_item_id: line_id.to_string(),
+                qty_milli: 1000,
+                restock: true,
+            }],
+            reason: "Reembolso".to_string(),
+            reason_code: None,
+            method: Some("efectivo".to_string()),
+        },
+    )
+    .unwrap_err();
+    assert!(err.to_string().contains("más del efectivo neto cobrado"));
 }

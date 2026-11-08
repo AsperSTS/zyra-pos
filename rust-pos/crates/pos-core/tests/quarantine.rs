@@ -70,6 +70,8 @@ fn un_telefono_revocado_que_vende_sin_red_no_mete_sus_ventas_al_log_hasta_que_el
             qty_milli: 1000,
             unit_price_cents: 3500,
             discount_cents: None,
+
+            price_override_reason: None,
         }],
         payment_method: ops::PAYMENT_CASH.to_string(),
         paid_cents: 4000,
@@ -132,6 +134,8 @@ fn un_telefono_revocado_que_vende_sin_red_no_mete_sus_ventas_al_log_hasta_que_el
             qty_milli: 1000,
             unit_price_cents: 100,
             discount_cents: None,
+
+            price_override_reason: None,
         }],
         payment_method: ops::PAYMENT_CASH.to_string(),
         paid_cents: 100,
@@ -232,6 +236,8 @@ fn cuarentena_sobrevive_rebuild_rechaza_encargado_y_dueno_resuelve_con_convergen
             qty_milli: 1000,
             unit_price_cents: 3500,
             discount_cents: None,
+
+            price_override_reason: None,
         }],
         payment_method: ops::PAYMENT_CASH.to_string(),
         paid_cents: 3500,

@@ -49,16 +49,43 @@ pub fn cash_status(conn: &Connection, device_id: &str) -> Result<Value> {
         return Ok(json!({"open": false, "last": last}));
     };
 
-    // R36: El esperado cuenta únicamente eventos de ese turno (por session_id)
-    let cash_sales: i64 = conn.query_row(
-        "SELECT COALESCE(SUM(total_cents), 0) FROM sales
-         WHERE cash_session_id = ?1 AND payment_method = 'efectivo'
-           AND (order_id IS NULL OR order_id = '')
-           AND status = 'cerrada'
-           AND NOT EXISTS (SELECT 1 FROM sale_cancellations sc WHERE sc.sale_id = sales.id)",
+    // R36: El esperado cuenta únicamente eventos de ese turno (por session_id), incluyendo pagos mixtos
+    let cash_from_payments: i64 = conn.query_row(
+        "SELECT COALESCE(SUM(sp.amount_cents), 0)
+         FROM sale_payments sp
+         JOIN sales s ON s.id = sp.sale_id
+         WHERE s.cash_session_id = ?1
+           AND sp.method = 'efectivo'
+           AND (s.order_id IS NULL OR s.order_id = '')
+           AND s.status = 'cerrada'
+           AND NOT EXISTS (SELECT 1 FROM sale_cancellations sc WHERE sc.sale_id = s.id)",
         params![session_id],
         |row| row.get(0),
     )?;
+    let legacy_cash_sales: i64 = conn.query_row(
+        "SELECT COALESCE(SUM(s.total_cents), 0)
+         FROM sales s
+         WHERE s.cash_session_id = ?1
+           AND s.payment_method = 'efectivo'
+           AND (s.order_id IS NULL OR s.order_id = '')
+           AND s.status = 'cerrada'
+           AND NOT EXISTS (SELECT 1 FROM sale_cancellations sc WHERE sc.sale_id = s.id)
+           AND NOT EXISTS (SELECT 1 FROM sale_payments sp WHERE sp.sale_id = s.id)",
+        params![session_id],
+        |row| row.get(0),
+    )?;
+    let total_change: i64 = conn.query_row(
+        "SELECT COALESCE(SUM(s.change_cents), 0)
+         FROM sales s
+         WHERE s.cash_session_id = ?1
+           AND (s.order_id IS NULL OR s.order_id = '')
+           AND s.status = 'cerrada'
+           AND NOT EXISTS (SELECT 1 FROM sale_cancellations sc WHERE sc.sale_id = s.id)",
+        params![session_id],
+        |row| row.get(0),
+    )?;
+    let cash_sales = cash_from_payments + legacy_cash_sales - total_change;
+
     let moves_in: i64 = conn.query_row(
         "SELECT COALESCE(SUM(amount_cents), 0) FROM cash_moves
          WHERE session_id = ?1 AND kind = 'in'",
@@ -72,10 +99,15 @@ pub fn cash_status(conn: &Connection, device_id: &str) -> Result<Value> {
         |row| row.get(0),
     )?;
     let sales_count: i64 = conn.query_row(
-        "SELECT COUNT(*) FROM sales
-         WHERE cash_session_id = ?1 AND payment_method = 'efectivo'
-           AND status = 'cerrada'
-           AND NOT EXISTS (SELECT 1 FROM sale_cancellations sc WHERE sc.sale_id = sales.id)",
+        "SELECT COUNT(DISTINCT s.id) FROM sales s
+         WHERE s.cash_session_id = ?1
+           AND (s.order_id IS NULL OR s.order_id = '')
+           AND s.status = 'cerrada'
+           AND NOT EXISTS (SELECT 1 FROM sale_cancellations sc WHERE sc.sale_id = s.id)
+           AND (
+               s.payment_method = 'efectivo'
+               OR EXISTS (SELECT 1 FROM sale_payments sp WHERE sp.sale_id = s.id AND sp.method = 'efectivo')
+           )",
         params![session_id],
         |row| row.get(0),
     )?;

@@ -205,6 +205,8 @@ fn test_venta_rechaza_decimales_segun_unidad_de_producto() {
                 qty_milli: 1250, // 1.25 piezas -> prohibido
                 unit_price_cents: 3500,
                 discount_cents: None,
+
+                price_override_reason: None,
             }],
             payment_method: PAYMENT_CASH.into(),
             paid_cents: 5000,

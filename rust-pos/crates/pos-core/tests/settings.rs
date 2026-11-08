@@ -136,6 +136,8 @@ fn prueba_require_open_register_bloquea_ventas_si_no_hay_caja() {
                 qty_milli: 1_000,
                 unit_price_cents: 2_500,
                 discount_cents: None,
+
+                price_override_reason: None,
             }],
             discount_cents: 0,
             payments: None,
@@ -165,6 +167,8 @@ fn prueba_require_open_register_bloquea_ventas_si_no_hay_caja() {
                 qty_milli: 1_000,
                 unit_price_cents: 2_500,
                 discount_cents: None,
+
+                price_override_reason: None,
             }],
             discount_cents: 0,
             payments: None,

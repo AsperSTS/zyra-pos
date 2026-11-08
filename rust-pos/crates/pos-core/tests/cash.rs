@@ -58,6 +58,8 @@ fn mover_el_reloj_dos_horas_atras_no_cambia_el_esperado() {
                 qty_milli: 2000,
                 unit_price_cents: 2000,
                 discount_cents: None,
+
+                price_override_reason: None,
             }],
             payment_method: "efectivo".to_string(),
             paid_cents: 4000,
@@ -169,6 +171,8 @@ fn cierre_con_conteo_exacto_sobrante_y_faltante() {
                 qty_milli: 2000,
                 unit_price_cents: 2000,
                 discount_cents: None,
+
+                price_override_reason: None,
             }],
             payment_method: "efectivo".to_string(),
             paid_cents: 4000,
@@ -206,6 +210,8 @@ fn cierre_sin_conteo_congela_esperado_y_no_cuenta_como_diferencia() {
                 qty_milli: 1000,
                 unit_price_cents: 2000,
                 discount_cents: None,
+
+                price_override_reason: None,
             }],
             payment_method: "efectivo".to_string(),
             paid_cents: 2000,
@@ -249,6 +255,8 @@ fn ventas_con_tarjeta_y_fiado_no_entran_al_efectivo_esperado() {
                 qty_milli: 1000,
                 unit_price_cents: 2000,
                 discount_cents: None,
+
+                price_override_reason: None,
             }],
             payment_method: "tarjeta".to_string(),
             paid_cents: 2000,
@@ -346,6 +354,8 @@ fn corte_se_congela_al_cerrar_y_ventas_futuras_no_lo_alteran() {
                 qty_milli: 1000,
                 unit_price_cents: 2000,
                 discount_cents: None,
+
+                price_override_reason: None,
             }],
             payment_method: "efectivo".to_string(),
             paid_cents: 2000,
@@ -388,6 +398,8 @@ fn se_puede_vender_sin_caja_por_defecto_pero_bloquea_si_ajuste_activo() {
                 qty_milli: 1000,
                 unit_price_cents: 2000,
                 discount_cents: None,
+
+                price_override_reason: None,
             }],
             payment_method: "efectivo".to_string(),
             paid_cents: 2000,
@@ -425,6 +437,8 @@ fn se_puede_vender_sin_caja_por_defecto_pero_bloquea_si_ajuste_activo() {
                 qty_milli: 1000,
                 unit_price_cents: 2000,
                 discount_cents: None,
+
+                price_override_reason: None,
             }],
             payment_method: "efectivo".to_string(),
             paid_cents: 2000,
@@ -435,4 +449,77 @@ fn se_puede_vender_sin_caja_por_defecto_pero_bloquea_si_ajuste_activo() {
         },
     );
     assert!(blocked.is_err());
+}
+
+// R36: Caja incluye efectivo de pagos mixtos y descuenta cambio
+#[test]
+fn caja_incluye_efectivo_de_pagos_mixtos_y_descuenta_cambio() {
+    let mut store = Store::open_memory("Tienda").unwrap();
+    let actor = test_actor();
+
+    let p = ops::upsert_product(
+        &actor,
+        &mut store,
+        ProductInput {
+            id: None,
+            barcode: Some("3001".into()),
+            internal_code: None,
+            name: "Mochila".into(),
+            category: Some("General".into()),
+            price_cents: 10000,
+            cost_cents: Some(5000),
+            unit: Some("PIEZA".into()),
+            stock_min_milli: Some(1000),
+            active: Some(true),
+            barcodes: None,
+            initial_stock_milli: Some(5000),
+            sat_key: None,
+            sat_unit: None,
+        },
+    )
+    .unwrap();
+    let prod_id = p["id"].as_str().unwrap().to_string();
+
+    ops::open_cash(&actor, &mut store, 20_000, "Fondo").unwrap();
+
+    // Venta de $100.00 con pago mixto: $40.00 en efectivo (cliente entrega $50.00, cambio $10.00) y $60.00 en tarjeta
+    ops::create_sale(
+        &actor,
+        &mut store,
+        SaleInput {
+            items: vec![SaleItemInput {
+                product_id: Some(prod_id),
+                code: None,
+                name: None,
+                qty_milli: 1000,
+                unit_price_cents: 10000,
+                discount_cents: None,
+                price_override_reason: None,
+            }],
+            payment_method: "efectivo".to_string(),
+            paid_cents: 11000,
+            payments: Some(vec![
+                ops::PaymentPartInput {
+                    method: "efectivo".to_string(),
+                    amount_cents: 5000, // $50 entregado
+                    reference: None,
+                },
+                ops::PaymentPartInput {
+                    method: "tarjeta".to_string(),
+                    amount_cents: 6000, // $60 en tarjeta
+                    reference: Some("AUTH1".into()),
+                },
+            ]),
+            customer_id: None,
+            discount_cents: 0,
+            note: String::new(),
+        },
+    )
+    .unwrap();
+
+    // Efectivo neto de la venta = $50 - $10 de cambio = $40.00
+    // Total en caja esperado = $200.00 (fondo) + $40.00 (efectivo neto) = $240.00 (24_000 centavos)
+    let st = pos_core::queries::cash::cash_status(&store.conn, &store.device_id).unwrap();
+    assert_eq!(st["cash_sales_cents"], 4000);
+    assert_eq!(st["expected_cents"], 24000);
 }

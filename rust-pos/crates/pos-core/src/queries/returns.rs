@@ -33,7 +33,14 @@ pub fn sale_for_return(conn: &Connection, sale_id: &str) -> Result<Value> {
         None => return Err(CoreError::msg("La venta no existe.")),
     };
 
-    if status == "cancelada" {
+    // R34a: Bloquear devolución si la venta está marcada cancelada o si existe registro en sale_cancellations
+    let is_cancelled: bool = conn.query_row(
+        "SELECT EXISTS (SELECT 1 FROM sale_cancellations WHERE sale_id = ?1)",
+        params![sale_id],
+        |r| r.get(0),
+    )?;
+
+    if status == "cancelada" || is_cancelled {
         return Err(CoreError::msg(
             "La venta está cancelada y no admite devoluciones.",
         ));
