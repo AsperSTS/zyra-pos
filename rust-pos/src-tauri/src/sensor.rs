@@ -1,12 +1,21 @@
 //! Sensor biométrico del teléfono (huella o rostro). El sistema operativo valida; la app nunca ve ni guarda
 //! la huella (R61). Es una interfaz para poder probar la lógica con un sensor falso en cualquier equipo.
 
+/// Por qué no se verificó la identidad. Cancelar NO es un fallo del sensor: no cuenta para el bloqueo (R59).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SensorError {
+    /// El usuario tocó "Usar PIN" o cerró la pantalla.
+    Cancelado,
+    /// El sensor no reconoció a la persona, o no está disponible en ese momento.
+    Fallido(String),
+}
+
 /// Lo que la app necesita de un sensor.
 pub trait Sensor: Send + Sync {
     /// ¿Hay un sensor con huella o rostro dados de alta en el sistema?
     fn disponible(&self) -> bool;
     /// Pide al usuario que se identifique. `Ok` solo si el sistema operativo lo aceptó.
-    fn verificar(&self, motivo: &str) -> Result<(), String>;
+    fn verificar(&self, motivo: &str) -> Result<(), SensorError>;
 }
 
 /// Escritorio: en el Piloto no hay huella en la PC (Windows Hello queda para la versión comercial).
@@ -17,8 +26,10 @@ impl Sensor for SinSensor {
         false
     }
 
-    fn verificar(&self, _motivo: &str) -> Result<(), String> {
-        Err("Este equipo no tiene huella disponible. Use su PIN.".to_string())
+    fn verificar(&self, _motivo: &str) -> Result<(), SensorError> {
+        Err(SensorError::Fallido(
+            "Este equipo no tiene huella disponible. Use su PIN.".to_string(),
+        ))
     }
 }
 
@@ -39,8 +50,9 @@ impl Sensor for SensorMovil {
             .unwrap_or(false)
     }
 
-    fn verificar(&self, motivo: &str) -> Result<(), String> {
-        use tauri_plugin_biometric::{AuthOptions, BiometricExt};
+    fn verificar(&self, motivo: &str) -> Result<(), SensorError> {
+        use tauri::plugin::mobile::PluginInvokeError;
+        use tauri_plugin_biometric::{AuthOptions, BiometricExt, Error};
         let opciones = AuthOptions {
             // Solo biometría: el PIN del sistema no reemplaza a la huella (R61).
             allow_device_credential: false,
@@ -53,6 +65,17 @@ impl Sensor for SensorMovil {
         self.app
             .biometric()
             .authenticate(motivo.to_string(), opciones)
-            .map_err(|e| e.to_string())
+            .map_err(|e| match e {
+                // Códigos que el plugin devuelve cuando la persona cancela (iOS y Android).
+                Error::PluginInvoke(PluginInvokeError::InvokeRejected(r))
+                    if matches!(
+                        r.code.as_deref(),
+                        Some("userCancel" | "appCancel" | "systemCancel")
+                    ) =>
+                {
+                    SensorError::Cancelado
+                }
+                otro => SensorError::Fallido(otro.to_string()),
+            })
     }
 }

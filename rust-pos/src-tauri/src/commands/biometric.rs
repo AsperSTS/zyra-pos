@@ -3,6 +3,7 @@
 
 use super::auth::open_session;
 use super::prelude::*;
+use crate::sensor::SensorError;
 use pos_core::biometric;
 
 /// Lo que la pantalla de acceso necesita saber para ofrecer (o no) el botón de huella.
@@ -63,7 +64,10 @@ fn enable(state: &AppState, pin: &str) -> Result<(), AppError> {
     state
         .sensor()
         .verificar("Activar la huella para entrar")
-        .map_err(|e| AppError::new("biometric_failed", e))?;
+        .map_err(|e| match e {
+            SensorError::Cancelado => AppError::new("biometric_cancelled", sensor_message(&e)),
+            SensorError::Fallido(_) => AppError::new("biometric_failed", sensor_message(&e)),
+        })?;
     Ok(biometric::enable(&lock(&state.store), &actor.user_id)?)
 }
 
@@ -85,8 +89,19 @@ fn failure_message(total: u32) -> String {
     }
 }
 
-/// Cuenta un fallo del sensor y arma el error para la interfaz.
-fn sensor_failed(store: &Store, user_id: &str) -> AppError {
+/// Texto para la pantalla cuando el sensor no verificó a la persona.
+fn sensor_message(err: &SensorError) -> String {
+    match err {
+        SensorError::Cancelado => "Verificación cancelada. Use su PIN.".to_string(),
+        SensorError::Fallido(texto) => texto.clone(),
+    }
+}
+
+/// Cuenta un fallo real del sensor y arma el error para la interfaz. Cancelar no cuenta (R59).
+fn sensor_failed(store: &Store, user_id: &str, err: &SensorError) -> AppError {
+    if *err == SensorError::Cancelado {
+        return AppError::new("biometric_cancelled", sensor_message(err));
+    }
     match biometric::record_failure(store, user_id) {
         Ok(total) => AppError::new("biometric_failed", failure_message(total)),
         Err(e) => AppError::from(e),
@@ -112,8 +127,8 @@ fn login(state: &AppState, user_id: &str) -> Result<dto::AuthUser, AppError> {
     // Sin candados mientras el sistema operativo muestra su pantalla.
     let verificado = state.sensor().verificar("Acceso a la terminal");
     let mut store = lock(&state.store);
-    if verificado.is_err() {
-        return Err(sensor_failed(&store, user_id));
+    if let Err(err) = verificado {
+        return Err(sensor_failed(&store, user_id, &err));
     }
     let device_id = store.device_id.clone();
     let actor = ops::login_with_sensor(&mut store, user_id, &device_id)?;
@@ -131,8 +146,8 @@ fn reauth(state: &AppState) -> Result<(), AppError> {
     biometric::ensure_can_try(&lock(&state.store), &user_id)?;
     let verificado = state.sensor().verificar("Confirmar la operación");
     let store = lock(&state.store);
-    if verificado.is_err() {
-        return Err(sensor_failed(&store, &user_id));
+    if let Err(err) = verificado {
+        return Err(sensor_failed(&store, &user_id, &err));
     }
     biometric::reset_failures(&store, &user_id)?;
     let now = pos_core::now_ms();
@@ -148,7 +163,7 @@ fn reauth(state: &AppState) -> Result<(), AppError> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::sensor::Sensor;
+    use crate::sensor::{Sensor, SensorError};
     use std::path::PathBuf;
     use std::sync::atomic::{AtomicBool, Ordering};
     use std::sync::mpsc;
@@ -162,29 +177,35 @@ mod tests {
         fn disponible(&self) -> bool {
             true
         }
-        fn verificar(&self, _motivo: &str) -> Result<(), String> {
+        fn verificar(&self, _motivo: &str) -> Result<(), SensorError> {
             if self.acepta.load(Ordering::SeqCst) {
                 Ok(())
             } else {
-                Err("rechazado".into())
+                Err(SensorError::Fallido("rechazado".into()))
             }
         }
     }
 
     /// Estado con un dueño (PIN 8306) y un sensor falso. Devuelve el interruptor del sensor.
     fn escenario() -> (AppState, String, Arc<AtomicBool>) {
+        let acepta = Arc::new(AtomicBool::new(true));
+        let (state, user) = escenario_con(Box::new(Falso {
+            acepta: acepta.clone(),
+        }));
+        (state, user, acepta)
+    }
+
+    /// Estado con un dueño (PIN 8306) y el sensor que se indique.
+    fn escenario_con(sensor: Box<dyn Sensor>) -> (AppState, String) {
         let mut store = Store::open_memory("huella").unwrap();
         let owner = ops::setup_initial_owner(&mut store, "DUEÑO", None, "8306").unwrap();
         let (tx, _rx) = mpsc::channel();
         let state = AppState::new(store, PathBuf::new(), 0, tx);
-        let acepta = Arc::new(AtomicBool::new(true));
-        let _ = state.sensor.set(Box::new(Falso {
-            acepta: acepta.clone(),
-        }));
+        let _ = state.sensor.set(sensor);
         let mut owner_actor = Actor::system();
         owner_actor.user_id = owner.user_id.clone();
         *lock(&state.current_actor) = Some(owner_actor);
-        (state, owner.user_id, acepta)
+        (state, owner.user_id)
     }
 
     fn cerrar_sesion(state: &AppState) {
@@ -224,6 +245,29 @@ mod tests {
     }
 
     // R59: tres fallos y solo sirve el PIN, aunque el sensor ya acepte
+    // R59: cancelar la pantalla de huella no cuenta como fallo del sensor
+    #[test]
+    fn cancelar_la_pantalla_de_huella_no_bloquea_el_sensor() {
+        struct Cancela;
+        impl Sensor for Cancela {
+            fn disponible(&self) -> bool {
+                true
+            }
+            fn verificar(&self, _: &str) -> Result<(), SensorError> {
+                Err(SensorError::Cancelado)
+            }
+        }
+        let (state, user) = escenario_con(Box::new(Cancela));
+        // Activación previa (en la app la hace el sensor con PIN); aquí solo importa el inicio de sesión.
+        biometric::enable(&lock(&state.store), &user).unwrap();
+        cerrar_sesion(&state);
+        for _ in 0..5 {
+            let err = login(&state, &user).unwrap_err();
+            assert_eq!(err.code, "biometric_cancelled");
+        }
+        assert!(!status(&state, &user).unwrap().locked);
+    }
+
     #[test]
     fn tres_rechazos_del_sensor_bloquean_la_huella_hasta_entrar_con_pin() {
         let (state, user, acepta) = escenario();
