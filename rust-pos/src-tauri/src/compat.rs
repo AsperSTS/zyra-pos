@@ -324,7 +324,7 @@ mod tests {
 
     #[test]
     fn el_reporte_mide_este_equipo_y_trae_todas_las_verificaciones() {
-        let report = generate_compat_report(&std::env::temp_dir(), 0);
+        let report = generate_compat_report(Path::new(env!("CARGO_MANIFEST_DIR")), 0);
         let ids: Vec<&str> = report.checks.iter().map(|c| c.id.as_str()).collect();
         assert_eq!(ids, ["os", "ram", "disk", "port_0", "gpu"]);
         assert!(report.recommend_light_mode);
