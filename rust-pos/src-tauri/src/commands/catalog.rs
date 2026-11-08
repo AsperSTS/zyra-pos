@@ -62,7 +62,7 @@ pub(crate) fn save_product(
 ) -> Result<Value, String> {
     let mut store = state.store.lock().map_err(|e| e.to_string())?;
     Ok(ops::upsert_product(
-        &current_actor(&state),
+        &current_actor(&state)?,
         &mut store,
         input,
     )?)
@@ -75,7 +75,7 @@ pub(crate) fn add_stock(
 ) -> Result<Value, String> {
     let mut store = state.store.lock().map_err(|e| e.to_string())?;
     Ok(ops::add_stock(
-        &current_actor(&state),
+        &current_actor(&state)?,
         &mut store,
         &input.product_id,
         input.delta_milli,
@@ -91,7 +91,7 @@ pub(crate) fn receive_stock(
 ) -> Result<Value, String> {
     let mut store = state.store.lock().map_err(|e| e.to_string())?;
     Ok(ops::receive_stock(
-        &current_actor(&state),
+        &current_actor(&state)?,
         &mut store,
         input,
     )?)
@@ -103,7 +103,7 @@ pub(crate) fn loss_stock(
     input: LossStockInput,
 ) -> Result<Value, String> {
     let mut store = state.store.lock().map_err(|e| e.to_string())?;
-    Ok(ops::loss_stock(&current_actor(&state), &mut store, input)?)
+    Ok(ops::loss_stock(&current_actor(&state)?, &mut store, input)?)
 }
 
 #[tauri::command]
@@ -113,7 +113,7 @@ pub(crate) fn adjust_stock(
 ) -> Result<Value, String> {
     let mut store = state.store.lock().map_err(|e| e.to_string())?;
     Ok(ops::adjust_stock(
-        &current_actor(&state),
+        &current_actor(&state)?,
         &mut store,
         input,
     )?)
@@ -129,7 +129,7 @@ pub(crate) fn change_price(
 ) -> Result<Value, String> {
     let mut store = state.store.lock().map_err(|e| e.to_string())?;
     Ok(ops::change_price(
-        &current_actor(&state),
+        &current_actor(&state)?,
         &mut store,
         &product_id,
         price_cents,
@@ -145,7 +145,7 @@ pub(crate) fn cancel_pending_price(
 ) -> Result<Value, String> {
     let mut store = state.store.lock().map_err(|e| e.to_string())?;
     Ok(ops::cancel_pending_price(
-        &current_actor(&state),
+        &current_actor(&state)?,
         &mut store,
         &product_id,
     )?)
@@ -193,7 +193,7 @@ pub(crate) fn resolve_code_conflict(
 ) -> Result<Value, String> {
     let mut store = state.store.lock().map_err(|e| e.to_string())?;
     Ok(ops::resolve_code_conflict(
-        &current_actor(&state),
+        &current_actor(&state)?,
         &mut store,
         &barcode,
         &chosen_product_id,
@@ -211,7 +211,7 @@ pub(crate) fn assign_internal_ean13(
     state: State<'_, Arc<AppState>>,
     product_id: String,
 ) -> Result<String, AppError> {
-    let actor = current_actor(&state);
+    let actor = current_actor(&state)?;
     let mut store = state
         .store
         .lock()

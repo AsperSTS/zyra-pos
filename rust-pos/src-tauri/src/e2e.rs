@@ -27,7 +27,7 @@ fn make_state(name: &str, port: u16, seed: bool) -> Arc<AppState> {
         }),
         online: Mutex::new(Default::default()),
         sync_failures: Mutex::new(Default::default()),
-        current_actor: Mutex::new(None),
+        current_actor: Mutex::new(Some(Actor::system())),
     });
     let served = state.clone();
     std::thread::spawn(move || {
@@ -105,7 +105,7 @@ fn pair_sync_both_ways_replay_and_revoke() {
         .query_row("SELECT id FROM products LIMIT 1", [], |r| r.get(0))
         .unwrap();
     ops::add_stock(
-        &current_actor(&phone),
+        &current_actor(&phone).unwrap(),
         &mut lock(&phone.store),
         &product_id,
         2000,

@@ -42,15 +42,20 @@ pub(crate) mod prelude {
 use crate::state::{lock, AppState};
 use pos_core::Actor;
 
-/// Usuario autenticado en esta terminal, o el actor de sistema si la sesión venció.
-pub(crate) fn current_actor(state: &AppState) -> Actor {
-    if let Some(actor) = lock(&state.current_actor).as_ref() {
-        let now = pos_core::now_ms();
-        if now.saturating_sub(actor.last_seen_ms) <= pos_core::auth::SESSION_TIMEOUT_MS {
-            return actor.clone();
+/// Usuario autenticado en esta terminal. Cada uso renueva la ventana de inactividad (R59).
+/// Sin sesión, o con la sesión vencida, devuelve `SessionExpired`: nunca un actor con privilegios.
+pub(crate) fn current_actor(state: &AppState) -> Result<Actor, pos_core::CoreError> {
+    let now = pos_core::now_ms();
+    let mut guard = lock(&state.current_actor);
+    match guard.as_mut() {
+        Some(actor)
+            if now.saturating_sub(actor.last_seen_ms) <= pos_core::auth::SESSION_TIMEOUT_MS =>
+        {
+            actor.touch(now);
+            Ok(actor.clone())
         }
+        _ => Err(pos_core::CoreError::SessionExpired),
     }
-    Actor::system()
 }
 
 /// Lista de todos los comandos que la interfaz puede invocar.
@@ -144,4 +149,61 @@ pub fn register() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static
         printing::generate_labels_pdf,
         printing::generate_code_sheet_pdf,
     ]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use pos_core::auth::SESSION_TIMEOUT_MS;
+    use pos_core::{Role, Store};
+    use std::path::PathBuf;
+    use std::sync::mpsc;
+
+    fn estado() -> AppState {
+        let store = Store::open_memory("sesion").unwrap();
+        let (tx, _rx) = mpsc::channel();
+        AppState::new(store, PathBuf::new(), 0, tx)
+    }
+
+    fn cajero(last_seen_ms: i64) -> Actor {
+        let mut actor = Actor::system();
+        actor.user_id = "usr_cajero".into();
+        actor.role = Role::Cashier;
+        actor.last_seen_ms = last_seen_ms;
+        actor
+    }
+
+    // R59, R64
+    #[test]
+    fn sin_sesion_no_se_asume_ningun_actor() {
+        let state = estado();
+        assert!(matches!(
+            current_actor(&state),
+            Err(pos_core::CoreError::SessionExpired)
+        ));
+    }
+
+    // R59: la sesión vencida nunca se convierte en dueño del sistema
+    #[test]
+    fn sesion_vencida_se_rechaza_en_lugar_de_dar_privilegios() {
+        let state = estado();
+        let vieja = pos_core::now_ms() - SESSION_TIMEOUT_MS - 1_000;
+        *lock(&state.current_actor) = Some(cajero(vieja));
+        assert!(matches!(
+            current_actor(&state),
+            Err(pos_core::CoreError::SessionExpired)
+        ));
+    }
+
+    // R59: la ventana de inactividad es deslizante
+    #[test]
+    fn sesion_vigente_conserva_su_rol_y_renueva_la_ventana() {
+        let state = estado();
+        let casi_vencida = pos_core::now_ms() - SESSION_TIMEOUT_MS + 5_000;
+        *lock(&state.current_actor) = Some(cajero(casi_vencida));
+        let actor = current_actor(&state).unwrap();
+        assert_eq!(actor.role, Role::Cashier);
+        assert!(actor.last_seen_ms > casi_vencida);
+        assert!(current_actor(&state).is_ok());
+    }
 }

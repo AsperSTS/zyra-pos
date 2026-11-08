@@ -63,7 +63,7 @@ pub(crate) fn open_cash(
 ) -> Result<Value, String> {
     let mut store = state.store.lock().map_err(|e| e.to_string())?;
     Ok(ops::open_cash(
-        &current_actor(&state),
+        &current_actor(&state)?,
         &mut store,
         input.opening_cents,
         &input.note,
@@ -77,7 +77,7 @@ pub(crate) fn close_cash(
 ) -> Result<Value, String> {
     let mut store = state.store.lock().map_err(|e| e.to_string())?;
     Ok(ops::close_cash(
-        &current_actor(&state),
+        &current_actor(&state)?,
         &mut store,
         input.counted_cents.map(pos_core::Cents),
         &input.note,
@@ -91,7 +91,7 @@ pub(crate) fn add_cash_move(
 ) -> Result<Value, String> {
     let mut store = state.store.lock().map_err(|e| e.to_string())?;
     Ok(ops::add_cash_move(
-        &current_actor(&state),
+        &current_actor(&state)?,
         &mut store,
         &input.kind,
         input.amount_cents,
@@ -106,7 +106,7 @@ pub(crate) fn add_expense(
 ) -> Result<Value, String> {
     let mut store = state.store.lock().map_err(|e| e.to_string())?;
     Ok(ops::add_expense(
-        &current_actor(&state),
+        &current_actor(&state)?,
         &mut store,
         &input.category,
         input.amount_cents,

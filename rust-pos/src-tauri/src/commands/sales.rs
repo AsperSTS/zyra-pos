@@ -8,7 +8,11 @@ pub(crate) fn create_sale(
     input: SaleInput,
 ) -> Result<Value, String> {
     let mut store = state.store.lock().map_err(|e| e.to_string())?;
-    Ok(ops::create_sale(&current_actor(&state), &mut store, input)?)
+    Ok(ops::create_sale(
+        &current_actor(&state)?,
+        &mut store,
+        input,
+    )?)
 }
 
 #[tauri::command]
@@ -19,7 +23,7 @@ pub(crate) fn cancel_sale(
 ) -> Result<Value, String> {
     let mut store = state.store.lock().map_err(|e| e.to_string())?;
     Ok(ops::cancel_sale(
-        &current_actor(&state),
+        &current_actor(&state)?,
         &mut store,
         &id,
         &reason,
@@ -105,7 +109,7 @@ pub(crate) fn register_refund(
 ) -> Result<Value, String> {
     let mut store = state.store.lock().map_err(|e| e.to_string())?;
     Ok(ops::register_refund(
-        &current_actor(&state),
+        &current_actor(&state)?,
         &mut store,
         input,
     )?)
@@ -161,7 +165,7 @@ pub(crate) fn create_order(
     input: dto::CreateOrderInput,
 ) -> Result<dto::OrderDetail, String> {
     let mut store = state.store.lock().map_err(|e| e.to_string())?;
-    let order = ops::orders::create_order(&current_actor(&state), &mut store, input)?;
+    let order = ops::orders::create_order(&current_actor(&state)?, &mut store, input)?;
     notify_data_changed(&state);
     Ok(order)
 }
@@ -172,7 +176,7 @@ pub(crate) fn add_order_deposit(
     input: dto::AddDepositInput,
 ) -> Result<(), String> {
     let mut store = state.store.lock().map_err(|e| e.to_string())?;
-    ops::orders::add_deposit(&current_actor(&state), &mut store, input)?;
+    ops::orders::add_deposit(&current_actor(&state)?, &mut store, input)?;
     notify_data_changed(&state);
     Ok(())
 }
@@ -184,7 +188,7 @@ pub(crate) fn mark_order_ready(
     note: Option<String>,
 ) -> Result<(), String> {
     let mut store = state.store.lock().map_err(|e| e.to_string())?;
-    ops::orders::mark_ready(&current_actor(&state), &mut store, &order_id, note)?;
+    ops::orders::mark_ready(&current_actor(&state)?, &mut store, &order_id, note)?;
     notify_data_changed(&state);
     Ok(())
 }
@@ -195,7 +199,7 @@ pub(crate) fn deliver_order(
     input: dto::DeliverOrderInput,
 ) -> Result<Value, String> {
     let mut store = state.store.lock().map_err(|e| e.to_string())?;
-    let res = ops::orders::deliver_order(&current_actor(&state), &mut store, input)?;
+    let res = ops::orders::deliver_order(&current_actor(&state)?, &mut store, input)?;
     notify_data_changed(&state);
     Ok(res)
 }
@@ -206,7 +210,7 @@ pub(crate) fn cancel_order(
     input: dto::CancelOrderInput,
 ) -> Result<(), String> {
     let mut store = state.store.lock().map_err(|e| e.to_string())?;
-    ops::orders::cancel_order(&current_actor(&state), &mut store, input)?;
+    ops::orders::cancel_order(&current_actor(&state)?, &mut store, input)?;
     notify_data_changed(&state);
     Ok(())
 }
@@ -225,7 +229,7 @@ pub(crate) fn create_promotion(
     input: dto::CreatePromotionInput,
 ) -> Result<Value, String> {
     let mut store = state.store.lock().map_err(|e| e.to_string())?;
-    let res = ops::promotions::create_promotion(&current_actor(&state), &mut store, input)?;
+    let res = ops::promotions::create_promotion(&current_actor(&state)?, &mut store, input)?;
     notify_data_changed(&state);
     Ok(res)
 }
@@ -236,7 +240,7 @@ pub(crate) fn end_promotion(
     input: dto::EndPromotionInput,
 ) -> Result<Value, String> {
     let mut store = state.store.lock().map_err(|e| e.to_string())?;
-    let res = ops::promotions::end_promotion(&current_actor(&state), &mut store, input)?;
+    let res = ops::promotions::end_promotion(&current_actor(&state)?, &mut store, input)?;
     notify_data_changed(&state);
     Ok(res)
 }
@@ -247,7 +251,7 @@ pub(crate) fn set_customer_special_price(
     input: dto::SetCustomerPriceInput,
 ) -> Result<Value, String> {
     let mut store = state.store.lock().map_err(|e| e.to_string())?;
-    let res = ops::promotions::set_customer_price(&current_actor(&state), &mut store, input)?;
+    let res = ops::promotions::set_customer_price(&current_actor(&state)?, &mut store, input)?;
     notify_data_changed(&state);
     Ok(res)
 }

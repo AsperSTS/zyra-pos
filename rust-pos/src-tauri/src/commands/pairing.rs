@@ -175,7 +175,7 @@ pub(crate) fn revoke_device(
 ) -> Result<Value, String> {
     let mut store = state.store.lock().map_err(|e| e.to_string())?;
     Ok(json!(ops::revoke_device(
-        &current_actor(&state),
+        &current_actor(&state)?,
         &mut store,
         &device_id,
         &reason,
@@ -217,7 +217,7 @@ pub(crate) fn resolve_quarantine(
 ) -> Result<Value, String> {
     let mut store = state.store.lock().map_err(|e| e.to_string())?;
     Ok(json!(ops::resolve_quarantine(
-        &current_actor(&state),
+        &current_actor(&state)?,
         &mut store,
         &quarantine_id,
         accept,

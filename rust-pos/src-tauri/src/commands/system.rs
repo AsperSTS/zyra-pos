@@ -29,36 +29,45 @@ pub(crate) fn check_compatibility() -> compat::CompatReport {
 #[tauri::command]
 pub(crate) fn export_backup(state: State<'_, Arc<AppState>>) -> Result<Value, String> {
     let dir = state.data_dir.join("backups");
-    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-    let path = dir.join(format!("pos-{}.db", pos_core::now_ms()));
-    let store = state.store.lock().map_err(|e| e.to_string())?;
-    store
-        .conn
-        .execute(
-            "VACUUM INTO ?1",
-            params![path.to_string_lossy().to_string()],
-        )
+    let store = lock(&state.store);
+    // Respaldo del núcleo: exige permiso, es atómico, deja manifiesto y aplica la retención (R73).
+    let path = pos_core::backup::create_backup(&current_actor(&state)?, &store, &dir)
         .map_err(|e| e.to_string())?;
     Ok(json!({"path": path.to_string_lossy()}))
 }
 
 #[tauri::command]
 pub(crate) fn seed_demo_data(state: State<'_, Arc<AppState>>) -> Result<Value, String> {
-    let mut store = state.store.lock().map_err(|e| e.to_string())?;
+    pos_core::auth::require(
+        &current_actor(&state)?,
+        pos_core::Permission::GestionarUsuarios,
+    )
+    .map_err(|e| e.to_string())?;
+    let mut store = lock(&state.store);
     let count = seed::seed_demo(&mut store).map_err(|e| e.to_string())?;
     Ok(json!({"created": count}))
 }
 
 #[tauri::command]
 pub(crate) fn rebuild_projections(state: State<'_, Arc<AppState>>) -> Result<Value, String> {
-    let mut store = state.store.lock().map_err(|e| e.to_string())?;
+    pos_core::auth::require(
+        &current_actor(&state)?,
+        pos_core::Permission::GestionarUsuarios,
+    )
+    .map_err(|e| e.to_string())?;
+    let mut store = lock(&state.store);
     store.rebuild().map_err(|e| e.to_string())?;
     Ok(json!({"hash": store.state_hash().map_err(|e| e.to_string())?}))
 }
 
 #[tauri::command]
 pub(crate) fn debug_state(state: State<'_, Arc<AppState>>) -> Result<Value, String> {
-    let store = state.store.lock().map_err(|e| e.to_string())?;
+    pos_core::auth::require(
+        &current_actor(&state)?,
+        pos_core::Permission::GestionarUsuarios,
+    )
+    .map_err(|e| e.to_string())?;
+    let store = lock(&state.store);
     Ok(json!({
         "hash": store.state_hash().map_err(|e| e.to_string())?,
         "events": store.event_count().map_err(|e| e.to_string())?,

@@ -1,5 +1,5 @@
 import { describe, expect, it, vi, beforeEach } from "vitest";
-import { AppError, call } from "./client";
+import { AppError, call, onSessionExpired } from "./client";
 import { invoke } from "@tauri-apps/api/core";
 
 vi.mock("@tauri-apps/api/core", () => ({
@@ -66,5 +66,33 @@ describe("API client y AppError (T3.2)", () => {
     expect(err.name).toBe("AppError");
     expect(err.code).toBe("custom_code");
     expect(err.message).toBe("mensaje");
+  });
+
+  it("avisa a quien escucha cuando la sesión venció y deja de avisar al darse de baja", async () => {
+    const aviso = vi.fn();
+    const baja = onSessionExpired(aviso);
+    vi.mocked(invoke).mockRejectedValueOnce({
+      code: "session_expired",
+      message: "La sesión ha expirado por inactividad.",
+    });
+    await expect(call("create_sale")).rejects.toBeInstanceOf(AppError);
+    expect(aviso).toHaveBeenCalledTimes(1);
+
+    baja();
+    vi.mocked(invoke).mockRejectedValueOnce({
+      code: "session_expired",
+      message: "La sesión ha expirado por inactividad.",
+    });
+    await expect(call("create_sale")).rejects.toBeInstanceOf(AppError);
+    expect(aviso).toHaveBeenCalledTimes(1);
+  });
+
+  it("otros errores no disparan el aviso de sesión vencida", async () => {
+    const aviso = vi.fn();
+    const baja = onSessionExpired(aviso);
+    vi.mocked(invoke).mockRejectedValueOnce("No hay una caja cerrada o abierta.");
+    await expect(call("create_sale")).rejects.toBeInstanceOf(AppError);
+    expect(aviso).not.toHaveBeenCalled();
+    baja();
   });
 });

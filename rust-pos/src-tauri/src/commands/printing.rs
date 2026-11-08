@@ -37,7 +37,7 @@ pub(crate) fn save_printer_settings(
     state: State<'_, Arc<AppState>>,
     settings: printer::PrinterSettings,
 ) -> Result<printer::PrinterResult, AppError> {
-    let actor = current_actor(&state);
+    let actor = current_actor(&state)?;
     let mut store = state
         .store
         .lock()

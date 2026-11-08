@@ -27,7 +27,7 @@ pub(crate) fn save_customer(
 ) -> Result<Value, String> {
     let mut store = state.store.lock().map_err(|e| e.to_string())?;
     Ok(ops::upsert_customer(
-        &current_actor(&state),
+        &current_actor(&state)?,
         &mut store,
         input,
     )?)
@@ -40,7 +40,7 @@ pub(crate) fn add_payment(
 ) -> Result<Value, String> {
     let mut store = state.store.lock().map_err(|e| e.to_string())?;
     Ok(ops::add_payment(
-        &current_actor(&state),
+        &current_actor(&state)?,
         &mut store,
         &input.customer_id,
         input.amount_cents,
@@ -101,7 +101,7 @@ pub(crate) fn grant_loan(
 ) -> Result<Value, String> {
     let mut store = state.store.lock().map_err(|e| e.to_string())?;
     Ok(ops::grant_loan(
-        &current_actor(&state),
+        &current_actor(&state)?,
         &mut store,
         &input.customer_id,
         input.amount_cents,
@@ -118,7 +118,7 @@ pub(crate) fn add_loan_payment(
 ) -> Result<Value, String> {
     let mut store = state.store.lock().map_err(|e| e.to_string())?;
     Ok(ops::add_loan_payment(
-        &current_actor(&state),
+        &current_actor(&state)?,
         &mut store,
         &input.loan_id,
         input.amount_cents,

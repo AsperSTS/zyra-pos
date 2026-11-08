@@ -8,6 +8,7 @@ import {
   type ReactNode,
 } from "react";
 import { api, AppError } from "../../api";
+import { onSessionExpired } from "../../api/client";
 import type { AuthUser, SetupBusinessInput } from "../../bindings";
 
 interface AuthContextValue {
@@ -63,6 +64,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     void refreshSession();
   }, [refreshSession]);
+
+  // Si el backend rechaza una acción por sesión vencida, se vuelve a pedir PIN.
+  useEffect(() => onSessionExpired(() => setUser(null)), []);
 
   useEffect(() => {
     if (!user) return;
