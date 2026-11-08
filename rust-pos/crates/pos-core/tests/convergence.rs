@@ -184,6 +184,7 @@ fn exec_sale_op(tracker: &mut DevTracker, store: &mut Store, op: &Op) {
                         "method": "efectivo",
                         "note": "Devolución caos",
                         "lines": [SaleRefundLinePayload {
+                            sale_item_id: None,
                             product_id: prod_id.clone(),
                             qty_milli: Milli(1000),
                             amount_cents: Cents(total),

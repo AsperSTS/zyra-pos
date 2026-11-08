@@ -326,6 +326,7 @@ fn ida_y_vuelta_json_ventas_completas_con_pagos_mixtos_y_articulos() {
         refund_id: "ref_1".into(),
         amount_cents: Cents(2500),
         lines: vec![SaleRefundLinePayload {
+            sale_item_id: Some("item_1".into()),
             product_id: Some("prod_1".into()),
             qty_milli: Milli(1000),
             amount_cents: Cents(2500),
@@ -333,6 +334,9 @@ fn ida_y_vuelta_json_ventas_completas_con_pagos_mixtos_y_articulos() {
         }],
         method: "cash".into(),
         note: None,
+        credit_cents: None,
+        cash_cents: Some(Cents(2500)),
+        reason_code: Some("otro".into()),
     };
     let s_ref = serde_json::to_string(&refund).unwrap();
     let d_ref: SaleRefundedPayload = serde_json::from_str(&s_ref).unwrap();

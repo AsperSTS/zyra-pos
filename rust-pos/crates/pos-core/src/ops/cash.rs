@@ -13,6 +13,9 @@ use crate::events::{EventKind, NewEvent};
 use crate::money::Cents;
 use crate::store::Store;
 
+pub const CASH_MOVE_IN: &str = "in";
+pub const CASH_MOVE_OUT: &str = "out";
+
 pub fn open_cash(
     actor: &Actor,
     store: &mut Store,

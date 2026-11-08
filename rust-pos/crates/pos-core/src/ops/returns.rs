@@ -7,8 +7,12 @@ use uuid::Uuid;
 
 use crate::auth::{self, Actor, Permission};
 use crate::error::{CoreError, Result};
+use crate::events::payloads::{
+    CashMovedPayload, CreditAdjustedPayload, SaleRefundLinePayload, SaleRefundedPayload,
+};
 use crate::events::{EventKind, NewEvent};
-use crate::ops::cash::open_session;
+use crate::money::{Cents, Milli};
+use crate::ops::cash::{open_session, CASH_MOVE_OUT};
 use crate::queries::returns::sale_for_return;
 use crate::store::Store;
 
@@ -90,17 +94,26 @@ pub fn register_refund(
         0,
         NewEvent {
             kind: EventKind::SaleRefunded.into(),
-            payload: json!({
-                "refund_id": refund_id,
-                "sale_id": input.sale_id,
-                "amount_cents": total_refund,
-                "credit_cents": credit_part,
-                "cash_cents": cash_part,
-                "method": final_method,
-                "note": input.reason.trim(),
-                "reason_code": input.reason_code.as_deref().unwrap_or(REFUND_REASON_OTHER),
-                "lines": processed_lines,
-            }),
+            payload: serde_json::to_value(SaleRefundedPayload {
+                refund_id: refund_id.clone(),
+                sale_id: input.sale_id.clone(),
+                amount_cents: Cents(total_refund),
+                lines: processed_lines,
+                method: final_method.clone(),
+                note: if input.reason.trim().is_empty() {
+                    None
+                } else {
+                    Some(input.reason.trim().to_string())
+                },
+                credit_cents: Some(Cents(credit_part)),
+                cash_cents: Some(Cents(cash_part)),
+                reason_code: Some(
+                    input
+                        .reason_code
+                        .clone()
+                        .unwrap_or_else(|| REFUND_REASON_OTHER.to_string()),
+                ),
+            })?,
         },
     );
 
@@ -116,7 +129,10 @@ pub fn register_refund(
     }))
 }
 
-fn prepare_refund_lines(sale_data: &Value, items: &[RefundItemInput]) -> Result<(Vec<Value>, i64)> {
+fn prepare_refund_lines(
+    sale_data: &Value,
+    items: &[RefundItemInput],
+) -> Result<(Vec<SaleRefundLinePayload>, i64)> {
     let lines_arr = sale_data["lines"]
         .as_array()
         .ok_or_else(|| CoreError::msg("Datos de partidas inválidos."))?;
@@ -152,13 +168,13 @@ fn prepare_refund_lines(sale_data: &Value, items: &[RefundItemInput]) -> Result<
             calculate_line_refund(paid, refunded_amt, orig_qty, available_qty, req.qty_milli);
         total_refund += line_amount;
 
-        processed.push(json!({
-            "sale_item_id": req.sale_item_id,
-            "product_id": line["productId"].as_str(),
-            "qty_milli": req.qty_milli,
-            "amount_cents": line_amount,
-            "restocked": req.restock,
-        }));
+        processed.push(SaleRefundLinePayload {
+            sale_item_id: Some(req.sale_item_id.clone()),
+            product_id: line["productId"].as_str().map(String::from),
+            qty_milli: Milli(req.qty_milli),
+            amount_cents: Cents(line_amount),
+            restocked: req.restock,
+        });
     }
     Ok((processed, total_refund))
 }
@@ -183,13 +199,13 @@ fn resolve_refund_funding(
 
             batch.push(NewEvent {
                 kind: EventKind::CreditAdjusted.into(),
-                payload: json!({
-                    "adjustment_id": format!("adj_{}", Uuid::now_v7()),
-                    "credit_id": credit_id,
-                    "customer_id": cust_id,
-                    "delta_cents": -credit_part,
-                    "reason": format!("Devolución venta {}", folio),
-                }),
+                payload: serde_json::to_value(CreditAdjustedPayload {
+                    adjustment_id: format!("adj_{}", Uuid::now_v7()),
+                    credit_id: credit_id.clone(),
+                    customer_id: cust_id.clone(),
+                    delta_cents: Cents(-credit_part),
+                    reason: format!("Devolución venta {}", folio),
+                })?,
             });
         }
     }
@@ -213,13 +229,14 @@ fn resolve_refund_funding(
                 cash_part = remaining;
                 batch.push(NewEvent {
                     kind: EventKind::CashMoved.into(),
-                    payload: json!({
-                        "id": format!("cm_{}", Uuid::now_v7()),
-                        "session_id": session.0,
-                        "kind": "out",
-                        "amount_cents": remaining,
-                        "reason": format!("Devolución venta {}", folio),
-                    }),
+                    payload: serde_json::to_value(CashMovedPayload {
+                        move_id: format!("cm_{}", Uuid::now_v7()),
+                        session_id: session.0.clone(),
+                        kind: CASH_MOVE_OUT.to_string(),
+                        amount_cents: Cents(remaining),
+                        reason: format!("Devolución venta {}", folio),
+                        authorized_by: None,
+                    })?,
                 });
                 "efectivo".to_string()
             } else {

@@ -21,7 +21,7 @@ use crate::events::payloads::{
 };
 use crate::events::{EventKind, NewEvent};
 use crate::money::{line_total, Cents, Milli};
-use crate::ops::cash::open_session;
+use crate::ops::cash::{open_session, CASH_MOVE_IN, CASH_MOVE_OUT};
 use crate::queries::{get_available_stock, get_order};
 use crate::store::Store;
 
@@ -154,7 +154,7 @@ pub fn create_order(
                 payload: serde_json::to_value(CashMovedPayload {
                     move_id: format!("cm_{}", Uuid::now_v7()),
                     session_id: sess_id,
-                    kind: "in".to_string(),
+                    kind: CASH_MOVE_IN.to_string(),
                     amount_cents: Cents(dep),
                     reason: format!("Anticipo pedido {}", order_id),
                     authorized_by: None,
@@ -211,7 +211,7 @@ pub fn add_deposit(actor: &Actor, store: &mut Store, input: AddDepositInput) -> 
                 payload: serde_json::to_value(CashMovedPayload {
                     move_id: format!("cm_{}", Uuid::now_v7()),
                     session_id: sess_id,
-                    kind: "in".to_string(),
+                    kind: CASH_MOVE_IN.to_string(),
                     amount_cents: Cents(input.amount_cents),
                     reason: format!("Anticipo pedido {}", input.order_id),
                     authorized_by: None,
@@ -381,7 +381,7 @@ fn build_delivery_events(
                 payload: serde_json::to_value(CashMovedPayload {
                     move_id: format!("cm_{}", Uuid::now_v7()),
                     session_id: sid.to_string(),
-                    kind: "in".to_string(),
+                    kind: CASH_MOVE_IN.to_string(),
                     amount_cents: Cents(cash_paid),
                     reason: format!("Liquidación pedido {}", order.id),
                     authorized_by: None,
@@ -491,7 +491,7 @@ fn build_cancel_events(
                     payload: serde_json::to_value(CashMovedPayload {
                         move_id: format!("cm_{}", Uuid::now_v7()),
                         session_id: sid.to_string(),
-                        kind: "out".to_string(),
+                        kind: CASH_MOVE_OUT.to_string(),
                         amount_cents: Cents(dep),
                         reason: format!("Devolución anticipo pedido {}", order.id),
                         authorized_by: None,

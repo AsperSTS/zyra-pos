@@ -317,6 +317,8 @@ pub struct SaleCancelledPayload {
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SaleRefundLinePayload {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sale_item_id: Option<String>,
     pub product_id: Option<String>,
     pub qty_milli: Milli,
     pub amount_cents: Cents,
@@ -330,7 +332,14 @@ pub struct SaleRefundedPayload {
     pub amount_cents: Cents,
     pub lines: Vec<SaleRefundLinePayload>,
     pub method: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub note: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub credit_cents: Option<Cents>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cash_cents: Option<Cents>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reason_code: Option<String>,
 }
 
 // ==========================================

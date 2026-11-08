@@ -328,6 +328,9 @@ fn import_refunds(store: &mut Store, clock: &Arc<FixedClock>, refunds: &[Refund]
             lines: Vec::new(),
             method: "efectivo".into(),
             note: Some("Migrada de Eleventa sin detalle de líneas.".into()),
+            credit_cents: None,
+            cash_cents: Some(Cents(amt)),
+            reason_code: Some("otro".into()),
         };
         store.emit(
             EventKind::SaleRefunded.as_str(),

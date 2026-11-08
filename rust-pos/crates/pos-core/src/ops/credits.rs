@@ -13,7 +13,7 @@ use crate::events::payloads::{
 use crate::events::{EventKind, NewEvent};
 use crate::money::{split_installments, Cents};
 use crate::now_ms;
-use crate::ops::cash::open_session;
+use crate::ops::cash::{open_session, CASH_MOVE_IN, CASH_MOVE_OUT};
 use crate::queries::credits::credit_detail;
 use crate::store::Store;
 
@@ -190,7 +190,7 @@ pub fn create_fixed_credit(
             payload: serde_json::to_value(CashMovedPayload {
                 move_id: format!("cm_{}", Uuid::now_v7()),
                 session_id: session.0,
-                kind: "in".to_string(),
+                kind: CASH_MOVE_IN.to_string(),
                 amount_cents: Cents(down_payment),
                 reason: format!("Enganche del crédito {}", credit_id),
                 authorized_by: None,
@@ -244,7 +244,7 @@ pub fn create_loan_credit(
             payload: serde_json::to_value(CashMovedPayload {
                 move_id: format!("cm_{}", Uuid::now_v7()),
                 session_id: session.0,
-                kind: "out".to_string(),
+                kind: CASH_MOVE_OUT.to_string(),
                 amount_cents: Cents(input.amount_cents),
                 reason: format!("Préstamo a {}", cust_name),
                 authorized_by: None,
@@ -275,7 +275,7 @@ fn build_payment_batch(
             payload: serde_json::to_value(CashMovedPayload {
                 move_id: format!("cm_{}", Uuid::now_v7()),
                 session_id: session.0,
-                kind: "in".to_string(),
+                kind: CASH_MOVE_IN.to_string(),
                 amount_cents: Cents(input.amount_cents),
                 reason: format!("Abono al crédito {}", input.credit_id),
                 authorized_by: None,
