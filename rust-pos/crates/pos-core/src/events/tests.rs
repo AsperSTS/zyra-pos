@@ -260,45 +260,18 @@ fn ida_y_vuelta_json_stock() {
 #[test]
 fn ida_y_vuelta_json_ventas_completas_con_pagos_mixtos_y_articulos() {
     let p = SaleCompletedPayload {
-        sale_id: "sale_123".into(),
-        sale_number: 45,
-        folio: "LOM-A-00045".into(),
-        cash_session_id: Some("ses_1".into()),
-        customer_id: Some("cust_1".into()),
-        order_id: None,
+        sale: serde_json::json!({
+            "id": "sale_123", "sale_number": 45, "folio": "LOM-A-00045",
+            "cash_session_id": "ses_1", "customer_id": "cust_1", "order_id": null,
+            "subtotal_cents": 2700, "discount_cents": 200, "total_cents": 2500,
+            "paid_cents": 1000, "change_cents": 0, "payment_method": "efectivo", "note": "Cliente frecuente"
+        }),
+        items: vec![serde_json::json!({"item_id": "it_1", "product_id": "prod_1", "qty_milli": 1000,
+            "unit_price_cents": 2700, "discount_cents": 200, "subtotal_cents": 2500})],
         payments: vec![
-            SalePaymentPayload {
-                method: "cash".into(),
-                amount: Cents(1000),
-                reference: None,
-            },
-            SalePaymentPayload {
-                method: "card".into(),
-                amount: Cents(1500),
-                reference: Some("AUTH_987".into()),
-            },
+            serde_json::json!({"method": "cash", "amount_cents": 1000}),
+            serde_json::json!({"method": "card", "amount_cents": 1500, "reference": "AUTH_987"}),
         ],
-        cash_received: Cents(1000),
-        change: Cents(0),
-        discount: Cents(200),
-        total: Cents(2500),
-        note: Some("Cliente frecuente".into()),
-        items: vec![SaleItemPayload {
-            item_id: "it_1".into(),
-            product_id: Some("prod_1".into()),
-            code: "75010001".into(),
-            name: "Cuaderno".into(),
-            unit: "PIEZA".into(),
-            qty: Milli(1000),
-            list_price: Cents(2700),
-            unit_price: Cents(2700),
-            unit_cost: Some(Cents(1800)),
-            discount: Cents(200),
-            subtotal: Cents(2500),
-            price_override_reason: None,
-            promo_id: None,
-            tax_rate_bp: Some(1600),
-        }],
     };
     let s = serde_json::to_string(&p).unwrap();
     let d: SaleCompletedPayload = serde_json::from_str(&s).unwrap();

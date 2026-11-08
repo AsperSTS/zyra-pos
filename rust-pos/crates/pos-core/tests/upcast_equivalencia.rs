@@ -86,3 +86,28 @@ fn gasto_forma_antigua_y_canonica_son_equivalentes() {
         json!({"expense_id": "g1", "category": "LUZ", "amount_cents": 900, "description": "recibo"}),
     );
 }
+
+#[test]
+fn venta_forma_plana_y_objeto_sale_dejan_el_mismo_estado() {
+    // Forma plana (struct tipado) y forma de objeto `sale` (la que emite ops) con la misma venta.
+    assert_equivalentes(
+        "sale.completed",
+        json!({
+            "sale_id": "v1", "folio": "F-1", "sale_number": 7, "cash_session_id": null,
+            "customer_id": null, "order_id": null, "total": 1000, "discount": 100,
+            "cash_received": 1500, "change": 500, "note": "",
+            "items": [{"id": "i1", "product_id": null, "qty_milli": 1000, "unit_price_cents": 1000,
+                       "list_price": 1100, "discount": 100, "subtotal": 1000, "unit_cost_cents": null}],
+            "payments": []
+        }),
+        json!({
+            "sale": {"id": "v1", "folio": "F-1", "sale_number": 7, "cash_session_id": null,
+                     "customer_id": null, "order_id": null, "subtotal_cents": 1100, "discount_cents": 100,
+                     "total_cents": 1000, "paid_cents": 1500, "change_cents": 500,
+                     "payment_method": "efectivo", "note": ""},
+            "items": [{"id": "i1", "product_id": null, "qty_milli": 1000, "unit_price_cents": 1000,
+                       "list_price": 1100, "discount": 100, "subtotal": 1000, "unit_cost_cents": null}],
+            "payments": []
+        }),
+    );
+}

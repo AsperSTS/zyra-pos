@@ -22,9 +22,63 @@ pub fn upcast(kind: &str, _schema_ver: i32, payload: Value) -> Value {
             renombrar(&mut mapa, "id", "expense_id");
             renombrar(&mut mapa, "note", "description");
         }
+        "sale.completed" => {
+            if !mapa.contains_key("sale") && mapa.contains_key("sale_id") {
+                let cabecera = cabecera_de_venta_plana(&mapa);
+                mapa.insert("sale".to_string(), Value::Object(cabecera));
+            }
+        }
         _ => {}
     }
     Value::Object(mapa)
+}
+
+/// Forma plana de `sale.completed` (struct tipado) → objeto `sale` que lee la proyección.
+/// Equivale campo por campo a lo que la proyección hace con la forma plana.
+fn cabecera_de_venta_plana(p: &Map<String, Value>) -> Map<String, Value> {
+    let total = p.get("total").and_then(Value::as_i64).unwrap_or(0);
+    let descuento = p.get("discount").and_then(Value::as_i64).unwrap_or(0);
+    let mut s = Map::new();
+    s.insert(
+        "id".into(),
+        p.get("sale_id").cloned().unwrap_or(Value::Null),
+    );
+    s.insert(
+        "folio".into(),
+        p.get("folio").cloned().unwrap_or(Value::Null),
+    );
+    s.insert(
+        "sale_number".into(),
+        p.get("sale_number").cloned().unwrap_or(Value::Null),
+    );
+    s.insert(
+        "cash_session_id".into(),
+        p.get("cash_session_id").cloned().unwrap_or(Value::Null),
+    );
+    s.insert(
+        "customer_id".into(),
+        p.get("customer_id").cloned().unwrap_or(Value::Null),
+    );
+    s.insert(
+        "order_id".into(),
+        p.get("order_id").cloned().unwrap_or(Value::Null),
+    );
+    s.insert("subtotal_cents".into(), Value::from(total + descuento));
+    s.insert("discount_cents".into(), Value::from(descuento));
+    s.insert("total_cents".into(), Value::from(total));
+    s.insert(
+        "paid_cents".into(),
+        p.get("cash_received")
+            .cloned()
+            .unwrap_or_else(|| Value::from(total)),
+    );
+    s.insert(
+        "change_cents".into(),
+        Value::from(p.get("change").and_then(Value::as_i64).unwrap_or(0)),
+    );
+    s.insert("payment_method".into(), Value::from("efectivo"));
+    s.insert("note".into(), p.get("note").cloned().unwrap_or(Value::Null));
+    s
 }
 
 /// Pasa `viejo` a `nuevo` si el nuevo no existe. Nunca sobrescribe un campo canónico.
@@ -69,6 +123,22 @@ mod tests {
         assert_eq!(nuevo["expense_id"], "g1");
         assert_eq!(nuevo["description"], "recibo");
         assert!(nuevo.get("id").is_none() && nuevo.get("note").is_none());
+    }
+
+    #[test]
+    fn venta_plana_pasa_a_objeto_sale() {
+        let plana = json!({"sale_id": "v1", "folio": "F-1", "sale_number": 7, "total": 1000, "discount": 100, "cash_received": 1500, "change": 500, "items": []});
+        let nuevo = upcast("sale.completed", 2, plana);
+        assert_eq!(nuevo["sale"]["id"], "v1");
+        assert_eq!(nuevo["sale"]["total_cents"], 1000);
+        assert_eq!(nuevo["sale"]["subtotal_cents"], 1100);
+        assert_eq!(nuevo["sale"]["paid_cents"], 1500);
+    }
+
+    #[test]
+    fn venta_en_forma_de_objeto_no_cambia() {
+        let canonico = json!({"sale": {"id": "v1", "total_cents": 1000}, "items": []});
+        assert_eq!(upcast("sale.completed", 2, canonico.clone()), canonico);
     }
 
     #[test]

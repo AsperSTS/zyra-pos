@@ -408,19 +408,25 @@ pub fn deliver_order(actor: &Actor, store: &mut Store, input: DeliverOrderInput)
 
     let sale_items = build_delivery_sale_items(store, &order);
     let sale_payload = SaleCompletedPayload {
-        sale_id: sale_id.clone(),
-        sale_number: next_num,
-        folio: folio.clone(),
-        cash_session_id: session.as_ref().map(|(s, _, _)| s.clone()),
-        customer_id: Some(order.customer_id.clone()),
-        order_id: Some(order.id.clone()),
-        payments: sale_payments,
-        cash_received: Cents(cash_paid),
-        change: Cents(0),
-        discount: Cents(0),
-        total: Cents(order.total_cents),
-        note: input.note.clone(),
-        items: sale_items,
+        sale: json!({
+            "id": sale_id,
+            "folio": folio,
+            "sale_number": next_num,
+            "device_id": store.device_id,
+            "cash_session_id": session.as_ref().map(|(s, _, _)| s.clone()),
+            "customer_id": order.customer_id,
+            "order_id": order.id,
+            "subtotal_cents": order.total_cents,
+            "discount_cents": 0,
+            "total_cents": order.total_cents,
+            "paid_cents": cash_paid,
+            "change_cents": 0,
+            "payment_method": "efectivo",
+            "note": input.note,
+            "status": "cerrada",
+        }),
+        items: sale_items.iter().map(|i| serde_json::to_value(i)).collect::<std::result::Result<Vec<_>, _>>()?,
+        payments: sale_payments.iter().map(|p| serde_json::to_value(p)).collect::<std::result::Result<Vec<_>, _>>()?,
     };
 
     let session_id_ref = session.as_ref().map(|(s, _, _)| s.as_str());

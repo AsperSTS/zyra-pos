@@ -250,21 +250,16 @@ pub struct SaleItemPayload {
     pub tax_rate_bp: Option<i64>,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+/// Forma canónica de `sale.completed` (la que emite `ops` y lee la proyección).
+/// `sale` es el objeto de cabecera de la venta; `items` y `payments` van como objetos JSON.
+/// Las formas planas de versiones anteriores las lleva el upcaster (`events/upcast.rs`).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct SaleCompletedPayload {
-    pub sale_id: String,
-    pub sale_number: i64,
-    pub folio: String,
-    pub cash_session_id: Option<String>,
-    pub customer_id: Option<String>,
-    pub order_id: Option<String>,
-    pub payments: Vec<SalePaymentPayload>,
-    pub cash_received: Cents,
-    pub change: Cents,
-    pub discount: Cents,
-    pub total: Cents,
-    pub note: Option<String>,
-    pub items: Vec<SaleItemPayload>,
+    pub sale: serde_json::Value,
+    #[serde(default)]
+    pub items: Vec<serde_json::Value>,
+    #[serde(default)]
+    pub payments: Vec<serde_json::Value>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
