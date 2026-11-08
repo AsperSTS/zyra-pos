@@ -65,6 +65,19 @@ pub const PROJECTION_TABLES: &[&str] = &[
 
 /// Aplica un evento a las tablas de proyección de SQLite según su `kind`.
 pub fn apply(conn: &Connection, event: &Event) -> Result<()> {
+    // Forma canónica antes de proyectar: el upcaster nunca toca el evento guardado (paso 2 de AUD4).
+    let canonico = Event {
+        payload: crate::events::upcast::upcast(
+            &event.kind,
+            event.schema_ver,
+            event.payload.clone(),
+        ),
+        ..event.clone()
+    };
+    apply_canonico(conn, &canonico)
+}
+
+fn apply_canonico(conn: &Connection, event: &Event) -> Result<()> {
     match event.kind.as_str() {
         // Catálogo y códigos
         "product.created" => catalog::apply_product_created(conn, event),
