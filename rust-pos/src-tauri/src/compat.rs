@@ -107,8 +107,14 @@ fn total_ram_mb() -> Option<u64> {
         )
         .and_then(|t| parse_bytes_as_mb(&t))
     }
-    #[cfg(not(any(unix, windows)))]
+    #[cfg(not(any(
+        target_os = "linux",
+        target_os = "android",
+        target_os = "macos",
+        windows
+    )))]
     {
+        // iOS no permite leer la memoria desde la app: se reporta como no medida.
         None
     }
 }

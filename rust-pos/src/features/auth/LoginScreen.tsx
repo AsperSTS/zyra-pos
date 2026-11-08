@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { Delete, Fingerprint, Lock, LogIn, ShieldAlert, User } from "lucide-react";
-import { api, AppError, type BiometricStatus } from "../../api";
+import { api, AppError, sensorName, type BiometricStatus } from "../../api";
 import type { AuthUser } from "../../bindings";
 import { Badge, Button, Spinner, cn } from "../../components/ui";
 import { useAuth } from "./AuthContext";
@@ -240,7 +240,7 @@ export function LoginScreen() {
               onClick={() => void handleBiometricAuth()}
               className="w-full"
             >
-              <Fingerprint size={16} className="text-lime" /> Entrar con huella
+              <Fingerprint size={16} className="text-lime" /> Entrar con {bio ? sensorName(bio.kind) : "huella"}
             </Button>
           )}
 
@@ -262,12 +262,12 @@ export function LoginScreen() {
                 className="rounded border-line bg-card text-lime focus:ring-0"
               />
               <Fingerprint size={14} className="text-lime" />
-              <span>Usar huella para entrar en este teléfono</span>
+              <span>Usar {sensorName(bio.kind)} para entrar en este teléfono</span>
             </label>
           )}
           {selectedUser && bio?.available && bio.enabled && bio.locked && (
             <p className="pt-1 text-center text-xs text-muted">
-              La huella se bloqueó por fallos. Entre con su PIN para volver a usarla.
+              {sensorName(bio.kind)} se bloqueó por fallos. Entre con su PIN para volver a usarlo.
             </p>
           )}
         </div>

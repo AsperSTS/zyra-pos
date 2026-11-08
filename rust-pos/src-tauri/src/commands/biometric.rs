@@ -16,6 +16,8 @@ pub(crate) struct BiometricStatus {
     enabled: bool,
     /// El sensor falló 3 veces seguidas: solo sirve el PIN.
     locked: bool,
+    /// "faceId", "touchId" o "ninguno". La pantalla lo usa para decir "Face ID" o "huella".
+    kind: &'static str,
 }
 
 #[tauri::command]
@@ -32,6 +34,7 @@ fn status(state: &AppState, user_id: &str) -> Result<BiometricStatus, AppError> 
         available: state.sensor().disponible(),
         enabled: biometric::is_enabled(&store, user_id)?,
         locked: biometric::failures(&store, user_id)? >= biometric::MAX_FAILURES,
+        kind: state.sensor().tipo(),
     })
 }
 
@@ -315,6 +318,28 @@ mod tests {
             .step_up_ms
             .unwrap();
         assert!(pos_core::now_ms() - paso < 5_000);
+    }
+
+    // Face ID: el estado dice qué hardware es para que la pantalla no hable de "huella" en un iPhone con rostro
+    struct Rostro;
+    impl Sensor for Rostro {
+        fn disponible(&self) -> bool {
+            true
+        }
+        fn tipo(&self) -> &'static str {
+            "faceId"
+        }
+        fn verificar(&self, _: &str) -> Result<(), SensorError> {
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn el_estado_indica_face_id_cuando_el_hardware_es_rostro() {
+        let (state, user) = escenario_con(Box::new(Rostro));
+        let estado = status(&state, &user).unwrap();
+        assert!(estado.available);
+        assert_eq!(estado.kind, "faceId");
     }
 
     #[test]

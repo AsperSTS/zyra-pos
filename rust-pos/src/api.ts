@@ -114,6 +114,13 @@ export interface BiometricStatus {
   available: boolean;
   enabled: boolean;
   locked: boolean;
+  /** Hardware del equipo: "faceId", "touchId" o "ninguno". */
+  kind: "faceId" | "touchId" | "ninguno";
+}
+
+/** Nombre del sensor para la pantalla: "Face ID", o "huella" en los demás casos. */
+export function sensorName(kind: BiometricStatus["kind"]): string {
+  return kind === "faceId" ? "Face ID" : "huella";
 }
 
 /** Una caja abierta, tal como la devuelve `combined_cash_status`. */

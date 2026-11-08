@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Fingerprint, ShieldCheck } from "lucide-react";
-import { api, AppError, type BiometricStatus } from "../../api";
+import { api, AppError, sensorName, type BiometricStatus } from "../../api";
 import { setStepUpHandler } from "../../api/client";
 import { Button, Field, Input, Modal, Spinner } from "../../components/ui";
 import { useAuth } from "./AuthContext";
@@ -104,7 +104,7 @@ export function StepUpHost() {
             disabled={busy}
             onClick={() => void confirmWith(() => api.reauthBiometric())}
           >
-            <Fingerprint size={16} className="text-lime" /> Usar huella
+            <Fingerprint size={16} className="text-lime" /> Usar {bio ? sensorName(bio.kind) : "huella"}
           </Button>
         )}
         {error && <div className="rounded-xl border border-danger/30 bg-danger/10 px-3 py-2 text-xs text-danger">{error}</div>}

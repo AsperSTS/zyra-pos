@@ -14,6 +14,10 @@ pub enum SensorError {
 pub trait Sensor: Send + Sync {
     /// ¿Hay un sensor con huella o rostro dados de alta en el sistema?
     fn disponible(&self) -> bool;
+    /// Qué hardware es, para decirlo en pantalla: "faceId", "touchId" o "ninguno".
+    fn tipo(&self) -> &'static str {
+        "ninguno"
+    }
     /// Pide al usuario que se identifique. `Ok` solo si el sistema operativo lo aceptó.
     fn verificar(&self, motivo: &str) -> Result<(), SensorError>;
 }
@@ -40,14 +44,26 @@ pub struct SensorMovil {
 }
 
 #[cfg(mobile)]
+impl SensorMovil {
+    fn estado(&self) -> Option<tauri_plugin_biometric::Status> {
+        use tauri_plugin_biometric::BiometricExt;
+        self.app.biometric().status().ok()
+    }
+}
+
+#[cfg(mobile)]
 impl Sensor for SensorMovil {
     fn disponible(&self) -> bool {
-        use tauri_plugin_biometric::BiometricExt;
-        self.app
-            .biometric()
-            .status()
-            .map(|s| s.is_available)
-            .unwrap_or(false)
+        self.estado().is_some_and(|s| s.is_available)
+    }
+
+    fn tipo(&self) -> &'static str {
+        use tauri_plugin_biometric::BiometryType;
+        match self.estado().map(|s| s.biometry_type) {
+            Some(BiometryType::FaceID) => "faceId",
+            Some(BiometryType::TouchID) => "touchId",
+            _ => "ninguno",
+        }
     }
 
     fn verificar(&self, motivo: &str) -> Result<(), SensorError> {
