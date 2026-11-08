@@ -28,6 +28,9 @@ impl Store {
         let events = self.all_events()?;
         let tx = self.conn.transaction()?;
         for &table in PROJECTION_TABLES {
+            if table == "quarantine" {
+                continue;
+            }
             tx.execute(&format!("DELETE FROM {table}"), [])?;
         }
         for &table in crate::projections::COMMUTATIVE_FACT_TABLES {

@@ -189,27 +189,9 @@ pub(crate) fn revoke_device(
 pub(crate) fn list_quarantine(state: State<'_, Arc<AppState>>) -> Result<Value, String> {
     require_permission(&state, pos_core::Permission::Configuracion)?;
     let store = state.store.lock().map_err(|e| e.to_string())?;
-    let mut stmt = store
-        .conn
-        .prepare("SELECT quarantine_id, device_id, reason, quarantined_at, status, resolution_note FROM quarantine ORDER BY quarantined_at DESC")
+    let list = pos_core::queries::devices::list_quarantine(&store.conn, None)
         .map_err(|e| e.to_string())?;
-    let rows = stmt
-        .query_map([], |r| {
-            Ok(json!({
-                "quarantine_id": r.get::<_, String>(0)?,
-                "device_id": r.get::<_, String>(1)?,
-                "reason": r.get::<_, String>(2)?,
-                "quarantined_at": r.get::<_, i64>(3)?,
-                "status": r.get::<_, String>(4)?,
-                "resolution_note": r.get::<_, Option<String>>(5)?,
-            }))
-        })
-        .map_err(|e| e.to_string())?;
-    let mut out = Vec::new();
-    for r in rows {
-        out.push(r.map_err(|e| e.to_string())?);
-    }
-    Ok(json!(out))
+    serde_json::to_value(list).map_err(|e| e.to_string())
 }
 
 #[tauri::command]

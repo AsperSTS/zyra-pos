@@ -16,14 +16,14 @@ pub fn revoke_device(
     target_device_id: &str,
     reason: &str,
 ) -> Result<Event> {
-    if !actor.is_admin() {
+    if actor.role != crate::auth::Role::Owner {
         return Err(CoreError::Permission(
             "Solo el dueño puede revocar equipos.".to_string(),
         ));
     }
-    auth::require(actor, Permission::Configuracion)?;
-
     let now = store.clock.now_ms();
+    auth::require_at(actor, Permission::Configuracion, now)?;
+
     let payload = serde_json::to_value(DeviceRevokedPayload {
         device_id: target_device_id.to_string(),
         revoked_by: actor.user_id.clone(),
@@ -46,28 +46,28 @@ pub fn resolve_quarantine(
     accept: bool,
     note: &str,
 ) -> Result<Option<Event>> {
-    if !actor.is_admin() {
+    if actor.role != crate::auth::Role::Owner {
         return Err(CoreError::Permission(
             "Solo el dueño puede resolver eventos en cuarentena.".to_string(),
         ));
     }
-    auth::require(actor, Permission::Configuracion)?;
+    let now = store.clock.now_ms();
+    auth::require_at(actor, Permission::Configuracion, now)?;
 
     let event_json: String = store
         .conn
         .query_row(
-            "SELECT resolution_note FROM quarantine WHERE quarantine_id = ?1 AND status = 'quarantined'",
+            "SELECT event_json FROM quarantine WHERE quarantine_id = ?1 AND status = 'quarantined'",
             params![quarantine_id],
             |r| r.get(0),
         )
         .map_err(|_| Error::msg("El evento no se encuentra en cuarentena"))?;
 
-    let now = store.clock.now_ms();
     let new_status = if accept { "accepted" } else { "rejected" };
 
     store.conn.execute(
-        "UPDATE quarantine SET status = ?1, quarantined_at = ?2 WHERE quarantine_id = ?3",
-        params![new_status, now, quarantine_id],
+        "UPDATE quarantine SET status = ?1, resolution_note = ?2 WHERE quarantine_id = ?3",
+        params![new_status, note, quarantine_id],
     )?;
 
     let mut accepted_event = None;

@@ -70,6 +70,7 @@ pub const COMMUTATIVE_FACT_TABLES: &[&str] = &[
     "code_conflict_resolutions",
     "expense_voids",
     "price_schedule_cancellations",
+    "quarantine_resolutions",
     "session_ends",
     "user_fields_hlc",
 ];
@@ -140,6 +141,7 @@ fn apply_canonico(conn: &Connection, event: &Event) -> Result<()> {
         "auth.session_started" | "session.started" => users::apply_session_started(conn, event),
         "session.ended" | "auth.session_ended" => users::apply_session_ended(conn, event),
         "device.revoked" => users::apply_device_revocation(conn, event),
+        "device.quarantine_resolved" => users::apply_quarantine_resolved(conn, event),
         "settings.updated" => users::apply_setting_updated(conn, event),
 
         // Pedidos y encargos (R68–R70)

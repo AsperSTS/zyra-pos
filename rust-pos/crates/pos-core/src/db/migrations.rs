@@ -10,6 +10,10 @@ pub const MIGRATIONS: &[(&str, &str)] = &[
     ("M002_orders", SCHEMA_ORDERS),
     ("M003_promotions", SCHEMA_PROMOTIONS),
     ("M004_proyecciones_conmutativas", SCHEMA_CONMUTATIVIDAD),
+    (
+        "M005_quarantine_determinista",
+        SCHEMA_QUARANTINE_DETERMINISTA,
+    ),
 ];
 
 const SCHEMA_V2: &str = r#"
@@ -642,6 +646,22 @@ CREATE TABLE IF NOT EXISTS user_fields_hlc (
 
 -- Columna hlc en settings para LWW monotónico
 ALTER TABLE settings ADD COLUMN hlc TEXT NOT NULL DEFAULT '';
+"#;
+
+const SCHEMA_QUARANTINE_DETERMINISTA: &str = r#"
+-- TS.3 / B28: Cuarentena determinista con event_json separado y resoluciones inmutables
+ALTER TABLE quarantine ADD COLUMN event_json TEXT NOT NULL DEFAULT '';
+
+CREATE TABLE IF NOT EXISTS quarantine_resolutions (
+    quarantine_id   TEXT PRIMARY KEY,
+    device_id       TEXT NOT NULL DEFAULT '',
+    action          TEXT NOT NULL,
+    resolution_note TEXT NOT NULL DEFAULT '',
+    resolved_by     TEXT NOT NULL DEFAULT '',
+    hlc             TEXT NOT NULL DEFAULT '',
+    created_at      INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS ix_qr_quarantine ON quarantine_resolutions(quarantine_id);
 "#;
 
 /// Ejecuta las migraciones pendientes en orden según `PRAGMA user_version`.

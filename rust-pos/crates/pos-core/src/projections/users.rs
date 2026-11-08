@@ -200,6 +200,78 @@ pub fn apply_device_revocation(conn: &Connection, event: &Event) -> Result<()> {
     Ok(())
 }
 
+pub fn apply_quarantine_resolved(conn: &Connection, event: &Event) -> Result<()> {
+    let p: crate::events::payloads::DeviceQuarantineResolvedPayload =
+        serde_json::from_value(event.payload.clone()).map_err(|e| {
+            Error::msg(format!(
+                "Esquema inválido para device.quarantine_resolved: {e}"
+            ))
+        })?;
+
+    let note = p.resolution_note.as_deref().unwrap_or("");
+    let actor_id = if event.actor_id.is_empty() {
+        &event.device_id
+    } else {
+        &event.actor_id
+    };
+
+    conn.execute(
+        "INSERT OR IGNORE INTO quarantine_resolutions
+            (quarantine_id, device_id, action, resolution_note, resolved_by, hlc, created_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+        params![
+            p.quarantine_id,
+            event.device_id,
+            p.action,
+            note,
+            actor_id,
+            event.hlc,
+            event.created_at,
+        ],
+    )?;
+
+    let new_status = if p.action == "apply" {
+        "accepted"
+    } else {
+        "rejected"
+    };
+    conn.execute(
+        "UPDATE quarantine SET status = ?1, resolution_note = ?2 WHERE quarantine_id = ?3",
+        params![new_status, note, p.quarantine_id],
+    )?;
+
+    if p.action == "apply" {
+        let already_in_events: bool = conn
+            .query_row(
+                "SELECT 1 FROM events WHERE id = ?1",
+                params![p.quarantine_id],
+                |_| Ok(true),
+            )
+            .optional()?
+            .unwrap_or(false);
+
+        if !already_in_events {
+            let event_json: Option<String> = conn
+                .query_row(
+                    "SELECT event_json FROM quarantine WHERE quarantine_id = ?1",
+                    params![p.quarantine_id],
+                    |r| r.get(0),
+                )
+                .optional()?;
+
+            if let Some(json_str) = event_json {
+                if !json_str.is_empty() {
+                    if let Ok(target_event) = serde_json::from_str::<Event>(&json_str) {
+                        crate::projections::apply(conn, &target_event)?;
+                    }
+                }
+            }
+        }
+    }
+
+    Ok(())
+}
+
 pub fn apply_setting_updated(conn: &Connection, event: &Event) -> Result<()> {
     let p = &event.payload;
     let key = p

@@ -6,6 +6,7 @@ pub mod cash;
 pub mod catalog;
 pub mod credits;
 pub mod customers;
+pub mod devices;
 pub mod expenses;
 pub mod loans;
 pub mod orders;
@@ -25,6 +26,7 @@ pub use catalog::{
 };
 pub use credits::{credit_detail, credit_totals, list_credits};
 pub use customers::{credit_aging, customer_statement, list_customers};
+pub use devices::{is_device_revoked, list_quarantine, QuarantineRow};
 pub use expenses::{list_expenses, month_summary, totals_by_category};
 pub use loans::{list_loans, loan_detail, loan_status, loan_totals};
 pub use orders::{get_order, list_orders, list_orders_due_today};

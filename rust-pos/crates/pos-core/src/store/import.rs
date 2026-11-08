@@ -51,9 +51,21 @@ impl Store {
             }
 
             if check_prev_hash_mismatch(&tx, event, events)? {
-                quarantine_event(&tx, event, now, "hash_chain_broken")?;
-                report.quarantined += 1;
-                continue;
+                let accepted = tx
+                    .query_row(
+                        "SELECT 1 FROM quarantine_resolutions WHERE quarantine_id = ?1 AND action = 'apply'
+                         UNION
+                         SELECT 1 FROM quarantine WHERE quarantine_id = ?1 AND status = 'accepted'",
+                        params![event.id],
+                        |_| Ok(true),
+                    )
+                    .optional()?
+                    .unwrap_or(false);
+                if !accepted {
+                    quarantine_event(&tx, event, now, "hash_chain_broken")?;
+                    report.quarantined += 1;
+                    continue;
+                }
             }
 
             match check_sequence(&tx, event, now)? {
@@ -108,7 +120,9 @@ fn verify_batch_integrity(events: &[Event]) -> Result<()> {
 fn must_quarantine(tx: &rusqlite::Transaction<'_>, event: &Event) -> Result<bool> {
     let accepted = tx
         .query_row(
-            "SELECT 1 FROM quarantine WHERE quarantine_id = ?1 AND status = 'accepted'",
+            "SELECT 1 FROM quarantine_resolutions WHERE quarantine_id = ?1 AND action = 'apply'
+             UNION
+             SELECT 1 FROM quarantine WHERE quarantine_id = ?1 AND status = 'accepted'",
             params![event.id],
             |_| Ok(true),
         )
@@ -134,8 +148,8 @@ fn quarantine_event(
     let event_json = serde_json::to_string(event)?;
     tx.execute(
         "INSERT OR IGNORE INTO quarantine
-            (quarantine_id, device_id, reason, quarantined_at, status, resolution_note)
-         VALUES (?1, ?2, ?3, ?4, 'quarantined', ?5)",
+            (quarantine_id, device_id, reason, quarantined_at, status, resolution_note, event_json)
+         VALUES (?1, ?2, ?3, ?4, 'quarantined', '', ?5)",
         params![event.id, event.device_id, reason, now, event_json],
     )?;
     Ok(())

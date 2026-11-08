@@ -90,6 +90,7 @@ fn tablas_v2_fueron_creadas_correctamente() {
         "code_conflict_resolutions",
         "session_ends",
         "user_fields_hlc",
+        "quarantine_resolutions",
     ];
 
     for table in tables {
