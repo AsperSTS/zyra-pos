@@ -8,6 +8,7 @@ pub mod cash;
 pub mod catalog;
 pub mod customers;
 pub mod drive;
+pub mod import_table;
 pub mod pairing;
 pub mod printing;
 pub mod sales;
@@ -140,6 +141,8 @@ pub fn register() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static
         sync::sync_now,
         sync::trigger_sync_all,
         system::export_backup,
+        import_table::import_table_preview,
+        import_table::import_table_apply,
         analytics::dashboard,
         analytics::insights,
         analytics::seasons,

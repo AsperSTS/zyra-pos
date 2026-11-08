@@ -32,6 +32,32 @@ import type { DashboardData } from "./bindings/DashboardData";
 import type { Insight } from "./bindings/Insight";
 import type { SeasonProfile } from "./bindings/SeasonProfile";
 
+export type ImportKind = "catalog" | "customers";
+
+export interface ImportTableInput {
+  fileBase64: string;
+  fileName: string;
+  kind: ImportKind;
+  mapping?: Record<string, number>;
+}
+
+export interface ImportRowError {
+  line: number;
+  message: string;
+}
+
+export interface ImportTablePreview {
+  headers: string[];
+  mapping: Record<string, number>;
+  preview: { total: number; valid: unknown[]; errors: ImportRowError[] };
+}
+
+export interface ImportTableReport {
+  created: number;
+  updated: number;
+  failed: ImportRowError[];
+}
+
 export type DriveFrequency = "daily" | "weekly" | "monthly";
 
 export interface DriveStatus {
@@ -505,6 +531,10 @@ export const api = {
   seasons: () => call<SeasonProfile>("seasons"),
 
   seedDemoYear: () => call<{ sales: number; restocks: number; expenses: number }>("seed_demo_year"),
+
+  importTablePreview: (input: ImportTableInput) => call<ImportTablePreview>("import_table_preview", { input }),
+
+  importTableApply: (input: ImportTableInput) => call<ImportTableReport>("import_table_apply", { input }),
 
   exportBackup: () => call<{ path: string }>("export_backup"),
 

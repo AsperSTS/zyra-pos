@@ -2,6 +2,7 @@
 
 pub mod eleventa;
 pub mod fdb;
+pub mod tabular;
 
 pub use eleventa::{
     import_eleventa, import_eleventa_into_store, import_eleventa_progress, Control, ImportReport,
