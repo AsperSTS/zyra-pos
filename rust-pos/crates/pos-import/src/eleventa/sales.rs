@@ -170,28 +170,36 @@ fn build_completed_payload(
         .unwrap_or(0);
     let change = if payment > total { payment - total } else { 0 };
 
+    let nota = pos_core::text::clean(&s.notes);
+    let sale = serde_json::json!({
+        "id": sid,
+        "folio": s.folio.to_string(),
+        "sale_number": s.folio,
+        "cash_session_id": null,
+        "customer_id": null,
+        "order_id": null,
+        "subtotal_cents": total,
+        "discount_cents": 0,
+        "total_cents": total,
+        "paid_cents": payment,
+        "change_cents": change,
+        "payment_method": "efectivo",
+        "note": if s.notes.trim().is_empty() { String::new() } else { nota },
+        "status": "cerrada",
+    });
+    let pago = SalePaymentPayload {
+        method: "efectivo".into(),
+        amount: Cents(payment),
+        reference: None,
+    };
     let payload = SaleCompletedPayload {
-        sale_id: sid.clone(),
-        sale_number: s.folio,
-        folio: s.folio.to_string(),
-        cash_session_id: None,
-        customer_id: None,
-        order_id: None,
-        payments: vec![SalePaymentPayload {
-            method: "efectivo".into(),
-            amount: Cents(payment),
-            reference: None,
-        }],
-        cash_received: Cents(payment),
-        change: Cents(change),
-        discount: Cents(0),
-        total: Cents(total),
-        note: if s.notes.trim().is_empty() {
-            None
-        } else {
-            Some(pos_core::text::clean(&s.notes))
-        },
-        items,
+        sale,
+        items: items
+            .iter()
+            .map(serde_json::to_value)
+            .collect::<std::result::Result<Vec<_>, _>>()
+            .map_err(fail)?,
+        payments: vec![serde_json::to_value(&pago).map_err(fail)?],
     };
     Ok((sid, payload))
 }
