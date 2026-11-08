@@ -28,6 +28,7 @@ fn make_state(name: &str, port: u16, seed: bool) -> Arc<AppState> {
         online: Mutex::new(Default::default()),
         sync_failures: Mutex::new(Default::default()),
         current_actor: Mutex::new(Some(Actor::system())),
+        sensor: OnceLock::new(),
     });
     let served = state.clone();
     std::thread::spawn(move || {

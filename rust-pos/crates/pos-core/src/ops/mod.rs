@@ -60,4 +60,7 @@ pub use stock::{
     LossStockInput, ReceiveStockInput,
 };
 pub use units::{create_unit, CreateUnitInput};
-pub use users::{change_pin, create_user, login, set_user_active, setup_initial_owner, step_up};
+pub use users::{
+    change_pin, create_user, login, login_with_sensor, set_user_active, setup_initial_owner,
+    step_up,
+};

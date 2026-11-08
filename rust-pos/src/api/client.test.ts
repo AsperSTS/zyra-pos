@@ -1,5 +1,5 @@
 import { describe, expect, it, vi, beforeEach } from "vitest";
-import { AppError, call, onSessionExpired } from "./client";
+import { AppError, call, onSessionExpired, setStepUpHandler } from "./client";
 import { invoke } from "@tauri-apps/api/core";
 
 vi.mock("@tauri-apps/api/core", () => ({
@@ -94,5 +94,47 @@ describe("API client y AppError (T3.2)", () => {
     await expect(call("create_sale")).rejects.toBeInstanceOf(AppError);
     expect(aviso).not.toHaveBeenCalled();
     baja();
+  });
+
+  it("al pedir reautenticación (R60) espera el PIN y reintenta la acción una vez", async () => {
+    const pide = vi.fn().mockResolvedValue(true);
+    setStepUpHandler(pide);
+    vi.mocked(invoke)
+      .mockRejectedValueOnce({ code: "step_up_required", message: "Operación riesgosa: reautenticación con PIN requerida." })
+      .mockResolvedValueOnce({ ok: true });
+    await expect(call("cancel_sale", { id: "v1" })).resolves.toEqual({ ok: true });
+    expect(pide).toHaveBeenCalledTimes(1);
+    expect(invoke).toHaveBeenCalledTimes(2);
+    setStepUpHandler(null);
+  });
+
+  it("si el usuario cancela la reautenticación, el error llega a la pantalla y no se reintenta", async () => {
+    setStepUpHandler(vi.fn().mockResolvedValue(false));
+    vi.mocked(invoke).mockRejectedValueOnce({ code: "step_up_required", message: "reautenticación requerida" });
+    await expect(call("cancel_sale")).rejects.toMatchObject({ code: "step_up_required" });
+    expect(invoke).toHaveBeenCalledTimes(1);
+    setStepUpHandler(null);
+  });
+
+  it("si tras reautenticar la acción vuelve a fallar, no entra en un ciclo de PIN", async () => {
+    const pide = vi.fn().mockResolvedValue(true);
+    setStepUpHandler(pide);
+    vi.mocked(invoke)
+      .mockRejectedValueOnce({ code: "step_up_required", message: "reautenticación requerida" })
+      .mockRejectedValueOnce({ code: "step_up_required", message: "reautenticación requerida" });
+    await expect(call("cancel_sale")).rejects.toMatchObject({ code: "step_up_required" });
+    expect(pide).toHaveBeenCalledTimes(1);
+    setStepUpHandler(null);
+  });
+
+  it("un texto de reautenticación sin código también se reconoce, pero un PIN incorrecto no la dispara", async () => {
+    const pide = vi.fn().mockResolvedValue(false);
+    setStepUpHandler(pide);
+    vi.mocked(invoke).mockRejectedValueOnce("reautenticación requerida");
+    await expect(call("cancel_sale")).rejects.toMatchObject({ code: "step_up_required" });
+    vi.mocked(invoke).mockRejectedValueOnce("PIN incorrecto.");
+    await expect(call("change_pin")).rejects.not.toMatchObject({ code: "step_up_required" });
+    expect(pide).toHaveBeenCalledTimes(1);
+    setStepUpHandler(null);
   });
 });

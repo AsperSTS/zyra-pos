@@ -53,51 +53,25 @@ pub(crate) fn login(
     username: String,
     pin: String,
 ) -> Result<dto::AuthUser, AppError> {
-    let store = state
-        .store
-        .lock()
-        .map_err(|e| AppError::internal(e.to_string()))?;
-    let now = pos_core::now_ms();
-    pos_core::auth::ensure_login_attempts_table(&store.conn)?;
+    let mut store = lock(&state.store);
+    let device_id = store.device_id.clone();
+    // El núcleo aplica el bloqueo por intentos (R50), no revela si el usuario existe y deja el evento de sesión (R64).
+    let actor = ops::login(&mut store, &username, &pin, &device_id)?;
+    open_session(&state, &store, actor)
+}
 
-    // R50: verificar bloqueo por intentos fallidos
-    let failures = pos_core::auth::recent_failures(&store.conn, &username, now)?;
-    if failures >= 5 {
-        return Err(AppError::new(
-            "account_locked",
-            "Cuenta bloqueada temporalmente por 5 intentos fallidos. Espere 5 minutos.",
-        ));
-    }
-
-    let user = queries::get_user_by_username(&store.conn, &username)?
-        .or_else(|| {
-            queries::get_user_by_id(&store.conn, &username)
-                .ok()
-                .flatten()
-        })
+/// Deja la sesión abierta en esta terminal y devuelve el usuario para la interfaz.
+/// La comparten el PIN y el sensor; entrar cuenta como reautenticación reciente (R60).
+pub(crate) fn open_session(
+    state: &AppState,
+    store: &Store,
+    actor: Actor,
+) -> Result<dto::AuthUser, AppError> {
+    let user = queries::get_user_by_id(&store.conn, &actor.user_id)?
         .ok_or_else(|| AppError::new("user_not_found", "Usuario no encontrado."))?;
-
-    if !user.active {
-        return Err(AppError::new(
-            "account_inactive",
-            "La cuenta se encuentra inactiva.",
-        ));
-    }
-
-    if !pos_core::auth::verify_pin(&pin, &user.pin_hash) {
-        let _ = pos_core::auth::record_login_attempt(&store.conn, &user.username, false, now);
-        return Err(AppError::new("invalid_pin", "PIN incorrecto."));
-    }
-
-    let _ = pos_core::auth::record_login_attempt(&store.conn, &user.username, true, now);
-    // Un rol desconocido se trata como cajero: el de menos permisos.
-    let role = user
-        .role
-        .parse::<pos_core::auth::Role>()
-        .unwrap_or(pos_core::auth::Role::Cashier);
-    let actor = Actor::new(&user.id, &user.name, role, now).with_step_up(now);
-    *lock(&state.current_actor) = Some(actor);
-
+    // Entrar con PIN reinicia la cuenta de fallos del sensor (R59).
+    pos_core::biometric::reset_failures(store, &user.id)?;
+    *lock(&state.current_actor) = Some(actor.with_step_up(pos_core::now_ms()));
     Ok(dto::AuthUser::new(
         user.id,
         user.name,

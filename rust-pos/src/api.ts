@@ -109,6 +109,13 @@ export type CustomerInput = {
 
 export { AppError };
 
+/** Si el teléfono tiene sensor, si el usuario lo activó aquí y si el sensor quedó bloqueado por fallos. */
+export interface BiometricStatus {
+  available: boolean;
+  enabled: boolean;
+  locked: boolean;
+}
+
 /** Una caja abierta, tal como la devuelve `combined_cash_status`. */
 export interface CashBox {
   device_id: string;
@@ -200,6 +207,13 @@ export const api = {
   currentSession: () => call<AuthUser | null>("current_session"),
 
   reauthStepUp: (pin: string) => call<void>("reauth_step_up", { pin }),
+
+  // Huella y rostro (R59-R61). El sensor lo valida el sistema operativo desde Rust.
+  biometricStatus: (userId: string) => call<BiometricStatus>("biometric_status", { userId }),
+  enableBiometric: (pin: string) => call<void>("enable_biometric", { pin }),
+  disableBiometric: () => call<void>("disable_biometric"),
+  loginBiometric: (userId: string) => call<AuthUser>("login_biometric", { userId }),
+  reauthBiometric: () => call<void>("reauth_biometric"),
 
   bootstrap: () => call<Bootstrap>("bootstrap"),
 

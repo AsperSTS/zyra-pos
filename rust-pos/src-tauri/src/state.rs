@@ -9,6 +9,7 @@ use pos_core::{Actor, Store};
 use tauri::Emitter;
 
 use crate::security::{PendingPairing, ReplayGuard};
+use crate::sensor::{Sensor, SinSensor};
 
 /// Estado de la conexión con los demás equipos (semáforo de la interfaz).
 #[derive(Clone, Debug, PartialEq, serde::Serialize)]
@@ -40,9 +41,16 @@ pub struct AppState {
     pub sync_failures: Mutex<std::collections::HashMap<String, u32>>,
     /// Usuario / actor autenticado actualmente en la terminal.
     pub current_actor: Mutex<Option<Actor>>,
+    /// Sensor biométrico. Se fija en `setup` solo en el teléfono; sin él se usa `SinSensor`.
+    pub sensor: OnceLock<Box<dyn Sensor>>,
 }
 
 impl AppState {
+    /// El sensor de este equipo (o uno que nunca está disponible).
+    pub fn sensor(&self) -> &dyn Sensor {
+        self.sensor.get().map(|b| b.as_ref()).unwrap_or(&SinSensor)
+    }
+
     /// Estado inicial: sin emparejamiento en curso, semáforo desconectado y nadie autenticado.
     pub fn new(store: Store, data_dir: PathBuf, port: u16, trigger: Sender<SyncTrigger>) -> Self {
         Self {
@@ -60,6 +68,7 @@ impl AppState {
             online: Mutex::new(Default::default()),
             sync_failures: Mutex::new(Default::default()),
             current_actor: Mutex::new(None),
+            sensor: OnceLock::new(),
         }
     }
 }

@@ -11,6 +11,7 @@ import { RevokeDeviceModal } from "./RevokeDeviceModal";
 import { QuarantineModal } from "./QuarantineModal";
 import { PairModal } from "./PairModal";
 import { CompatModal } from "./CompatModal";
+import { BiometricCard } from "./BiometricCard";
 import { PrinterSettingsCard } from "./PrinterSettingsCard";
 import { Button, Card, Field, Input, Modal, useToast } from "../../components/ui";
 
@@ -194,6 +195,7 @@ export function SettingsScreen({ reload }: { reload: () => Promise<void> }) {
         </Card>
 
         {/* Configuración de impresora térmica */}
+        <BiometricCard />
         <PrinterSettingsCard />
 
         {/* Respaldo y Base de Datos */}

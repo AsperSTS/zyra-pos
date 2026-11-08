@@ -9,6 +9,7 @@ mod link;
 mod peers;
 pub mod printer;
 mod security;
+pub mod sensor;
 mod server;
 mod state;
 pub mod sync;
@@ -18,10 +19,13 @@ pub use sync::*;
 use std::path::PathBuf;
 use std::sync::mpsc::{self};
 use std::sync::Arc;
+#[cfg(desktop)]
 use std::time::Duration;
 
 use peers::paired_peer_ids;
-use pos_core::{seed, Store};
+#[cfg(desktop)]
+use pos_core::seed;
+use pos_core::Store;
 pub use state::{lock, notify_data_changed, AppState, SyncTrigger};
 use tauri::Manager;
 
@@ -116,6 +120,10 @@ fn setup_app(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     let announcement = start_discovery(&store, port, &sync_tx);
     let state = Arc::new(AppState::new(store, data_dir, port, sync_tx.clone()));
     let _ = state.app.set(app.handle().clone());
+    #[cfg(mobile)]
+    let _ = state.sensor.set(Box::new(sensor::SensorMovil {
+        app: app.handle().clone(),
+    }));
     app.manage(state.clone());
     let (idle, detail) = idle_link(&state);
     link::set_link(&state, idle, &detail);
@@ -133,6 +141,9 @@ fn setup_app(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let builder = tauri::Builder::default().plugin(tauri_plugin_opener::init());
+    // Huella y rostro: solo en el teléfono.
+    #[cfg(mobile)]
+    let builder = builder.plugin(tauri_plugin_biometric::init());
     // Notificaciones del sistema solo en escritorio: iOS no las usa aquí.
     #[cfg(desktop)]
     let builder = builder.plugin(tauri_plugin_notification::init());

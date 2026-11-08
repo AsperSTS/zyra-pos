@@ -1,36 +1,33 @@
 import { useCallback, useEffect, useState } from "react";
 import { Delete, Fingerprint, Lock, LogIn, ShieldAlert, User } from "lucide-react";
-import { api, AppError } from "../../api";
+import { api, AppError, type BiometricStatus } from "../../api";
 import type { AuthUser } from "../../bindings";
 import { Badge, Button, Spinner, cn } from "../../components/ui";
 import { useAuth } from "./AuthContext";
-import {
-  authenticateBiometric,
-  checkBiometricSupport,
-  isBiometricEnabled,
-  setBiometricEnabled,
-} from "../../lib/biometric";
 
 export function LoginScreen() {
-  const { login } = useAuth();
+  const { login, loginBiometric } = useAuth();
   const [users, setUsers] = useState<AuthUser[]>([]);
   const [selectedUser, setSelectedUser] = useState<AuthUser | null>(null);
   const [pin, setPin] = useState("");
   const [error, setError] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [loadingUsers, setLoadingUsers] = useState(true);
-  const [bioAvailable, setBioAvailable] = useState(false);
+  const [bio, setBio] = useState<BiometricStatus | null>(null);
   const [enableBioCheckbox, setEnableBioCheckbox] = useState(false);
 
-  useEffect(() => {
-    void checkBiometricSupport().then(setBioAvailable);
+  const refreshBio = useCallback(async (userId: string) => {
+    try {
+      setBio(await api.biometricStatus(userId));
+    } catch {
+      setBio(null);
+    }
   }, []);
 
   useEffect(() => {
-    if (selectedUser) {
-      setEnableBioCheckbox(isBiometricEnabled(selectedUser.id));
-    }
-  }, [selectedUser]);
+    setEnableBioCheckbox(false);
+    if (selectedUser) void refreshBio(selectedUser.id);
+  }, [selectedUser, refreshBio]);
 
   const loadUsers = useCallback(async () => {
     try {
@@ -53,9 +50,11 @@ export function LoginScreen() {
   const handleBiometricAuth = async () => {
     if (!selectedUser) return;
     setError("");
-    const res = await authenticateBiometric(selectedUser.id, "Acceso a terminal");
-    if (res.error) {
-      setError(res.error);
+    try {
+      await loginBiometric(selectedUser.id);
+    } catch (err) {
+      setError(err instanceof AppError ? err.message : "No se pudo usar la huella. Use su PIN.");
+      void refreshBio(selectedUser.id);
     }
   };
 
@@ -90,8 +89,9 @@ export function LoginScreen() {
     setError("");
     try {
       await login(selectedUser.username, pin);
-      if (selectedUser) {
-        setBiometricEnabled(selectedUser.id, enableBioCheckbox);
+      // El atajo se activa con el PIN recién escrito y una lectura del sensor (R61).
+      if (enableBioCheckbox && bio?.available && !bio.enabled) {
+        await api.enableBiometric(pin).catch(() => undefined);
       }
     } catch (err) {
       if (err instanceof AppError) {
@@ -103,7 +103,7 @@ export function LoginScreen() {
     } finally {
       setSubmitting(false);
     }
-  }, [selectedUser, pin, login]);
+  }, [selectedUser, pin, login, enableBioCheckbox, bio]);
 
   // Soporte directo para teclado físico
   useEffect(() => {
@@ -233,7 +233,7 @@ export function LoginScreen() {
         </div>
 
         <div className="mt-4 flex flex-col gap-2">
-          {selectedUser && isBiometricEnabled(selectedUser.id) && (
+          {selectedUser && bio?.available && bio.enabled && !bio.locked && (
             <Button
               type="button"
               variant="secondary"
@@ -252,23 +252,23 @@ export function LoginScreen() {
             {submitting ? <Spinner /> : <LogIn size={18} />} Entrar
           </Button>
 
-          {/* Opción de huella si está habilitada (T4.6) */}
-          {selectedUser && (isBiometricEnabled(selectedUser.id) || bioAvailable) && (
-            <label className="flex items-center justify-center gap-2 pt-2 text-xs text-muted cursor-pointer">
+          {/* Activar la huella: solo en el teléfono y después de entrar con PIN (T4.6, R61) */}
+          {selectedUser && bio?.available && !bio.enabled && (
+            <label className="flex cursor-pointer items-center justify-center gap-2 pt-2 text-xs text-muted">
               <input
                 type="checkbox"
                 checked={enableBioCheckbox}
-                onChange={(e) => {
-                  setEnableBioCheckbox(e.target.checked);
-                  if (selectedUser) {
-                    setBiometricEnabled(selectedUser.id, e.target.checked);
-                  }
-                }}
+                onChange={(e) => setEnableBioCheckbox(e.target.checked)}
                 className="rounded border-line bg-card text-lime focus:ring-0"
               />
               <Fingerprint size={14} className="text-lime" />
-              <span>Usar huella para entrar en este equipo</span>
+              <span>Usar huella para entrar en este teléfono</span>
             </label>
+          )}
+          {selectedUser && bio?.available && bio.enabled && bio.locked && (
+            <p className="pt-1 text-center text-xs text-muted">
+              La huella se bloqueó por fallos. Entre con su PIN para volver a usarla.
+            </p>
           )}
         </div>
       </div>

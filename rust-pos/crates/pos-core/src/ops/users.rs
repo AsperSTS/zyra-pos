@@ -281,7 +281,29 @@ pub fn login(store: &mut Store, username: &str, pin: &str, device_id: &str) -> R
     };
 
     auth::clear_failures(&store.conn, &uname)?;
+    start_session(store, u, device_id, "pin")
+}
 
+/// Inicio de sesión con el sensor del teléfono (R59–R61). Quien llama ya verificó el sensor con el sistema
+/// operativo; aquí se comprueba que el atajo esté activo en este equipo y que la cuenta siga activa.
+pub fn login_with_sensor(store: &mut Store, user_id: &str, device_id: &str) -> Result<Actor> {
+    crate::biometric::ensure_can_try(store, user_id)?;
+    let user = user_queries::get_user_by_id(&store.conn, user_id)?
+        .filter(|u| u.active)
+        .ok_or_else(|| CoreError::Auth("Usuario o PIN incorrectos.".into()))?;
+    let actor = start_session(store, user, device_id, "sensor")?;
+    crate::biometric::reset_failures(store, &actor.user_id)?;
+    Ok(actor)
+}
+
+/// Emite `auth.session_started` (R64) y arma el actor. `method` deja constancia de cómo entró: PIN o sensor.
+fn start_session(
+    store: &mut Store,
+    u: user_queries::UserRow,
+    device_id: &str,
+    method: &str,
+) -> Result<Actor> {
+    let now = now_ms();
     let role = u.role.parse::<Role>().unwrap_or(Role::Cashier);
     let session_id = Uuid::now_v7().to_string();
 
@@ -294,12 +316,12 @@ pub fn login(store: &mut Store, username: &str, pin: &str, device_id: &str) -> R
                 "user_id": u.id,
                 "device_id": device_id,
                 "started_at": now,
+                "method": method,
             }),
         }],
     )?;
 
-    let actor = Actor::new(u.id, u.name, role, now);
-    Ok(actor)
+    Ok(Actor::new(u.id, u.name, role, now))
 }
 
 /// Reautenticación para operaciones riesgosas (R60).

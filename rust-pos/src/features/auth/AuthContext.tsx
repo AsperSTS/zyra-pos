@@ -17,6 +17,7 @@ interface AuthContextValue {
   loading: boolean;
   error: string;
   login: (username: string, pin: string) => Promise<AuthUser>;
+  loginBiometric: (userId: string) => Promise<AuthUser>;
   logout: () => Promise<void>;
   completeSetup: (input: SetupBusinessInput) => Promise<AuthUser>;
   refreshSession: () => Promise<void>;
@@ -99,6 +100,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     [resetTimer],
   );
 
+  const loginBiometric = useCallback(
+    async (userId: string) => {
+      setError("");
+      const logged = await api.loginBiometric(userId);
+      setUser(logged);
+      resetTimer();
+      return logged;
+    },
+    [resetTimer],
+  );
+
   const logout = useCallback(async () => {
     try {
       await api.logout();
@@ -128,6 +140,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         loading,
         error,
         login,
+        loginBiometric,
         logout,
         completeSetup,
         refreshSession,

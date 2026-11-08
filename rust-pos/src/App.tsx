@@ -18,7 +18,7 @@ import { ToastProvider, Badge, Button, Spinner, cn } from "./components/ui";
 import { ActivityToasts } from "./components/Activity";
 import { LinkBar } from "./features/link";
 import { listen } from "@tauri-apps/api/event";
-import { useAuth, LoginScreen, SetupWizard } from "./features/auth";
+import { useAuth, LoginScreen, SetupWizard, StepUpHost } from "./features/auth";
 import { SellScreen } from "./features/sell";
 import { InventoryScreen } from "./features/inventory";
 import { CustomersScreen } from "./features/customers";
@@ -165,6 +165,7 @@ export default function App() {
   return (
     <ToastProvider>
       <ActivityToasts />
+      <StepUpHost />
       <div className="flex h-full bg-ink text-paper">
         {/* Navegación de escritorio */}
         <aside className="hidden w-[220px] shrink-0 flex-col border-r border-line bg-surface md:flex">

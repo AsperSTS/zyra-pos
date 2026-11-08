@@ -2,6 +2,7 @@
 //! llama a `pos-core` y mapea el error; las reglas de negocio viven en el núcleo.
 
 pub mod auth;
+pub mod biometric;
 pub mod cash;
 pub mod catalog;
 pub mod customers;
@@ -69,6 +70,11 @@ pub fn register() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static
         auth::logout,
         auth::current_session,
         auth::reauth_step_up,
+        biometric::biometric_status,
+        biometric::enable_biometric,
+        biometric::disable_biometric,
+        biometric::login_biometric,
+        biometric::reauth_biometric,
         catalog::list_products,
         catalog::find_product,
         catalog::matches_by_code,
@@ -265,6 +271,9 @@ mod tests {
         "current_session",
         // Valida la sesión por su cuenta (necesita el actor para renovar el paso de PIN).
         "reauth_step_up",
+        // Antes del PIN la pantalla de acceso pregunta si hay sensor; el sensor mismo valida (R59–R61).
+        "biometric_status",
+        "login_biometric",
         // Un teléfono nuevo se empareja antes de tener usuarios; la clave sale del QR del otro equipo.
         "pair_with",
         // No leen ni escriben datos del negocio.
@@ -280,6 +289,7 @@ mod tests {
     fn todo_comando_exige_sesion_o_esta_en_la_lista_de_excepciones() {
         let fuentes = [
             include_str!("auth.rs"),
+            include_str!("biometric.rs"),
             include_str!("cash.rs"),
             include_str!("catalog.rs"),
             include_str!("customers.rs"),
