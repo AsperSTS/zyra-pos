@@ -82,6 +82,20 @@ pub fn upcast(kind: &str, _schema_ver: i32, payload: Value) -> Value {
             mapa.entry("cash_session_id").or_insert(Value::Null);
         }
         "auth.session_started" => por_defecto(&mut mapa, "method", Value::from("pin")),
+        "customer.upsert" | "customer.upserted" => {
+            if let Some(Value::Object(c)) = mapa.remove("customer") {
+                for (k, v) in c {
+                    if k == "id" {
+                        mapa.insert("customer_id".into(), v);
+                    } else {
+                        mapa.insert(k, v);
+                    }
+                }
+            }
+            renombrar(&mut mapa, "id", "customer_id");
+            por_defecto(&mut mapa, "credit_limit_cents", Value::from(0));
+            por_defecto(&mut mapa, "has_credit", Value::from(false));
+        }
         _ => {}
     }
     Value::Object(mapa)

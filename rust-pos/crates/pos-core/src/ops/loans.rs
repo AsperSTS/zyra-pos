@@ -1,4 +1,6 @@
 //! Operaciones de créditos, préstamos y clientes (R24, R40–R46).
+//!
+//! Submodulo en proceso de unificación con `ops::credits` (B25, TS.1).
 
 use rusqlite::{params, OptionalExtension};
 use serde::Deserialize;
@@ -7,8 +9,12 @@ use uuid::Uuid;
 
 use crate::auth::{self, Actor, Permission};
 use crate::error::{CoreError, Result};
+use crate::events::payloads::{
+    CustomerUpsertedPayload, LoanGrantedPayload, LoanPaymentPayload, PaymentReceivedPayload,
+};
 use crate::events::{EventKind, NewEvent};
-use crate::ops::cash::{cash_effect, open_session};
+use crate::money::Cents;
+use crate::ops::cash::{cash_effect, open_session, CASH_MOVE_IN, CASH_MOVE_OUT};
 use crate::store::Store;
 
 #[derive(Debug, Default, Deserialize)]
@@ -35,22 +41,24 @@ pub fn upsert_customer(actor: &Actor, store: &mut Store, input: CustomerInput) -
         return Err(CoreError::msg("El cliente necesita un nombre."));
     }
     let id = input.id.unwrap_or_else(|| Uuid::now_v7().to_string());
-    let customer = json!({
-        "id": id,
-        "name": input.name.trim(),
-        "phone": input.phone.unwrap_or_default(),
-        "note": input.note.unwrap_or_default(),
-        "tax_id": input.tax_id,
-        "tax_name": input.tax_name,
-        "tax_zip": input.tax_zip,
-        "tax_regime": input.tax_regime,
-    });
+    let payload = CustomerUpsertedPayload {
+        customer_id: id.clone(),
+        name: input.name.trim().to_string(),
+        phone: input.phone,
+        credit_limit_cents: Cents(0),
+        has_credit: false,
+        tax_id: input.tax_id,
+        tax_name: input.tax_name,
+        tax_zip: input.tax_zip,
+        tax_regime: input.tax_regime,
+        note: input.note,
+    };
 
     store.emit_batch(
         Some(&actor.user_id),
         vec![NewEvent {
-            kind: EventKind::CustomerUpsert.into(),
-            payload: json!({"customer": customer}),
+            kind: EventKind::CustomerUpserted.into(),
+            payload: serde_json::to_value(payload)?,
         }],
     )?;
 
@@ -84,19 +92,21 @@ pub fn add_payment(
     let open_sess = open_session(store)?;
     let cash_session_id = open_sess.as_ref().map(|(id, _, _)| id.clone());
 
+    let payload = PaymentReceivedPayload {
+        id: payment_id.clone(),
+        customer_id: customer_id.to_string(),
+        sale_id: None,
+        amount_cents: Cents(amount_cents),
+        method: method.to_string(),
+        cash_session_id,
+        note: note.to_string(),
+        created_at: now,
+        device_id: store.device_id.clone(),
+    };
+
     let mut events = vec![NewEvent {
         kind: EventKind::PaymentReceived.into(),
-        payload: json!({
-            "id": payment_id,
-            "customer_id": customer_id,
-            "sale_id": null,
-            "amount_cents": amount_cents,
-            "method": method,
-            "cash_session_id": cash_session_id,
-            "note": note,
-            "created_at": now,
-            "device_id": store.device_id,
-        }),
+        payload: serde_json::to_value(payload)?,
     }];
 
     // R40: Abonos en efectivo entran a la caja solos en la misma transacción
@@ -105,7 +115,7 @@ pub fn add_payment(
             events.push(cash_effect(
                 &session_id,
                 amount_cents,
-                "in",
+                CASH_MOVE_IN,
                 &format!("Abono de cliente: {customer_id}"),
             )?);
         }
@@ -115,6 +125,7 @@ pub fn add_payment(
     Ok(json!({"id": payment_id}))
 }
 
+#[deprecated(note = "Usar ops::credits::create_loan_credit en su lugar")]
 pub fn grant_loan(
     actor: &Actor,
     store: &mut Store,
@@ -152,19 +163,21 @@ pub fn grant_loan(
     let loan_id = Uuid::now_v7().to_string();
     let now = store.clock.now_ms();
 
+    let payload = LoanGrantedPayload {
+        id: loan_id.clone(),
+        customer_id: customer_id.to_string(),
+        amount_cents: Cents(amount_cents),
+        due_at,
+        note: note.to_string(),
+        from_cash,
+        cash_session_id: session.clone(),
+        created_at: now,
+        device_id: store.device_id.clone(),
+    };
+
     let mut events = vec![NewEvent {
         kind: EventKind::LoanGranted.into(),
-        payload: json!({
-            "id": loan_id,
-            "customer_id": customer_id,
-            "amount_cents": amount_cents,
-            "due_at": due_at,
-            "note": note,
-            "from_cash": from_cash,
-            "cash_session_id": session,
-            "created_at": now,
-            "device_id": store.device_id,
-        }),
+        payload: serde_json::to_value(payload)?,
     }];
 
     // R40: Si sale de caja, se emite el movimiento de caja en la misma transacción
@@ -172,7 +185,7 @@ pub fn grant_loan(
         events.push(cash_effect(
             &session_id,
             amount_cents,
-            "out",
+            CASH_MOVE_OUT,
             &format!("Préstamo a {customer_name}"),
         )?);
     }
@@ -181,6 +194,7 @@ pub fn grant_loan(
     Ok(json!({"id": loan_id}))
 }
 
+#[deprecated(note = "Usar ops::credits::add_credit_payment en su lugar")]
 pub fn add_loan_payment(
     actor: &Actor,
     store: &mut Store,
@@ -231,18 +245,20 @@ pub fn add_loan_payment(
     let payment_id = Uuid::now_v7().to_string();
     let now = store.clock.now_ms();
 
+    let payload = LoanPaymentPayload {
+        id: payment_id.clone(),
+        loan_id: loan_id.to_string(),
+        amount_cents: Cents(amount_cents),
+        method: method.to_string(),
+        note: note.to_string(),
+        cash_session_id: session.clone(),
+        created_at: now,
+        device_id: store.device_id.clone(),
+    };
+
     let mut events = vec![NewEvent {
         kind: EventKind::LoanPayment.into(),
-        payload: json!({
-            "id": payment_id,
-            "loan_id": loan_id,
-            "amount_cents": amount_cents,
-            "method": method,
-            "note": note,
-            "cash_session_id": session,
-            "created_at": now,
-            "device_id": store.device_id,
-        }),
+        payload: serde_json::to_value(payload)?,
     }];
 
     // R40: Si entra a caja, el movimiento se registra en la misma transacción
@@ -250,7 +266,7 @@ pub fn add_loan_payment(
         events.push(cash_effect(
             &session_id,
             amount_cents,
-            "in",
+            CASH_MOVE_IN,
             &format!("Abono de préstamo: {customer_name}"),
         )?);
     }

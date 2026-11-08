@@ -100,6 +100,7 @@ pub(crate) fn loan_totals(state: State<'_, Arc<AppState>>) -> Result<Value, Stri
 }
 
 #[tauri::command]
+#[allow(deprecated)]
 pub(crate) fn grant_loan(
     state: State<'_, Arc<AppState>>,
     input: LoanInput,
@@ -117,6 +118,7 @@ pub(crate) fn grant_loan(
 }
 
 #[tauri::command]
+#[allow(deprecated)]
 pub(crate) fn add_loan_payment(
     state: State<'_, Arc<AppState>>,
     input: LoanPaymentInput,

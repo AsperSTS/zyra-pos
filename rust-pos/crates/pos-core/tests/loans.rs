@@ -1,3 +1,4 @@
+#![allow(deprecated)]
 //! Préstamos: saldo, abonos, vencimiento, caja y convergencia entre equipos.
 
 use pos_core::now_ms;

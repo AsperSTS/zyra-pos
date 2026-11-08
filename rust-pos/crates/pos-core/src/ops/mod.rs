@@ -38,6 +38,7 @@ pub use devices::{resolve_quarantine, revoke_device};
 pub use expenses::{
     add_expense as record_expense, delete_expense, ExpenseInput, EXPENSE_CATEGORIES,
 };
+#[allow(deprecated)]
 pub use loans::{add_loan_payment, add_payment, grant_loan, upsert_customer, CustomerInput};
 pub use orders::{add_deposit, cancel_order, create_order, deliver_order, mark_ready};
 pub use promotions::{create_promotion, end_promotion, set_customer_price};

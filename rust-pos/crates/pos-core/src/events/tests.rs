@@ -355,6 +355,7 @@ fn ida_y_vuelta_json_clientes_y_credito() {
         tax_name: Some("MARIA LOPEZ".into()),
         tax_zip: Some("44100".into()),
         tax_regime: Some("612".into()),
+        note: Some("Cliente frecuente".into()),
     };
     let s1 = serde_json::to_string(&p1).unwrap();
     let d1: CustomerUpsertedPayload = serde_json::from_str(&s1).unwrap();
@@ -404,6 +405,50 @@ fn ida_y_vuelta_json_clientes_y_credito() {
     let s4 = serde_json::to_string(&p4).unwrap();
     let d4: CreditAdjustedPayload = serde_json::from_str(&s4).unwrap();
     assert_eq!(p4, d4);
+
+    let p5 = PaymentReceivedPayload {
+        id: "pay_legacy_1".into(),
+        customer_id: "c_1".into(),
+        sale_id: None,
+        amount_cents: Cents(2000),
+        method: "efectivo".into(),
+        cash_session_id: Some("ses_1".into()),
+        note: "Abono general".into(),
+        created_at: 1700000000000,
+        device_id: "dev_1".into(),
+    };
+    let s5 = serde_json::to_string(&p5).unwrap();
+    let d5: PaymentReceivedPayload = serde_json::from_str(&s5).unwrap();
+    assert_eq!(p5, d5);
+
+    let p6 = LoanGrantedPayload {
+        id: "loan_1".into(),
+        customer_id: "c_1".into(),
+        amount_cents: Cents(50000),
+        due_at: Some(1700100000000),
+        note: "Préstamo personal".into(),
+        from_cash: true,
+        cash_session_id: Some("ses_1".into()),
+        created_at: 1700000000000,
+        device_id: "dev_1".into(),
+    };
+    let s6 = serde_json::to_string(&p6).unwrap();
+    let d6: LoanGrantedPayload = serde_json::from_str(&s6).unwrap();
+    assert_eq!(p6, d6);
+
+    let p7 = LoanPaymentPayload {
+        id: "lp_1".into(),
+        loan_id: "loan_1".into(),
+        amount_cents: Cents(10000),
+        method: "efectivo".into(),
+        note: "Primer abono".into(),
+        cash_session_id: Some("ses_1".into()),
+        created_at: 1700050000000,
+        device_id: "dev_1".into(),
+    };
+    let s7 = serde_json::to_string(&p7).unwrap();
+    let d7: LoanPaymentPayload = serde_json::from_str(&s7).unwrap();
+    assert_eq!(p7, d7);
 }
 
 #[test]

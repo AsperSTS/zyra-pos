@@ -1,3 +1,4 @@
+#![allow(deprecated)]
 //! Prueba de caos: convergencia por propiedades (T1.10, R1–R75).
 //!
 //! Genera múltiples dispositivos independientes ejecutando operaciones aleatorias
