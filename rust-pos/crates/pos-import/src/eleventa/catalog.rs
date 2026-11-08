@@ -210,6 +210,7 @@ fn make_stock_event(pid: &str, initial_stock: i64, cost: Option<i64>) -> Result<
                 supplier: None,
                 reference: Some("Saldo inicial importado".into()),
                 note: Some("Saldo importado de Eleventa".into()),
+                reason: "recepcion".into(),
             })
             .map_err(fail)?,
         );

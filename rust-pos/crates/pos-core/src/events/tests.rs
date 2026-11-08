@@ -193,6 +193,7 @@ fn ida_y_vuelta_json_precios() {
         product_id: "prod_1".into(),
         scheduled_price_cents: Cents(3200),
         effective_at: 1750000000000,
+        threshold_stock_milli: Milli(0),
         apply_mode: "NEW_ONLY".into(),
         reason: None,
     };
@@ -201,7 +202,8 @@ fn ida_y_vuelta_json_precios() {
     assert_eq!(p2, d2);
 
     let p3 = PriceScheduleCancelledPayload {
-        schedule_id: "sch_1".into(),
+        product_id: "prod_1".into(),
+        schedule_id: Some("sch_1".into()),
         reason: Some("Cancelado por gerencia".into()),
     };
     let s3 = serde_json::to_string(&p3).unwrap();
@@ -219,6 +221,7 @@ fn ida_y_vuelta_json_stock() {
         supplier: Some("Distribuidora".into()),
         reference: Some("FAC-123".into()),
         note: None,
+        reason: "compra".into(),
     };
     let s1 = serde_json::to_string(&p1).unwrap();
     let d1: StockReceivedPayload = serde_json::from_str(&s1).unwrap();
@@ -240,7 +243,8 @@ fn ida_y_vuelta_json_stock() {
         product_id: "p_1".into(),
         counted_milli: Milli(8000),
         previous_milli: Milli(10000),
-        note: None,
+        reason: "conteo_fisico".into(),
+        note: String::new(),
     };
     let s3 = serde_json::to_string(&p3).unwrap();
     let d3: StockCountedPayload = serde_json::from_str(&s3).unwrap();

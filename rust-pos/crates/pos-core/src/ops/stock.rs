@@ -6,7 +6,12 @@ use serde_json::{json, Value};
 
 use crate::auth::{self, Actor, Permission};
 use crate::error::{Error as CoreError, Result};
+use crate::events::payloads::{
+    PriceChangedPayload, PriceScheduleCancelledPayload, PriceScheduledPayload, StockCountedPayload,
+    StockLossPayload, StockReceivedPayload,
+};
 use crate::events::EventKind;
+use crate::money::{Cents, Milli};
 use crate::queries::stock::{get_current_stock, get_price_info};
 use crate::store::Store;
 use crate::NewEvent;
@@ -93,43 +98,43 @@ pub fn receive_stock(actor: &Actor, store: &mut Store, input: ReceiveStockInput)
     let move_id = format!("sm_{}", uuid::Uuid::now_v7());
     let mut batch = vec![NewEvent::new(
         EventKind::StockReceived.as_str(),
-        json!({
-            "move_id": move_id,
-            "product_id": input.product_id,
-            "qty_milli": input.qty_milli,
-            "unit_cost_cents": input.unit_cost_cents,
-            "supplier": input.supplier,
-            "reference": input.reference,
-            "note": input.note,
-            "reason": input.reason.unwrap_or_else(|| "compra".into()),
-        }),
+        serde_json::to_value(StockReceivedPayload {
+            move_id,
+            product_id: input.product_id.clone(),
+            qty_milli: Milli(input.qty_milli),
+            unit_cost_cents: input.unit_cost_cents.map(Cents),
+            supplier: input.supplier,
+            reference: input.reference,
+            note: input.note.clone(),
+            reason: input.reason.unwrap_or_else(|| "compra".into()),
+        })?,
     )];
 
     if strategy == "ALL" {
         let new_price = input.new_price_cents.unwrap_or(current_price);
         batch.push(NewEvent::new(
             EventKind::PriceChanged.as_str(),
-            json!({
-                "product_id": input.product_id,
-                "price_cents": new_price,
-                "old_price_cents": current_price,
-                "strategy": "ALL",
-                "reason": input.note.clone().unwrap_or_default(),
-            }),
+            serde_json::to_value(PriceChangedPayload {
+                product_id: input.product_id.clone(),
+                price_cents: Cents(new_price),
+                old_price_cents: Cents(current_price),
+                strategy: "ALL".into(),
+                reason: Some(input.note.clone().unwrap_or_default()),
+            })?,
         ));
     } else if strategy == "NEW_ONLY" {
         let new_price = input.new_price_cents.unwrap_or(current_price);
         batch.push(NewEvent::new(
             EventKind::PriceScheduled.as_str(),
-            json!({
-                "schedule_id": format!("ps_{}", uuid::Uuid::now_v7()),
-                "product_id": input.product_id,
-                "scheduled_price_cents": new_price,
-                "effective_at": stock_before,
-                "threshold_stock_milli": stock_before,
-                "apply_mode": "NEW_ONLY",
-                "reason": input.note.clone().unwrap_or_default(),
-            }),
+            serde_json::to_value(PriceScheduledPayload {
+                schedule_id: format!("ps_{}", uuid::Uuid::now_v7()),
+                product_id: input.product_id.clone(),
+                scheduled_price_cents: Cents(new_price),
+                effective_at: stock_before,
+                threshold_stock_milli: Milli(stock_before),
+                apply_mode: "NEW_ONLY".into(),
+                reason: Some(input.note.clone().unwrap_or_default()),
+            })?,
         ));
     }
 
@@ -172,13 +177,13 @@ pub fn loss_stock(actor: &Actor, store: &mut Store, input: LossStockInput) -> Re
 
     let ev = NewEvent::new(
         EventKind::StockLoss.as_str(),
-        json!({
-            "move_id": format!("sm_{}", uuid::Uuid::now_v7()),
-            "product_id": input.product_id,
-            "qty_milli": input.qty_milli,
-            "reason": reason,
-            "note": input.note,
-        }),
+        serde_json::to_value(StockLossPayload {
+            move_id: format!("sm_{}", uuid::Uuid::now_v7()),
+            product_id: input.product_id.clone(),
+            qty_milli: Milli(input.qty_milli),
+            reason: reason.to_string(),
+            note: input.note,
+        })?,
     );
     store.emit_batch(Some(&actor.user_id), vec![ev])?;
 
@@ -207,14 +212,16 @@ pub fn adjust_stock(actor: &Actor, store: &mut Store, input: AdjustStockInput) -
 
     let ev = NewEvent::new(
         EventKind::StockCounted.as_str(),
-        json!({
-            "move_id": format!("sm_{}", uuid::Uuid::now_v7()),
-            "product_id": input.product_id,
-            "counted_milli": input.counted_milli,
-            "previous_milli": current_stock,
-            "reason": input.reason.unwrap_or_else(|| "conteo_fisico".into()),
-            "note": input.note.unwrap_or_else(|| format!("Conteo físico: {}", input.counted_milli / 1000)),
-        }),
+        serde_json::to_value(StockCountedPayload {
+            move_id: format!("sm_{}", uuid::Uuid::now_v7()),
+            product_id: input.product_id.clone(),
+            counted_milli: Milli(input.counted_milli),
+            previous_milli: Milli(current_stock),
+            reason: input.reason.unwrap_or_else(|| "conteo_fisico".into()),
+            note: input
+                .note
+                .unwrap_or_else(|| format!("Conteo físico: {}", input.counted_milli / 1000)),
+        })?,
     );
     store.emit_batch(Some(&actor.user_id), vec![ev])?;
 
@@ -247,13 +254,13 @@ pub fn change_price(
 
     let ev = NewEvent::new(
         EventKind::PriceChanged.as_str(),
-        json!({
-            "product_id": product_id,
-            "price_cents": new_price_cents,
-            "old_price_cents": old_price,
-            "strategy": strategy,
-            "reason": reason,
-        }),
+        serde_json::to_value(PriceChangedPayload {
+            product_id: product_id.to_string(),
+            price_cents: Cents(new_price_cents),
+            old_price_cents: Cents(old_price),
+            strategy: strategy.to_string(),
+            reason: Some(reason.to_string()),
+        })?,
     );
     store.emit_batch(Some(&actor.user_id), vec![ev])?;
 
@@ -271,10 +278,11 @@ pub fn cancel_pending_price(actor: &Actor, store: &mut Store, product_id: &str) 
 
     let ev = NewEvent::new(
         EventKind::PriceScheduleCancelled.as_str(),
-        json!({
-            "product_id": product_id,
-            "reason": "cancelado por usuario",
-        }),
+        serde_json::to_value(PriceScheduleCancelledPayload {
+            product_id: product_id.to_string(),
+            schedule_id: None,
+            reason: Some("cancelado por usuario".into()),
+        })?,
     );
     store.emit_batch(Some(&actor.user_id), vec![ev])?;
 

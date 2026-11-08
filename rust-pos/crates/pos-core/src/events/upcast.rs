@@ -16,7 +16,14 @@ pub fn upcast(kind: &str, _schema_ver: i32, payload: Value) -> Value {
         return payload;
     };
     match kind {
-        "stock.received" => renombrar(&mut mapa, "delta_milli", "qty_milli"),
+        "stock.received" => {
+            renombrar(&mut mapa, "delta_milli", "qty_milli");
+            por_defecto(&mut mapa, "reason", Value::from("recepcion"));
+        }
+        "stock.counted" => {
+            por_defecto(&mut mapa, "reason", Value::from("conteo"));
+            por_defecto(&mut mapa, "note", Value::from(""));
+        }
         "cash.moved" => renombrar(&mut mapa, "id", "move_id"),
         "expense.recorded" => {
             renombrar(&mut mapa, "id", "expense_id");

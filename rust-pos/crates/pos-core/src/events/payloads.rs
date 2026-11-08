@@ -171,13 +171,15 @@ pub struct PriceScheduledPayload {
     pub product_id: String,
     pub scheduled_price_cents: Cents,
     pub effective_at: i64,
+    pub threshold_stock_milli: Milli,
     pub apply_mode: String, // "NEW_ONLY"
     pub reason: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PriceScheduleCancelledPayload {
-    pub schedule_id: String,
+    pub product_id: String,
+    pub schedule_id: Option<String>,
     pub reason: Option<String>,
 }
 
@@ -194,6 +196,7 @@ pub struct StockReceivedPayload {
     pub supplier: Option<String>,
     pub reference: Option<String>,
     pub note: Option<String>,
+    pub reason: String,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -211,7 +214,8 @@ pub struct StockCountedPayload {
     pub product_id: String,
     pub counted_milli: Milli,
     pub previous_milli: Milli,
-    pub note: Option<String>,
+    pub reason: String,
+    pub note: String,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
