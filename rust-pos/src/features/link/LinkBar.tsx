@@ -16,8 +16,8 @@ import {
   WifiOff,
   type LucideIcon,
 } from "lucide-react";
-import { api } from "../api";
-import { cn } from "./ui";
+import { api } from "../../api";
+import { cn } from "../../components/ui";
 
 export type LinkState =
   | "unpaired"

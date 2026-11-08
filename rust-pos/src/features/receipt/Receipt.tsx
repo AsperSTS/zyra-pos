@@ -1,11 +1,11 @@
 import { useState } from "react";
 import { Copy, DollarSign, MessageCircle, Plus, Printer, RotateCcw, Share2, XCircle } from "lucide-react";
 import { openUrl } from "@tauri-apps/plugin-opener";
-import { api } from "../api";
-import { dateTime, money, paymentLabel, qty } from "../lib/format";
-import type { Customer, SaleDetail } from "../bindings";
-import { RefundModal } from "../features/returns";
-import { Button, Modal, useToast } from "./ui";
+import { api } from "../../api";
+import { dateTime, money, paymentLabel, qty } from "../../lib/format";
+import type { Customer, SaleDetail } from "../../bindings";
+import { RefundModal } from "../returns";
+import { Button, Modal, useToast } from "../../components/ui";
 
 export function Receipt({
   open,

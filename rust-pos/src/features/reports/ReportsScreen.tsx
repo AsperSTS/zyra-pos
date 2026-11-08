@@ -3,7 +3,7 @@ import { BarChart3, ReceiptText, TrendingUp } from "lucide-react";
 import { api } from "../../api";
 import { dateTime, dayEnd, dayStart, daysAgo, money, monthStart } from "../../lib/format";
 import type { Customer, Report, SaleDetail, SaleSummary } from "../../bindings";
-import { Receipt } from "../../components/Receipt";
+import { Receipt } from "../receipt";
 import { SalesChartSvg } from "./SalesChartSvg";
 import { PaymentMethodsChart } from "./PaymentMethodsChart";
 import { TopProductsList } from "./TopProductsList";

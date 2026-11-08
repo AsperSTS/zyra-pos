@@ -16,7 +16,7 @@ import { api } from "./api";
 import type { Bootstrap } from "./bindings";
 import { ToastProvider, Badge, Button, Spinner, cn } from "./components/ui";
 import { ActivityToasts } from "./components/Activity";
-import { LinkBar } from "./components/LinkBar";
+import { LinkBar } from "./features/link";
 import { listen } from "@tauri-apps/api/event";
 import { useAuth, LoginScreen, SetupWizard } from "./features/auth";
 import { SellScreen } from "./features/sell";

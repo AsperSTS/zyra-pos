@@ -4,7 +4,7 @@ import { api } from "../../api";
 import type { Customer, Product, SaleDetail } from "../../bindings";
 import { money, qty } from "../../lib/format";
 import { BarcodeScannerHandler } from "../../lib/scanner";
-import { Receipt } from "../../components/Receipt";
+import { Receipt } from "../receipt";
 import { Scanner } from "../../components/Scanner";
 import { Button, Card, Empty, Input, useToast } from "../../components/ui";
 import { CartTabs, type CartSlotSummary } from "./CartTabs";

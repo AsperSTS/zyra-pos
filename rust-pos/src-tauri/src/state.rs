@@ -8,8 +8,14 @@ use std::sync::{Mutex, MutexGuard, OnceLock, PoisonError};
 use pos_core::{Actor, Store};
 use tauri::Emitter;
 
-use crate::link;
 use crate::security::{PendingPairing, ReplayGuard};
+
+/// Estado de la conexión con los demás equipos (semáforo de la interfaz).
+#[derive(Clone, Debug, PartialEq, serde::Serialize)]
+pub struct LinkInfo {
+    pub state: &'static str,
+    pub detail: String,
+}
 
 /// Toma un candado sin entrar en pánico. Si otro hilo falló con el candado tomado,
 /// se recupera el contenido: SQLite ya garantiza que cada escritura es atómica.
@@ -27,7 +33,7 @@ pub struct AppState {
     /// Para avisar a la interfaz. Se fija en `setup`; en pruebas queda vacío.
     pub app: OnceLock<tauri::AppHandle>,
     /// Semáforo de conexión: ver `link::set_link`.
-    pub link: Mutex<link::LinkInfo>,
+    pub link: Mutex<LinkInfo>,
     /// Equipos emparejados que se están anunciando en la red ahora mismo.
     pub online: Mutex<std::collections::HashSet<String>>,
     /// Contador de fallos consecutivos por equipo para modo apagón (R77).
@@ -47,7 +53,7 @@ impl AppState {
             replay: Mutex::new(ReplayGuard::default()),
             trigger,
             app: OnceLock::new(),
-            link: Mutex::new(link::LinkInfo {
+            link: Mutex::new(LinkInfo {
                 state: "offline",
                 detail: String::new(),
             }),

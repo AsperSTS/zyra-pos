@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { initials, money, parseMoney, parseQty, paymentLabel, qty, unitPrice } from "./format";
-import { formatLastSync } from "../components/LinkBar";
+import { formatLastSync } from "../features/link";
 
 describe("formato de datos", () => {
   // R1: Dinero en centavos

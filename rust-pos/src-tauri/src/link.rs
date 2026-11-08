@@ -35,11 +35,7 @@ pub const LINK_STATES: [&str; 13] = [
     "revoked",
 ];
 
-#[derive(Clone, Debug, PartialEq, Serialize)]
-pub struct LinkInfo {
-    pub state: &'static str,
-    pub detail: String,
-}
+pub use crate::state::LinkInfo;
 
 /// Cambia el semáforo y lo comunica a la interfaz.
 pub fn set_link(state: &AppState, link: &'static str, detail: &str) {
