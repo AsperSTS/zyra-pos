@@ -13,6 +13,7 @@ pub mod orders;
 pub mod promotions;
 pub mod reports;
 pub mod returns;
+pub mod revert;
 pub mod sales;
 pub mod settings;
 pub mod stock;
@@ -33,6 +34,9 @@ pub use orders::{get_order, list_orders, list_orders_due_today};
 pub use promotions::{evaluate_line_promotions, get_customer_special_price, list_promotions};
 pub use reports::{bootstrap, export_sales_csv, report};
 pub use returns::{list_refunds, sale_for_return};
+pub use revert::{
+    preview_revert, state_at, RevertChange, RevertFilter, RevertPlan, SnapshotProduct,
+};
 pub use sales::{get_sale, list_sales, list_sales_cursor};
 pub use settings::{get_all_settings, get_setting};
 pub use stock::{

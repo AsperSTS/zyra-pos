@@ -528,6 +528,7 @@ fn ida_y_vuelta_json_nivel_d_revertir_pedidos_promos_y_licencia() {
         revert_id: "rev_1".into(),
         target_event_id: "ev_123".into(),
         compensation_event_ids: vec!["ev_124".into(), "ev_125".into()],
+        reverted_event_ids: vec![],
         reason: "Corrección de error de cajero".into(),
     };
     let s1 = serde_json::to_string(&p1).unwrap();

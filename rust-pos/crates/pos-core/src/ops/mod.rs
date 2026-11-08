@@ -13,6 +13,7 @@ pub mod loans;
 pub mod orders;
 pub mod promotions;
 pub mod returns;
+pub mod revert;
 pub mod sale_cancel;
 pub mod sales;
 pub mod settings;
@@ -48,6 +49,7 @@ pub use returns::{
     REFUND_REASON_BILLING_ERROR, REFUND_REASON_DAMAGED, REFUND_REASON_EXCHANGE,
     REFUND_REASON_OTHER, REFUND_REASON_REGRET,
 };
+pub use revert::{preview_revert_changes, revert_changes, RevertInput};
 pub use sales::{
     cancel_sale, create_sale, PaymentPartInput, SaleInput, SaleItemInput, PAYMENT_CARD,
     PAYMENT_CASH, PAYMENT_CREDIT, PAYMENT_DEPOSIT, PAYMENT_TRANSFER,

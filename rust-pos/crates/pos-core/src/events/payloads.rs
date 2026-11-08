@@ -522,6 +522,9 @@ pub struct RevertAppliedPayload {
     pub revert_id: String,
     pub target_event_id: String,
     pub compensation_event_ids: Vec<String>,
+    /// Eventos que esta reversión deshace (R63). Campo agregado en T7.6.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub reverted_event_ids: Vec<String>,
     pub reason: String,
 }
 

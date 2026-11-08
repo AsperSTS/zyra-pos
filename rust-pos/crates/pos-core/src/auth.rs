@@ -82,6 +82,7 @@ pub enum Permission {
     Respaldar,
     RestaurarRespaldo,
     TransferirPropiedad,
+    Revertir,
 }
 
 impl Permission {
@@ -110,6 +111,7 @@ impl Permission {
             Permission::Respaldar => "respaldar",
             Permission::RestaurarRespaldo => "restaurar_respaldo",
             Permission::TransferirPropiedad => "transferir_propiedad",
+            Permission::Revertir => "revertir",
         }
     }
 }
@@ -162,6 +164,7 @@ const OWNER_PERMISSIONS: &[Permission] = &[
     Permission::Respaldar,
     Permission::RestaurarRespaldo,
     Permission::TransferirPropiedad,
+    Permission::Revertir,
 ];
 
 const CASHIER_PERMISSIONS: &[Permission] = &[
@@ -191,6 +194,7 @@ pub const RISKY: &[Permission] = &[
     Permission::Configuracion,
     Permission::RestaurarRespaldo,
     Permission::TransferirPropiedad,
+    Permission::Revertir,
 ];
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
