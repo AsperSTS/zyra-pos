@@ -4,7 +4,7 @@ use rusqlite::{params, Connection, OptionalExtension};
 use serde_json::{json, Value};
 
 use crate::error::Result;
-use crate::ops::settings::{
+use crate::settings_keys::{
     KEY_BLIND_CASH_COUNT, KEY_BUSINESS_NAME, KEY_CURRENCY_SYMBOL, KEY_LOW_STOCK_DEFAULT,
     KEY_RECEIPT_FOOTER, KEY_REQUIRE_OPEN_REGISTER, KEY_SEED_DEMO_DATA, KEY_SESSION_TIMEOUT_MINUTES,
 };

@@ -2,8 +2,8 @@
 
 use serde_json::json;
 
-use pos_core::dto::{cash_status, find_product, get_sale};
 use pos_core::events::NewEvent;
+use pos_core::queries::{cash_status, find_product, get_sale};
 use pos_core::store::Store;
 
 #[test]

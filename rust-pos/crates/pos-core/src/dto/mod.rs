@@ -384,5 +384,3 @@ pub mod orders;
 pub mod promotions;
 pub use orders::*;
 pub use promotions::*;
-
-pub use crate::queries::*;

@@ -11,8 +11,8 @@
 use std::path::PathBuf;
 use std::time::Duration;
 
-use pos_core::dto;
 use pos_core::ops::{add_stock, create_sale, SaleInput, SaleItemInput};
+use pos_core::queries;
 use pos_core::store::Store;
 use pos_core::Event;
 use serde_json::{json, Value};
@@ -53,7 +53,7 @@ fn sell(args: &[String]) -> Result<Value, String> {
     let mut store = open(args)?;
     pos_core::seed::seed_demo(&mut store).map_err(|e| e.to_string())?;
 
-    let products = dto::list_products(&store.conn, "", false, 5).map_err(|e| e.to_string())?;
+    let products = queries::list_products(&store.conn, "", false, 5).map_err(|e| e.to_string())?;
     let product = products
         .first()
         .ok_or_else(|| "no hay productos".to_string())?;

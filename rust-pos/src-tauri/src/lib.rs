@@ -23,7 +23,7 @@ use pos_core::ops::{
     self, AdjustStockInput, CustomerInput, LossStockInput, ProductInput, ReceiveStockInput,
     SaleInput,
 };
-use pos_core::{dto, seed, Actor, Store};
+use pos_core::{dto, queries, seed, Actor, Store};
 use rusqlite::{params, Connection};
 use security::{PendingPairing, ReplayGuard};
 use serde::Deserialize;
@@ -133,7 +133,7 @@ struct ExpenseInput {
 #[tauri::command]
 fn bootstrap(state: State<'_, Arc<AppState>>) -> Result<Value, String> {
     let store = state.store.lock().map_err(|e| e.to_string())?;
-    let mut value = dto::bootstrap(&store.conn, &store.device_id)?;
+    let mut value = queries::bootstrap(&store.conn, &store.device_id)?;
     value["device"] = json!({
         "id": store.device_id,
         "name": store.device_name,
@@ -168,7 +168,7 @@ fn list_products(
         },
         None => (None, None),
     };
-    Ok(json!(dto::list_products_cursor(
+    Ok(json!(queries::list_products_cursor(
         &store.conn,
         &q,
         include_inactive,
@@ -181,13 +181,13 @@ fn list_products(
 #[tauri::command]
 fn find_product(state: State<'_, Arc<AppState>>, code: String) -> Result<Value, String> {
     let store = state.store.lock().map_err(|e| e.to_string())?;
-    Ok(json!(dto::find_product(&store.conn, &code)?))
+    Ok(json!(queries::find_product(&store.conn, &code)?))
 }
 
 #[tauri::command]
 fn matches_by_code(state: State<'_, Arc<AppState>>, code: String) -> Result<Value, String> {
     let store = state.store.lock().map_err(|e| e.to_string())?;
-    Ok(json!(dto::matches_by_code(&store.conn, &code)?))
+    Ok(json!(queries::matches_by_code(&store.conn, &code)?))
 }
 
 fn current_actor(state: &AppState) -> Actor {
@@ -208,7 +208,7 @@ fn needs_initial_setup(state: State<'_, Arc<AppState>>) -> Result<bool, AppError
         .store
         .lock()
         .map_err(|e| AppError::internal(e.to_string()))?;
-    Ok(dto::needs_initial_setup(&store.conn)?)
+    Ok(queries::needs_initial_setup(&store.conn)?)
 }
 
 #[tauri::command]
@@ -236,7 +236,7 @@ fn list_login_users(state: State<'_, Arc<AppState>>) -> Result<Vec<dto::AuthUser
         .store
         .lock()
         .map_err(|e| AppError::internal(e.to_string()))?;
-    let users = dto::list_users(&store.conn)?;
+    let users = queries::list_users(&store.conn)?;
     let list = users
         .into_iter()
         .filter(|u| u.active)
@@ -272,8 +272,12 @@ fn login(
         ));
     }
 
-    let user = dto::get_user_by_username(&store.conn, &username)?
-        .or_else(|| dto::get_user_by_id(&store.conn, &username).ok().flatten())
+    let user = queries::get_user_by_username(&store.conn, &username)?
+        .or_else(|| {
+            queries::get_user_by_id(&store.conn, &username)
+                .ok()
+                .flatten()
+        })
         .ok_or_else(|| AppError::new("user_not_found", "Usuario no encontrado."))?;
 
     if !user.active {
@@ -339,7 +343,7 @@ fn reauth_step_up(state: State<'_, Arc<AppState>>, pin: String) -> Result<(), Ap
     let actor = guard
         .as_mut()
         .ok_or_else(|| AppError::new("unauthorized", "Inicie sesión primero."))?;
-    let user = dto::get_user_by_id(&store.conn, &actor.user_id)?
+    let user = queries::get_user_by_id(&store.conn, &actor.user_id)?
         .ok_or_else(|| AppError::new("user_not_found", "Usuario no encontrado."))?;
 
     if !pos_core::auth::verify_pin(&pin, &user.pin_hash) {
@@ -559,7 +563,7 @@ fn list_sales(
         },
         None => (None, None),
     };
-    Ok(json!(dto::list_sales_cursor(
+    Ok(json!(queries::list_sales_cursor(
         &store.conn,
         from,
         to,
@@ -572,13 +576,13 @@ fn list_sales(
 #[tauri::command]
 fn get_sale(state: State<'_, Arc<AppState>>, id: String) -> Result<Value, String> {
     let store = state.store.lock().map_err(|e| e.to_string())?;
-    Ok(json!(dto::get_sale(&store.conn, &id)?))
+    Ok(json!(queries::get_sale(&store.conn, &id)?))
 }
 
 #[tauri::command]
 fn get_sale_for_return(state: State<'_, Arc<AppState>>, id: String) -> Result<Value, String> {
     let store = state.store.lock().map_err(|e| e.to_string())?;
-    Ok(dto::sale_for_return(&store.conn, &id)?)
+    Ok(queries::sale_for_return(&store.conn, &id)?)
 }
 
 #[tauri::command]
@@ -597,7 +601,7 @@ fn register_refund(
 #[tauri::command]
 fn list_refunds(state: State<'_, Arc<AppState>>, limit: i64) -> Result<Value, String> {
     let store = state.store.lock().map_err(|e| e.to_string())?;
-    Ok(json!(dto::list_refunds(&store.conn, limit)?))
+    Ok(json!(queries::list_refunds(&store.conn, limit)?))
 }
 
 #[tauri::command]
@@ -736,7 +740,7 @@ fn set_customer_special_price(
 #[tauri::command]
 fn list_customers(state: State<'_, Arc<AppState>>, query: String) -> Result<Value, String> {
     let store = state.store.lock().map_err(|e| e.to_string())?;
-    Ok(json!(dto::list_customers(&store.conn, &query)?))
+    Ok(json!(queries::list_customers(&store.conn, &query)?))
 }
 
 #[tauri::command]
@@ -765,7 +769,7 @@ fn add_payment(state: State<'_, Arc<AppState>>, input: PaymentInput) -> Result<V
 #[tauri::command]
 fn cash_status(state: State<'_, Arc<AppState>>) -> Result<Value, String> {
     let store = state.store.lock().map_err(|e| e.to_string())?;
-    Ok(dto::cash_status(&store.conn, &store.device_id)?)
+    Ok(queries::cash_status(&store.conn, &store.device_id)?)
 }
 
 #[tauri::command]
@@ -832,7 +836,7 @@ fn add_expense(state: State<'_, Arc<AppState>>, input: ExpenseInput) -> Result<V
 #[tauri::command]
 fn report(state: State<'_, Arc<AppState>>, from: i64, to: i64) -> Result<Value, String> {
     let store = state.store.lock().map_err(|e| e.to_string())?;
-    Ok(dto::report(&store.conn, from, to)?)
+    Ok(queries::report(&store.conn, from, to)?)
 }
 
 #[derive(Debug, Deserialize)]
@@ -861,7 +865,7 @@ fn list_loans(
     customer_id: Option<String>,
 ) -> Result<Value, String> {
     let store = state.store.lock().map_err(|e| e.to_string())?;
-    Ok(json!(dto::list_loans(
+    Ok(json!(queries::list_loans(
         &store.conn,
         customer_id.as_deref(),
         now_ms()
@@ -871,13 +875,13 @@ fn list_loans(
 #[tauri::command]
 fn loan_detail(state: State<'_, Arc<AppState>>, id: String) -> Result<Value, String> {
     let store = state.store.lock().map_err(|e| e.to_string())?;
-    Ok(json!(dto::loan_detail(&store.conn, &id, now_ms())?))
+    Ok(json!(queries::loan_detail(&store.conn, &id, now_ms())?))
 }
 
 #[tauri::command]
 fn loan_totals(state: State<'_, Arc<AppState>>) -> Result<Value, String> {
     let store = state.store.lock().map_err(|e| e.to_string())?;
-    Ok(dto::loan_totals(&store.conn, now_ms())?)
+    Ok(queries::loan_totals(&store.conn, now_ms())?)
 }
 
 #[tauri::command]

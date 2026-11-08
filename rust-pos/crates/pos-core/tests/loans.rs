@@ -1,8 +1,8 @@
 //! Préstamos: saldo, abonos, vencimiento, caja y convergencia entre equipos.
 
-use pos_core::dto::{list_loans, loan_detail, loan_status, loan_totals};
 use pos_core::now_ms;
 use pos_core::ops::{add_loan_payment, grant_loan, open_cash, upsert_customer, CustomerInput};
+use pos_core::queries::{list_loans, loan_detail, loan_status, loan_totals};
 use pos_core::store::Store;
 use pos_core::Actor;
 
