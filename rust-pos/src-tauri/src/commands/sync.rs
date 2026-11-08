@@ -1,6 +1,7 @@
 //! Comandos de sync.
 
 use super::prelude::*;
+use super::require_permission;
 
 #[tauri::command]
 pub(crate) fn sync_status(state: State<'_, Arc<AppState>>) -> Result<Value, String> {
@@ -107,6 +108,7 @@ pub(crate) fn rename_device(
     state: State<'_, Arc<AppState>>,
     name: String,
 ) -> Result<Value, String> {
+    require_permission(&state, pos_core::Permission::Configuracion)?;
     let mut store = state.store.lock().map_err(|e| e.to_string())?;
     store
         .set_device_name(name.trim())

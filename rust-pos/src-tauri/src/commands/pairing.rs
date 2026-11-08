@@ -1,6 +1,7 @@
 //! Comandos de pairing.
 
 use super::prelude::*;
+use super::require_permission;
 
 #[derive(Debug, Deserialize)]
 pub(crate) struct PairInput {
@@ -21,6 +22,7 @@ pub(crate) struct PairCode {
 /// Abre una ventana de emparejamiento de 5 minutos y devuelve el QR.
 #[tauri::command]
 pub(crate) fn start_pairing(state: State<'_, Arc<AppState>>) -> Result<Value, String> {
+    require_permission(&state, pos_core::Permission::Configuracion)?;
     let ip = local_ip_address::local_ip()
         .map_err(|_| "No se encontró la IP de este equipo en la WiFi.".to_string())?;
     pair_code_for(state.inner(), &ip.to_string())
@@ -159,6 +161,7 @@ pub(crate) fn remove_peer(
     state: State<'_, Arc<AppState>>,
     device_id: String,
 ) -> Result<Value, String> {
+    require_permission(&state, pos_core::Permission::Configuracion)?;
     let store = state.store.lock().map_err(|e| e.to_string())?;
     let removed = store
         .conn

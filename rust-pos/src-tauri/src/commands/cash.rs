@@ -1,6 +1,7 @@
 //! Comandos de cash.
 
 use super::prelude::*;
+use super::require_permission;
 
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -43,6 +44,7 @@ pub(crate) fn list_cash_closes(
     state: State<'_, Arc<AppState>>,
     limit: Option<i64>,
 ) -> Result<Value, String> {
+    require_permission(&state, pos_core::Permission::VerCortes)?;
     let store = state.store.lock().map_err(|e| e.to_string())?;
     Ok(json!(pos_core::queries::list_cash_closes(
         &store.conn,
@@ -52,6 +54,7 @@ pub(crate) fn list_cash_closes(
 
 #[tauri::command]
 pub(crate) fn combined_cash_status(state: State<'_, Arc<AppState>>) -> Result<Value, String> {
+    require_permission(&state, pos_core::Permission::VerCortes)?;
     let store = state.store.lock().map_err(|e| e.to_string())?;
     Ok(pos_core::queries::combined_cash_status(&store.conn)?)
 }
@@ -116,6 +119,7 @@ pub(crate) fn add_expense(
 
 #[tauri::command]
 pub(crate) fn report(state: State<'_, Arc<AppState>>, from: i64, to: i64) -> Result<Value, String> {
+    require_permission(&state, pos_core::Permission::VerReportes)?;
     let store = state.store.lock().map_err(|e| e.to_string())?;
     Ok(queries::report(&store.conn, from, to)?)
 }

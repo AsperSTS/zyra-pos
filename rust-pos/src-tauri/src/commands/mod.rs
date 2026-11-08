@@ -151,6 +151,15 @@ pub fn register() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static
     ]
 }
 
+/// Exige sesión vigente y el permiso dado (R47, R59). Para comandos que devuelven `String` como error.
+pub(crate) fn require_permission(
+    state: &AppState,
+    permission: pos_core::Permission,
+) -> Result<(), String> {
+    let actor = current_actor(state).map_err(|e| e.to_string())?;
+    pos_core::auth::require(&actor, permission).map_err(|e| e.to_string())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -205,5 +214,28 @@ mod tests {
         assert_eq!(actor.role, Role::Cashier);
         assert!(actor.last_seen_ms > casi_vencida);
         assert!(current_actor(&state).is_ok());
+    }
+
+    // R47: el cajero no ve utilidades ni configura equipos
+    #[test]
+    fn el_cajero_no_pasa_los_comandos_de_administracion() {
+        let state = estado();
+        *lock(&state.current_actor) = Some(cajero(pos_core::now_ms()));
+        for permiso in [
+            pos_core::Permission::VerReportes,
+            pos_core::Permission::VerCortes,
+            pos_core::Permission::Configuracion,
+        ] {
+            assert!(require_permission(&state, permiso).is_err(), "{permiso:?}");
+        }
+        assert!(require_permission(&state, pos_core::Permission::Vender).is_ok());
+    }
+
+    #[test]
+    fn el_dueno_pasa_los_comandos_de_administracion() {
+        let state = estado();
+        *lock(&state.current_actor) = Some(Actor::system());
+        assert!(require_permission(&state, pos_core::Permission::VerReportes).is_ok());
+        assert!(require_permission(&state, pos_core::Permission::Configuracion).is_ok());
     }
 }
