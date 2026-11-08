@@ -330,3 +330,55 @@ fn cambiar_el_propio_pin_exige_el_actual_a_un_cajero_pero_no_al_admin() {
     let login_nuevo = ops::login(&mut store, "PEDRO", "7295", "dev_1");
     assert!(login_nuevo.is_ok());
 }
+
+// R47, R60: un administrador no puede tomar la cuenta del dueño cambiándole el PIN
+#[test]
+fn un_administrador_no_puede_cambiar_el_pin_del_dueno() {
+    let mut store = Store::open_memory("Caja").unwrap();
+    let owner = ops::setup_initial_owner(&mut store, "DUEÑO", None, "8306").unwrap();
+    let admin_res =
+        ops::create_user(&owner, &mut store, "Ana", "ANA", "4821", Role::Admin).unwrap();
+    let admin_id = admin_res["id"].as_str().unwrap();
+    let now = pos_core::now_ms();
+    let admin = Actor::new(admin_id, "ANA", Role::Admin, now).with_step_up(now);
+
+    let err = ops::change_pin(&admin, &mut store, &owner.user_id, "1357", None).unwrap_err();
+    assert!(matches!(err, CoreError::Permission(_)), "{err}");
+    // El dueño sí puede cambiar el PIN del administrador
+    assert!(ops::change_pin(&owner, &mut store, admin_id, "2468", None).is_ok());
+}
+
+// R60: cambiar el PIN de otra persona exige reautenticación reciente
+#[test]
+fn cambiar_el_pin_de_otro_exige_reautenticacion_reciente() {
+    let mut store = Store::open_memory("Caja").unwrap();
+    let owner = ops::setup_initial_owner(&mut store, "DUEÑO", None, "8306").unwrap();
+    let cajero_res =
+        ops::create_user(&owner, &mut store, "Pedro", "PEDRO", "5678", Role::Cashier).unwrap();
+    let cajero_id = cajero_res["id"].as_str().unwrap();
+
+    // Misma sesión del dueño, pero sin paso de PIN reciente
+    let sin_step_up = Actor::new(&owner.user_id, "DUEÑO", Role::Owner, pos_core::now_ms());
+    let err = ops::change_pin(&sin_step_up, &mut store, cajero_id, "7295", None).unwrap_err();
+    assert!(matches!(err, CoreError::StepUpRequired), "{err}");
+}
+
+// R47: un administrador no puede escalar privilegios creando dueños ni desactivando al dueño
+#[test]
+fn un_administrador_no_crea_duenos_ni_desactiva_al_dueno() {
+    let mut store = Store::open_memory("Caja").unwrap();
+    let owner = ops::setup_initial_owner(&mut store, "DUEÑO", None, "8306").unwrap();
+    let admin_res =
+        ops::create_user(&owner, &mut store, "Ana", "ANA", "4821", Role::Admin).unwrap();
+    let admin_id = admin_res["id"].as_str().unwrap().to_string();
+    let now = pos_core::now_ms();
+    let admin = Actor::new(&admin_id, "ANA", Role::Admin, now).with_step_up(now);
+
+    let creado = ops::create_user(&admin, &mut store, "Luis", "LUIS", "7391", Role::Owner);
+    assert!(matches!(creado, Err(CoreError::Permission(_))));
+    let baja = ops::set_user_active(&admin, &mut store, &owner.user_id, false);
+    assert!(matches!(baja, Err(CoreError::Permission(_))));
+
+    // El administrador sigue pudiendo crear cajeros
+    assert!(ops::create_user(&admin, &mut store, "Eva", "EVA", "5173", Role::Cashier).is_ok());
+}

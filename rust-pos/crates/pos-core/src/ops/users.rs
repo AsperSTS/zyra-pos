@@ -84,6 +84,12 @@ pub fn create_user(
     role: Role,
 ) -> Result<Value> {
     auth::require(actor, Permission::GestionarUsuarios)?;
+    // Un administrador no puede crear dueños: se daría a sí mismo el control total.
+    if role == Role::Owner && actor.role != Role::Owner {
+        return Err(CoreError::Permission(
+            "Sólo el dueño puede crear otro dueño.".into(),
+        ));
+    }
     validate_pin(pin)?;
 
     let clean_name = text::upper(name);
@@ -153,6 +159,18 @@ pub fn change_pin(
     let user = user_queries::get_user_by_id(&store.conn, target_user_id)?
         .ok_or_else(|| CoreError::Auth("El usuario ya no existe.".into()))?;
 
+    if !is_self {
+        // R47, R60: cambiar el PIN de otra persona es administración y pide reautenticación reciente.
+        auth::require(actor, Permission::GestionarUsuarios)?;
+        // Un administrador no puede quedarse con la cuenta del dueño ni de otro administrador.
+        let target_role = user.role.parse::<Role>().unwrap_or(Role::Cashier);
+        if target_role != Role::Cashier && actor.role != Role::Owner {
+            return Err(CoreError::Permission(
+                "Sólo el dueño puede cambiar el PIN de un dueño o de un administrador.".into(),
+            ));
+        }
+    }
+
     if is_self && !actor.is_admin() {
         let cp =
             current_pin.ok_or_else(|| CoreError::Auth("El PIN actual no es correcto.".into()))?;
@@ -189,6 +207,14 @@ pub fn set_user_active(
 
     let user = user_queries::get_user_by_id(&store.conn, target_user_id)?
         .ok_or_else(|| CoreError::Auth("El usuario ya no existe.".into()))?;
+
+    // Un administrador no puede dejar fuera al dueño.
+    let target_is_owner = user.role.parse::<Role>() == Ok(Role::Owner);
+    if target_is_owner && !active && actor.role != Role::Owner {
+        return Err(CoreError::Permission(
+            "Sólo el dueño puede desactivar a un dueño.".into(),
+        ));
+    }
 
     let is_admin = matches!(
         user.role.as_str(),
