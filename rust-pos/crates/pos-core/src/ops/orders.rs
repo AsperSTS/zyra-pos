@@ -15,9 +15,9 @@ use crate::dto::{
 };
 use crate::error::{CoreError, Result};
 use crate::events::payloads::{
-    CreditOpenedPayload, CreditPaymentPayload, OrderCancelledPayload, OrderCreatedPayload,
-    OrderDeliveredPayload, OrderDepositAddedPayload, OrderItemPayload, OrderReadyPayload,
-    SaleCompletedPayload, SaleItemPayload, SalePaymentPayload,
+    CashMovedPayload, CreditOpenedPayload, CreditPaymentPayload, OrderCancelledPayload,
+    OrderCreatedPayload, OrderDeliveredPayload, OrderDepositAddedPayload, OrderItemPayload,
+    OrderReadyPayload, SaleCompletedPayload, SaleItemPayload, SalePaymentPayload,
 };
 use crate::events::{EventKind, NewEvent};
 use crate::money::{line_total, Cents, Milli};
@@ -151,12 +151,14 @@ pub fn create_order(
         if let Some((sess_id, _, _)) = open_session(store)? {
             batch.push(NewEvent {
                 kind: EventKind::CashMoved.into(),
-                payload: json!({
-                    "session_id": sess_id,
-                    "kind": "in",
-                    "amount_cents": dep,
-                    "reason": format!("Anticipo pedido {}", order_id),
-                }),
+                payload: serde_json::to_value(CashMovedPayload {
+                    move_id: format!("cm_{}", Uuid::now_v7()),
+                    session_id: sess_id,
+                    kind: "in".to_string(),
+                    amount_cents: Cents(dep),
+                    reason: format!("Anticipo pedido {}", order_id),
+                    authorized_by: None,
+                })?,
             });
         }
     }
@@ -206,12 +208,14 @@ pub fn add_deposit(actor: &Actor, store: &mut Store, input: AddDepositInput) -> 
         if let Some((sess_id, _, _)) = open_session(store)? {
             batch.push(NewEvent {
                 kind: EventKind::CashMoved.into(),
-                payload: json!({
-                    "session_id": sess_id,
-                    "kind": "in",
-                    "amount_cents": input.amount_cents,
-                    "reason": format!("Anticipo pedido {}", input.order_id),
-                }),
+                payload: serde_json::to_value(CashMovedPayload {
+                    move_id: format!("cm_{}", Uuid::now_v7()),
+                    session_id: sess_id,
+                    kind: "in".to_string(),
+                    amount_cents: Cents(input.amount_cents),
+                    reason: format!("Anticipo pedido {}", input.order_id),
+                    authorized_by: None,
+                })?,
             });
         }
     }
@@ -374,12 +378,14 @@ fn build_delivery_events(
         if let Some(sid) = session_id {
             batch.push(NewEvent {
                 kind: EventKind::CashMoved.into(),
-                payload: json!({
-                    "session_id": sid,
-                    "kind": "in",
-                    "amount_cents": cash_paid,
-                    "reason": format!("Liquidación pedido {}", order.id),
-                }),
+                payload: serde_json::to_value(CashMovedPayload {
+                    move_id: format!("cm_{}", Uuid::now_v7()),
+                    session_id: sid.to_string(),
+                    kind: "in".to_string(),
+                    amount_cents: Cents(cash_paid),
+                    reason: format!("Liquidación pedido {}", order.id),
+                    authorized_by: None,
+                })?,
             });
         }
     }
@@ -482,12 +488,14 @@ fn build_cancel_events(
             if let Some(sid) = session_id {
                 batch.push(NewEvent {
                     kind: EventKind::CashMoved.into(),
-                    payload: json!({
-                        "session_id": sid,
-                        "kind": "out",
-                        "amount_cents": dep,
-                        "reason": format!("Devolución anticipo pedido {}", order.id),
-                    }),
+                    payload: serde_json::to_value(CashMovedPayload {
+                        move_id: format!("cm_{}", Uuid::now_v7()),
+                        session_id: sid.to_string(),
+                        kind: "out".to_string(),
+                        amount_cents: Cents(dep),
+                        reason: format!("Devolución anticipo pedido {}", order.id),
+                        authorized_by: None,
+                    })?,
                 });
             }
         }

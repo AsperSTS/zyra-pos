@@ -8,7 +8,7 @@ use uuid::Uuid;
 use crate::auth::{self, Actor, Permission};
 use crate::error::{CoreError, Result};
 use crate::events::payloads::{
-    CreditInstallmentPayload, CreditOpenedPayload, CreditPaymentPayload,
+    CashMovedPayload, CreditInstallmentPayload, CreditOpenedPayload, CreditPaymentPayload,
 };
 use crate::events::{EventKind, NewEvent};
 use crate::money::{split_installments, Cents};
@@ -187,13 +187,14 @@ pub fn create_fixed_credit(
             .ok_or_else(|| CoreError::msg("No hay caja abierta para recibir el enganche."))?;
         batch.push(NewEvent {
             kind: EventKind::CashMoved.into(),
-            payload: json!({
-                "id": format!("cm_{}", Uuid::now_v7()),
-                "session_id": session.0,
-                "kind": "in",
-                "amount_cents": down_payment,
-                "reason": format!("Enganche del crédito {}", credit_id),
-            }),
+            payload: serde_json::to_value(CashMovedPayload {
+                move_id: format!("cm_{}", Uuid::now_v7()),
+                session_id: session.0,
+                kind: "in".to_string(),
+                amount_cents: Cents(down_payment),
+                reason: format!("Enganche del crédito {}", credit_id),
+                authorized_by: None,
+            })?,
         });
     }
 
@@ -240,13 +241,14 @@ pub fn create_loan_credit(
             .ok_or_else(|| CoreError::msg("No hay caja abierta para entregar el préstamo."))?;
         batch.push(NewEvent {
             kind: EventKind::CashMoved.into(),
-            payload: json!({
-                "id": format!("cm_{}", Uuid::now_v7()),
-                "session_id": session.0,
-                "kind": "out",
-                "amount_cents": input.amount_cents,
-                "reason": format!("Préstamo a {}", cust_name),
-            }),
+            payload: serde_json::to_value(CashMovedPayload {
+                move_id: format!("cm_{}", Uuid::now_v7()),
+                session_id: session.0,
+                kind: "out".to_string(),
+                amount_cents: Cents(input.amount_cents),
+                reason: format!("Préstamo a {}", cust_name),
+                authorized_by: None,
+            })?,
         });
     }
 
@@ -270,13 +272,14 @@ fn build_payment_batch(
         session_id = Some(session.0.clone());
         batch.push(NewEvent {
             kind: EventKind::CashMoved.into(),
-            payload: json!({
-                "id": format!("cm_{}", Uuid::now_v7()),
-                "session_id": session.0,
-                "kind": "in",
-                "amount_cents": input.amount_cents,
-                "reason": format!("Abono al crédito {}", input.credit_id),
-            }),
+            payload: serde_json::to_value(CashMovedPayload {
+                move_id: format!("cm_{}", Uuid::now_v7()),
+                session_id: session.0,
+                kind: "in".to_string(),
+                amount_cents: Cents(input.amount_cents),
+                reason: format!("Abono al crédito {}", input.credit_id),
+                authorized_by: None,
+            })?,
         });
     }
 
