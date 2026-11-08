@@ -40,14 +40,22 @@ pub struct QuoteCartInput {
 
 pub fn calculate_discount(base: i64, d: &QuoteDiscountInput) -> Result<i64> {
     if let Some(pct) = d.percent {
-        if pct <= 0.0 || pct >= 100.0 {
+        // La tasa llega como número desde la UI; se pasa a milésimas de punto
+        // porcentual al instante (10.5 % = 10_500) y el dinero nunca usa flotantes.
+        if !pct.is_finite() {
+            return Err(CoreError::msg(
+                "El porcentaje de descuento debe ser un número válido.",
+            ));
+        }
+        let pct_milli = (pct * 1000.0).round() as i64;
+        if pct_milli <= 0 || pct_milli >= 100_000 {
             return Err(CoreError::msg(
                 "El porcentaje de descuento debe ser mayor a 0 y menor a 100.",
             ));
         }
-        let product = (base as f64 * pct * 10.0).round() as i64;
-        let cents = (product + 500) / 1000;
-        Ok(cents)
+        // Redondeo comercial mitad arriba (R3).
+        let cents = (i128::from(base) * i128::from(pct_milli) + 50_000) / 100_000;
+        i64::try_from(cents).map_err(|_| CoreError::msg("El descuento es demasiado grande."))
     } else if let Some(amt) = d.amount_cents {
         if amt <= 0 {
             return Err(CoreError::msg(

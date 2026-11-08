@@ -92,11 +92,12 @@ impl fmt::Display for Milli {
     }
 }
 
+/// Suma que satura en lugar de entrar en pánico. Un monto real nunca se acerca
+/// a `i64::MAX`; para validar entradas del usuario se usa `checked_add`.
 impl Add for Cents {
     type Output = Self;
     fn add(self, rhs: Self) -> Self::Output {
-        self.checked_add(rhs)
-            .expect("desbordamiento en Cents + Cents")
+        Self(self.0.saturating_add(rhs.0))
     }
 }
 
@@ -106,11 +107,11 @@ impl AddAssign for Cents {
     }
 }
 
+/// Resta que satura en lugar de entrar en pánico. Ver `Add`.
 impl Sub for Cents {
     type Output = Self;
     fn sub(self, rhs: Self) -> Self::Output {
-        self.checked_sub(rhs)
-            .expect("desbordamiento en Cents - Cents")
+        Self(self.0.saturating_sub(rhs.0))
     }
 }
 

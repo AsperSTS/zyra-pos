@@ -238,12 +238,12 @@ pub fn login(store: &mut Store, username: &str, pin: &str, device_id: &str) -> R
     }
 
     let user = user_queries::get_user_by_username(&store.conn, &uname)?;
-    let is_valid = match &user {
-        Some(u) if u.active => verify_pin(pin, &u.pin_hash),
-        _ => false,
+    let valid_user = match user {
+        Some(u) if u.active && verify_pin(pin, &u.pin_hash) => Some(u),
+        _ => None,
     };
 
-    if !is_valid {
+    let Some(u) = valid_user else {
         auth::record_login_attempt(&store.conn, &uname, false, now)?;
         let remaining = auth::MAX_FAILED_ATTEMPTS - failures - 1;
         if remaining > 0 && remaining <= 2 {
@@ -252,9 +252,8 @@ pub fn login(store: &mut Store, username: &str, pin: &str, device_id: &str) -> R
             )));
         }
         return Err(CoreError::Auth("Usuario o PIN incorrectos.".into()));
-    }
+    };
 
-    let u = user.unwrap();
     auth::clear_failures(&store.conn, &uname)?;
 
     let role = u.role.parse::<Role>().unwrap_or(Role::Cashier);

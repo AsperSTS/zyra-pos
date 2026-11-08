@@ -103,7 +103,7 @@ pub fn create_sale(actor: &Actor, store: &mut Store, input: SaleInput) -> Result
         items_with_cart_disc,
         raw_payments,
         fiado_amount,
-    );
+    )?;
     store.emit_batch(Some(&actor.user_id), batch)?;
 
     Ok(json!({
@@ -368,7 +368,7 @@ fn build_sale_batch(
     items: Vec<Value>,
     payments: Vec<PaymentPartInput>,
     fiado: i64,
-) -> Vec<NewEvent> {
+) -> Result<Vec<NewEvent>> {
     let payments_payload: Vec<Value> = payments
         .into_iter()
         .map(|p| json!({"method": p.method, "amount_cents": p.amount_cents, "reference": p.reference}))
@@ -388,18 +388,21 @@ fn build_sale_batch(
     }];
 
     if fiado > 0 {
+        let customer_id = input.customer_id.as_deref().ok_or_else(|| {
+            CoreError::msg("Indique el nombre del cliente para registrar la venta a fiado.")
+        })?;
         batch.push(NewEvent {
             kind: "credit.opened".into(),
             payload: json!({
                 "credit_id": format!("ln_{}", Uuid::now_v7()),
-                "customer_id": input.customer_id.as_deref().unwrap(),
+                "customer_id": customer_id,
                 "principal_cents": fiado,
                 "notes": format!("Venta folio {}", folio),
                 "sale_id": sale_id,
             }),
         });
     }
-    batch
+    Ok(batch)
 }
 
 pub use super::sale_cancel::cancel_sale;
