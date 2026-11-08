@@ -24,7 +24,7 @@ pub use catalog::{
     matches_by_code,
 };
 pub use credits::{credit_detail, credit_totals, list_credits};
-pub use customers::list_customers;
+pub use customers::{credit_aging, customer_statement, list_customers};
 pub use expenses::{list_expenses, month_summary, totals_by_category};
 pub use loans::{list_loans, loan_detail, loan_status, loan_totals};
 pub use orders::{get_order, list_orders, list_orders_due_today};

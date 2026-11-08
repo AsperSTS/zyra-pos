@@ -56,6 +56,7 @@ pub fn upcast(kind: &str, _schema_ver: i32, payload: Value) -> Value {
                     mapa.insert("note".into(), v.clone());
                 }
             }
+            por_defecto(&mut mapa, "cashier_id", Value::from(""));
             por_defecto(&mut mapa, "note", Value::from(""));
         }
         "cash.closed" => {

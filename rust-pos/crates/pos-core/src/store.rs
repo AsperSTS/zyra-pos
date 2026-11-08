@@ -202,6 +202,9 @@ impl Store {
                 apply_sale_numbering(&mut new_ev.payload, next_n, &folio);
             }
 
+            #[cfg(debug_assertions)]
+            crate::events::payloads::validate_event_schema(&new_ev.kind, &new_ev.payload)?;
+
             let (event, payload_json) = builder.seal(new_ev, current_seq, hlc, prev_hash)?;
             insert_event(&tx, &event, &payload_json)?;
 

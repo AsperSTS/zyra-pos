@@ -10,6 +10,7 @@ use pos_core::ops::credits::{
 use pos_core::ops::loans::{upsert_customer, CustomerInput};
 use pos_core::queries::cash::cash_status;
 use pos_core::queries::credits::{credit_detail, credit_totals};
+use pos_core::queries::customers::{credit_aging, customer_statement, list_customers};
 use pos_core::store::Store;
 
 fn actor_owner() -> Actor {
@@ -360,4 +361,61 @@ fn prueba_convergencia_saldo_a_favor_offline() {
         let totals = credit_totals(&st.conn, now_ms()).unwrap();
         assert_eq!(totals["total_saldo_a_favor_cents"], 2_000);
     }
+}
+
+#[test]
+fn prueba_consultas_clientes_estado_de_cuenta_y_antiguedad_de_saldos() {
+    let actor = actor_owner();
+    let mut store = Store::open_memory("Caja").unwrap();
+    open_cash(&actor, &mut store, 50_000, "Fondo").unwrap();
+    let customer_id = create_test_customer(&actor, &mut store, "Lupita");
+
+    let cred = create_flexible_credit(
+        &actor,
+        &mut store,
+        FlexibleCreditInput {
+            customer_id: customer_id.clone(),
+            amount_cents: 10_000,
+            notes: Some("Compra despensa".into()),
+        },
+    )
+    .unwrap();
+    let credit_id = cred["creditId"].as_str().unwrap();
+
+    // Saldo inicial de 100 pesos
+    let list = list_customers(&store.conn, "Lupita").unwrap();
+    assert_eq!(list.len(), 1);
+    assert_eq!(list[0]["balance_cents"], 10_000);
+
+    // Abono de 40 pesos
+    add_credit_payment(
+        &actor,
+        &mut store,
+        CreditPaymentInput {
+            credit_id: credit_id.to_string(),
+            amount_cents: 4_000,
+            method: Some("efectivo".into()),
+            note: Some("Abono 1".into()),
+        },
+    )
+    .unwrap();
+
+    // Saldo actualizado a 60 pesos
+    let list2 = list_customers(&store.conn, "Lupita").unwrap();
+    assert_eq!(list2[0]["balance_cents"], 6_000);
+
+    // Estado de cuenta
+    let statement = customer_statement(&store.conn, &customer_id).unwrap();
+    assert_eq!(statement["totalCreditCents"], 10_000);
+    assert_eq!(statement["totalPaidCents"], 4_000);
+    assert_eq!(statement["balanceCents"], 6_000);
+    let movs = statement["movements"].as_array().unwrap();
+    assert_eq!(movs.len(), 2);
+    assert_eq!(movs[0]["type"], "credit");
+    assert_eq!(movs[1]["type"], "payment");
+
+    // Antigüedad de saldos (aging)
+    let aging = credit_aging(&store.conn, now_ms()).unwrap();
+    assert_eq!(aging["totalPendingCents"], 6_000);
+    assert_eq!(aging["currentCents"], 6_000);
 }

@@ -1,6 +1,6 @@
 //! Consultas de lectura para clientes.
 
-use rusqlite::{params, Connection};
+use rusqlite::{params, Connection, OptionalExtension};
 use serde_json::{json, Value};
 
 use crate::error::Result;
@@ -11,12 +11,17 @@ pub fn list_customers(conn: &Connection, query: &str) -> Result<Vec<Value>> {
     let like = format!("%{needle}%");
     let mut stmt = conn.prepare(
         "SELECT c.id, c.name, c.phone, c.note,
-            COALESCE((SELECT SUM(total_cents) FROM sales s
+            COALESCE((SELECT SUM(crd.principal_cents) FROM credits crd WHERE crd.customer_id = c.id),
+                     (SELECT SUM(total_cents) FROM sales s
                       WHERE s.customer_id = c.id AND s.payment_method = 'fiado'
                         AND s.status = 'cerrada'
-                        AND NOT EXISTS (SELECT 1 FROM sale_cancellations sc WHERE sc.sale_id = s.id)), 0)
-            - COALESCE((SELECT SUM(amount_cents) FROM payments p
-                        WHERE p.customer_id = c.id), 0) AS balance_cents,
+                        AND NOT EXISTS (SELECT 1 FROM sale_cancellations sc WHERE sc.sale_id = s.id)))
+            + COALESCE((SELECT SUM(amount_cents) FROM loans WHERE customer_id = c.id), 0)
+            - COALESCE((SELECT SUM(p.amount_cents) FROM credit_payments p WHERE p.customer_id = c.id), 0)
+            - COALESCE((SELECT SUM(amount_cents) FROM payments p WHERE p.customer_id = c.id), 0)
+            - COALESCE((SELECT SUM(lp.amount_cents) FROM loan_payments lp JOIN loans l ON l.id = lp.loan_id WHERE l.customer_id = c.id), 0)
+            + COALESCE((SELECT SUM(a.delta_cents) FROM credit_adjustments a WHERE a.customer_id = c.id), 0)
+            AS balance_cents,
             (SELECT MAX(created_at) FROM sales s
              WHERE s.customer_id = c.id AND s.status = 'cerrada'
                AND NOT EXISTS (SELECT 1 FROM sale_cancellations sc WHERE sc.sale_id = s.id)) AS last_sale,
@@ -44,4 +49,289 @@ pub fn list_customers(conn: &Connection, query: &str) -> Result<Vec<Value>> {
         out.push(row?);
     }
     Ok(out)
+}
+
+/// Estado de cuenta cronológico de un cliente: créditos, abonos y ajustes (TS.1, B25, R41-R46).
+pub fn customer_statement(conn: &Connection, customer_id: &str) -> Result<Value> {
+    let customer: Option<(String, Option<String>, Option<String>)> = conn
+        .query_row(
+            "SELECT name, phone, note FROM customers WHERE id = ?1",
+            params![customer_id],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+        )
+        .optional()?;
+
+    let (name, phone, note) = match customer {
+        Some(c) => c,
+        None => return Err(crate::error::CoreError::msg("Cliente no encontrado")),
+    };
+
+    let mut movements: Vec<Value> = Vec::new();
+    let mut total_credit: i64 = 0;
+    let mut total_paid: i64 = 0;
+    let mut total_adj: i64 = 0;
+
+    // 1. Créditos vigentes y cerrados
+    let mut crd_stmt = conn.prepare(
+        "SELECT credit_id, principal_cents, term_type, item_description, created_at, sale_id
+         FROM credits WHERE customer_id = ?1 ORDER BY created_at ASC",
+    )?;
+    let crd_rows = crd_stmt.query_map(params![customer_id], |r| {
+        Ok((
+            r.get::<_, String>(0)?,
+            r.get::<_, i64>(1)?,
+            r.get::<_, String>(2)?,
+            r.get::<_, String>(3)?,
+            r.get::<_, i64>(4)?,
+            r.get::<_, Option<String>>(5)?,
+        ))
+    })?;
+    for row in crd_rows {
+        let (id, principal, term, desc, created_at, sale_id) = row?;
+        total_credit += principal;
+        movements.push(json!({
+            "type": "credit",
+            "id": id,
+            "saleId": sale_id,
+            "termType": term,
+            "description": desc,
+            "amountCents": principal,
+            "createdAt": created_at,
+        }));
+    }
+
+    // 2. Abonos de crédito
+    let mut pay_stmt = conn.prepare(
+        "SELECT payment_id, credit_id, amount_cents, method, note, created_at
+         FROM credit_payments WHERE customer_id = ?1 ORDER BY created_at ASC",
+    )?;
+    let pay_rows = pay_stmt.query_map(params![customer_id], |r| {
+        Ok((
+            r.get::<_, String>(0)?,
+            r.get::<_, String>(1)?,
+            r.get::<_, i64>(2)?,
+            r.get::<_, String>(3)?,
+            r.get::<_, String>(4)?,
+            r.get::<_, i64>(5)?,
+        ))
+    })?;
+    for row in pay_rows {
+        let (id, credit_id, amt, method, note_str, created_at) = row?;
+        total_paid += amt;
+        movements.push(json!({
+            "type": "payment",
+            "id": id,
+            "creditId": credit_id,
+            "method": method,
+            "note": note_str,
+            "amountCents": -amt,
+            "createdAt": created_at,
+        }));
+    }
+
+    // 3. Ajustes de crédito
+    let mut adj_stmt = conn.prepare(
+        "SELECT adjustment_id, credit_id, delta_cents, reason, created_at
+         FROM credit_adjustments WHERE customer_id = ?1 ORDER BY created_at ASC",
+    )?;
+    let adj_rows = adj_stmt.query_map(params![customer_id], |r| {
+        Ok((
+            r.get::<_, String>(0)?,
+            r.get::<_, String>(1)?,
+            r.get::<_, i64>(2)?,
+            r.get::<_, String>(3)?,
+            r.get::<_, i64>(4)?,
+        ))
+    })?;
+    for row in adj_rows {
+        let (id, credit_id, delta, reason, created_at) = row?;
+        total_adj += delta;
+        movements.push(json!({
+            "type": "adjustment",
+            "id": id,
+            "creditId": credit_id,
+            "reason": reason,
+            "amountCents": delta,
+            "createdAt": created_at,
+        }));
+    }
+
+    // 4. Préstamos legacy
+    let mut loan_stmt = conn.prepare(
+        "SELECT id, amount_cents, note, created_at FROM loans WHERE customer_id = ?1 ORDER BY created_at ASC",
+    )?;
+    let loan_rows = loan_stmt.query_map(params![customer_id], |r| {
+        Ok((
+            r.get::<_, String>(0)?,
+            r.get::<_, i64>(1)?,
+            r.get::<_, String>(2)?,
+            r.get::<_, i64>(3)?,
+        ))
+    })?;
+    for row in loan_rows {
+        let (id, amt, note_str, created_at) = row?;
+        total_credit += amt;
+        movements.push(json!({
+            "type": "loan",
+            "id": id,
+            "description": note_str,
+            "amountCents": amt,
+            "createdAt": created_at,
+        }));
+    }
+
+    // 5. Abonos legacy a préstamos
+    let mut lp_stmt = conn.prepare(
+        "SELECT lp.id, lp.loan_id, lp.amount_cents, lp.method, lp.note, lp.created_at
+         FROM loan_payments lp JOIN loans l ON l.id = lp.loan_id
+         WHERE l.customer_id = ?1 ORDER BY lp.created_at ASC",
+    )?;
+    let lp_rows = lp_stmt.query_map(params![customer_id], |r| {
+        Ok((
+            r.get::<_, String>(0)?,
+            r.get::<_, String>(1)?,
+            r.get::<_, i64>(2)?,
+            r.get::<_, String>(3)?,
+            r.get::<_, String>(4)?,
+            r.get::<_, i64>(5)?,
+        ))
+    })?;
+    for row in lp_rows {
+        let (id, loan_id, amt, method, note_str, created_at) = row?;
+        total_paid += amt;
+        movements.push(json!({
+            "type": "loan_payment",
+            "id": id,
+            "loanId": loan_id,
+            "method": method,
+            "note": note_str,
+            "amountCents": -amt,
+            "createdAt": created_at,
+        }));
+    }
+
+    // 6. Pagos legacy a cliente
+    let mut p_stmt = conn.prepare(
+        "SELECT id, amount_cents, method, note, created_at FROM payments WHERE customer_id = ?1 ORDER BY created_at ASC",
+    )?;
+    let p_rows = p_stmt.query_map(params![customer_id], |r| {
+        Ok((
+            r.get::<_, String>(0)?,
+            r.get::<_, i64>(1)?,
+            r.get::<_, String>(2)?,
+            r.get::<_, String>(3)?,
+            r.get::<_, i64>(4)?,
+        ))
+    })?;
+    for row in p_rows {
+        let (id, amt, method, note_str, created_at) = row?;
+        total_paid += amt;
+        movements.push(json!({
+            "type": "payment_legacy",
+            "id": id,
+            "method": method,
+            "note": note_str,
+            "amountCents": -amt,
+            "createdAt": created_at,
+        }));
+    }
+
+    movements.sort_by_key(|m| m.get("createdAt").and_then(|v| v.as_i64()).unwrap_or(0));
+
+    let balance_cents = total_credit - total_paid + total_adj;
+    Ok(json!({
+        "customerId": customer_id,
+        "name": name,
+        "phone": phone,
+        "note": note,
+        "totalCreditCents": total_credit,
+        "totalPaidCents": total_paid,
+        "totalAdjustmentsCents": total_adj,
+        "balanceCents": balance_cents,
+        "movements": movements,
+    }))
+}
+
+/// Antigüedad de saldos de créditos (aging) agrupado en cubos de vencimiento (TS.1, B25, R41-R46).
+pub fn credit_aging(conn: &Connection, now_ms: i64) -> Result<Value> {
+    let day_ms = 86_400_000i64;
+    let mut current_cents = 0i64;
+    let mut days_1_30_cents = 0i64;
+    let mut days_31_60_cents = 0i64;
+    let mut days_61_90_cents = 0i64;
+    let mut days_90_plus_cents = 0i64;
+
+    let mut stmt = conn.prepare(
+        "SELECT c.credit_id, c.customer_id, cust.name, c.principal_cents,
+                COALESCE((SELECT SUM(p.amount_cents) FROM credit_payments p WHERE p.credit_id = c.credit_id), 0) AS paid,
+                COALESCE((SELECT SUM(a.delta_cents) FROM credit_adjustments a WHERE a.credit_id = c.credit_id), 0) AS adj,
+                (SELECT MIN(ci.due_date) FROM credit_installments ci WHERE ci.credit_id = c.credit_id) AS first_due,
+                c.created_at
+         FROM credits c
+         JOIN customers cust ON cust.id = c.customer_id",
+    )?;
+
+    let mut customers_breakdown: Vec<Value> = Vec::new();
+
+    let rows = stmt.query_map([], |row| {
+        Ok((
+            row.get::<_, String>(0)?,
+            row.get::<_, String>(1)?,
+            row.get::<_, String>(2)?,
+            row.get::<_, i64>(3)?,
+            row.get::<_, i64>(4)?,
+            row.get::<_, i64>(5)?,
+            row.get::<_, Option<i64>>(6)?,
+            row.get::<_, i64>(7)?,
+        ))
+    })?;
+
+    for row in rows {
+        let (credit_id, customer_id, name, principal, paid, adj, first_due, created_at) = row?;
+        let pending = principal - paid + adj;
+        if pending <= 0 {
+            continue;
+        }
+
+        let due_date = first_due.unwrap_or(created_at + 15 * day_ms);
+        let overdue_days = if now_ms > due_date {
+            (now_ms - due_date) / day_ms
+        } else {
+            0
+        };
+
+        if overdue_days == 0 {
+            current_cents += pending;
+        } else if overdue_days <= 30 {
+            days_1_30_cents += pending;
+        } else if overdue_days <= 60 {
+            days_31_60_cents += pending;
+        } else if overdue_days <= 90 {
+            days_61_90_cents += pending;
+        } else {
+            days_90_plus_cents += pending;
+        }
+
+        customers_breakdown.push(json!({
+            "creditId": credit_id,
+            "customerId": customer_id,
+            "customerName": name,
+            "pendingCents": pending,
+            "overdueDays": overdue_days,
+            "dueDate": due_date,
+        }));
+    }
+
+    let total_pending_cents =
+        current_cents + days_1_30_cents + days_31_60_cents + days_61_90_cents + days_90_plus_cents;
+
+    Ok(json!({
+        "currentCents": current_cents,
+        "days1To30Cents": days_1_30_cents,
+        "days31To60Cents": days_31_60_cents,
+        "days61To90Cents": days_61_90_cents,
+        "days90PlusCents": days_90_plus_cents,
+        "totalPendingCents": total_pending_cents,
+        "customers": customers_breakdown,
+    }))
 }
