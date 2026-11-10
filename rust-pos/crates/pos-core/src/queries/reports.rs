@@ -82,8 +82,9 @@ pub fn export_sales_csv(conn: &Connection, from: i64, to: i64) -> Result<(usize,
     Ok((count, csv))
 }
 
-pub fn report(conn: &Connection, from: i64, to: i64) -> Result<Value> {
-    let (count, gross_total, discount, paid): (i64, i64, i64, i64) = conn.query_row(
+/// Ventas del periodo: (cuántas, total, descuentos, pagado). Las canceladas no cuentan.
+fn sales_totals(conn: &Connection, from: i64, to: i64) -> Result<(i64, i64, i64, i64)> {
+    Ok(conn.query_row(
         "SELECT COUNT(*), COALESCE(SUM(total_cents), 0), COALESCE(SUM(discount_cents), 0),
                 COALESCE(SUM(paid_cents), 0)
          FROM sales s
@@ -92,9 +93,12 @@ pub fn report(conn: &Connection, from: i64, to: i64) -> Result<Value> {
            AND s.created_at BETWEEN ?1 AND ?2",
         params![from, to],
         |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
-    )?;
+    )?)
+}
 
-    let (refund_total, refund_cost): (i64, i64) = conn.query_row(
+/// Devoluciones del periodo: (dinero devuelto, costo de lo devuelto).
+fn refunds_in(conn: &Connection, from: i64, to: i64) -> Result<(i64, i64)> {
+    Ok(conn.query_row(
         "SELECT COALESCE(SUM(sr.amount_cents), 0),
                 COALESCE((SELECT SUM((rfl.qty_milli * si.unit_cost_cents + 500) / 1000)
                           FROM sale_refund_lines rfl
@@ -106,9 +110,12 @@ pub fn report(conn: &Connection, from: i64, to: i64) -> Result<Value> {
          WHERE sr.created_at BETWEEN ?1 AND ?2",
         params![from, to],
         |row| Ok((row.get(0)?, row.get(1)?)),
-    )?;
+    )?)
+}
 
-    let gross_profit: i64 = conn.query_row(
+/// Utilidad bruta de las ventas del periodo con costo conocido (costo congelado, R19).
+fn gross_profit_in(conn: &Connection, from: i64, to: i64) -> Result<i64> {
+    Ok(conn.query_row(
         "SELECT COALESCE(SUM(i.subtotal_cents - (i.unit_cost_cents * i.qty_milli + 500) / 1000), 0)
          FROM sale_items i JOIN sales s ON s.id = i.sale_id
          WHERE s.status = 'cerrada'
@@ -117,48 +124,45 @@ pub fn report(conn: &Connection, from: i64, to: i64) -> Result<Value> {
            AND i.unit_cost_cents IS NOT NULL",
         params![from, to],
         |row| row.get(0),
-    )?;
+    )?)
+}
 
-    let expenses: i64 = conn.query_row(
+fn expenses_in(conn: &Connection, from: i64, to: i64) -> Result<i64> {
+    Ok(conn.query_row(
         "SELECT COALESCE(SUM(amount_cents), 0) FROM expenses
          WHERE voided = 0 AND created_at BETWEEN ?1 AND ?2",
         params![from, to],
         |row| row.get(0),
-    )?;
+    )?)
+}
 
-    let net_revenue = gross_total - refund_total;
-    let net_profit = (gross_profit - (refund_total - refund_cost)).max(0);
-    let net_cents = net_profit - expenses;
-
-    let margin_pct = if net_revenue > 0 {
-        Some(((net_profit as f64) / (net_revenue as f64)) * 100.0)
-    } else {
-        None
-    };
-
-    let top = query_top_products(conn, from, to)?;
-    let methods = query_by_method(conn, from, to)?;
-    let days = query_by_day(conn, from, to)?;
-
-    // Período anterior de igual duración para comparar
+/// Ventas del periodo anterior de igual duración, para comparar.
+fn previous_period_total(conn: &Connection, from: i64, to: i64) -> Result<i64> {
     let duration = to - from;
-    let prev_from = from - duration;
-    let prev_to = from;
-    let prev_total: i64 = conn.query_row(
+    Ok(conn.query_row(
         "SELECT COALESCE(SUM(total_cents), 0)
          FROM sales s
          WHERE s.status = 'cerrada'
            AND NOT EXISTS (SELECT 1 FROM sale_cancellations sc WHERE sc.sale_id = s.id)
            AND s.created_at >= ?1 AND s.created_at < ?2",
-        params![prev_from, prev_to],
+        params![from - duration, from],
         |row| row.get(0),
-    )?;
+    )?)
+}
 
-    let change_pct = if prev_total > 0 {
-        Some(((net_revenue - prev_total) as f64 / prev_total as f64) * 100.0)
-    } else {
-        None
-    };
+pub fn report(conn: &Connection, from: i64, to: i64) -> Result<Value> {
+    let (count, gross_total, discount, paid) = sales_totals(conn, from, to)?;
+    let (refund_total, refund_cost) = refunds_in(conn, from, to)?;
+    let gross_profit = gross_profit_in(conn, from, to)?;
+    let expenses = expenses_in(conn, from, to)?;
+
+    let net_revenue = gross_total - refund_total;
+    let net_profit = (gross_profit - (refund_total - refund_cost)).max(0);
+    let margin_pct = (net_revenue > 0).then(|| (net_profit as f64 / net_revenue as f64) * 100.0);
+
+    let prev_total = previous_period_total(conn, from, to)?;
+    let change_pct =
+        (prev_total > 0).then(|| ((net_revenue - prev_total) as f64 / prev_total as f64) * 100.0);
 
     Ok(json!({
         "tickets": count,
@@ -170,13 +174,13 @@ pub fn report(conn: &Connection, from: i64, to: i64) -> Result<Value> {
         "profit_cents": net_profit,
         "margin_pct": margin_pct,
         "expenses_cents": expenses,
-        "net_cents": net_cents,
+        "net_cents": net_profit - expenses,
         "average_ticket_cents": if count > 0 { net_revenue / count } else { 0 },
         "previous_total_cents": prev_total,
         "change_pct": change_pct,
-        "top_products": top,
-        "by_method": methods,
-        "by_day": days,
+        "top_products": query_top_products(conn, from, to)?,
+        "by_method": query_by_method(conn, from, to)?,
+        "by_day": query_by_day(conn, from, to)?,
     }))
 }
 

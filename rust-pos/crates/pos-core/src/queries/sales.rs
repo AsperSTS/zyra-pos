@@ -66,8 +66,9 @@ pub fn list_sales(conn: &Connection, from: i64, to: i64, limit: i64) -> Result<V
     list_sales_cursor(conn, from, to, limit, None, None)
 }
 
-pub fn get_sale(conn: &Connection, id: &str) -> Result<Option<Value>> {
-    let sale = conn
+/// Datos del ticket; una venta con registro de cancelación sale como cancelada.
+fn sale_header(conn: &Connection, id: &str) -> Result<Option<Value>> {
+    Ok(conn
         .query_row(
             "SELECT s.id, s.folio, s.device_id, s.created_at, s.subtotal_cents,
                     s.discount_cents, s.total_cents, s.paid_cents, s.change_cents,
@@ -98,12 +99,11 @@ pub fn get_sale(conn: &Connection, id: &str) -> Result<Option<Value>> {
                 }))
             },
         )
-        .optional()?;
+        .optional()?)
+}
 
-    let Some(mut sale) = sale else {
-        return Ok(None);
-    };
-
+/// Renglones del ticket en el orden en que se capturaron, con el nombre de su promoción.
+fn sale_items_of(conn: &Connection, id: &str) -> Result<Vec<Value>> {
     let mut stmt = conn.prepare(
         "SELECT si.id, si.product_id, si.code, si.name, si.qty_milli, si.unit_price_cents,
                 si.unit_cost_cents, si.discount_cents, si.subtotal_cents, si.promo_id,
@@ -136,28 +136,35 @@ pub fn get_sale(conn: &Connection, id: &str) -> Result<Option<Value>> {
             "promo_name": promo_name,
         }))
     })?;
-    let mut items = Vec::new();
-    for row in rows {
-        items.push(row?);
-    }
-    if let Some(object) = sale.as_object_mut() {
-        object.insert("items".to_string(), Value::Array(items));
+    Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
+}
 
-        let mut pay_stmt = conn.prepare(
-            "SELECT method, amount_cents, reference FROM sale_payments WHERE sale_id = ?1 ORDER BY rowid",
-        )?;
-        let pay_rows = pay_stmt.query_map(params![id], |r| {
-            Ok(json!({
-                "method": r.get::<_, String>(0)?,
-                "amount_cents": r.get::<_, i64>(1)?,
-                "reference": r.get::<_, Option<String>>(2)?,
-            }))
-        })?;
-        let mut payments = Vec::new();
-        for p in pay_rows {
-            payments.push(p?);
-        }
-        object.insert("payments".to_string(), Value::Array(payments));
+/// Formas de pago de la venta, en el orden en que se cobraron.
+fn sale_payments_of(conn: &Connection, id: &str) -> Result<Vec<Value>> {
+    let mut stmt = conn.prepare(
+        "SELECT method, amount_cents, reference FROM sale_payments WHERE sale_id = ?1 ORDER BY rowid",
+    )?;
+    let rows = stmt.query_map(params![id], |r| {
+        Ok(json!({
+            "method": r.get::<_, String>(0)?,
+            "amount_cents": r.get::<_, i64>(1)?,
+            "reference": r.get::<_, Option<String>>(2)?,
+        }))
+    })?;
+    Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
+}
+
+/// Una venta con sus renglones y pagos, o `None` si no existe.
+pub fn get_sale(conn: &Connection, id: &str) -> Result<Option<Value>> {
+    let Some(mut sale) = sale_header(conn, id)? else {
+        return Ok(None);
+    };
+    if let Some(object) = sale.as_object_mut() {
+        object.insert("items".to_string(), Value::Array(sale_items_of(conn, id)?));
+        object.insert(
+            "payments".to_string(),
+            Value::Array(sale_payments_of(conn, id)?),
+        );
     }
     Ok(Some(sale))
 }
