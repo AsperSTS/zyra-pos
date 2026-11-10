@@ -190,6 +190,69 @@ fn prepare_refund_lines(
     Ok((processed, total_refund))
 }
 
+/// Parte de la devolución que reduce el fiado pendiente de la venta (evento de ajuste de crédito).
+fn refund_credit_part(
+    store: &Store,
+    sale_id: &str,
+    total_refund: i64,
+    folio: &str,
+    batch: &mut Vec<NewEvent>,
+) -> Result<i64> {
+    let Some((credit_id, cust_id, pending_cents)) = get_sale_credit_info(&store.conn, sale_id)?
+    else {
+        return Ok(0);
+    };
+    if pending_cents <= 0 {
+        return Ok(0);
+    }
+    let credit_part = total_refund.min(pending_cents);
+    batch.push(NewEvent {
+        kind: EventKind::CreditAdjusted.into(),
+        payload: serde_json::to_value(CreditAdjustedPayload {
+            adjustment_id: format!("adj_{}", Uuid::now_v7()),
+            credit_id,
+            customer_id: cust_id,
+            delta_cents: Cents(-credit_part),
+            reason: format!("Devolución venta {}", folio),
+        })?,
+    });
+    Ok(credit_part)
+}
+
+/// Saca de la caja abierta el efectivo devuelto (R33, R34a: nunca más que el efectivo neto cobrado).
+fn refund_cash_out(
+    store: &Store,
+    sale_id: &str,
+    amount: i64,
+    folio: &str,
+    batch: &mut Vec<NewEvent>,
+) -> Result<()> {
+    let net_cash_available = get_sale_net_cash(&store.conn, sale_id)?;
+    if amount > net_cash_available {
+        return Err(CoreError::msg(format!(
+            "No se puede devolver en efectivo (${}.{:02}) más del efectivo neto cobrado en esta venta (${}.{:02}).",
+            amount / 100,
+            (amount % 100).abs(),
+            net_cash_available / 100,
+            (net_cash_available % 100).abs(),
+        )));
+    }
+    let session = open_session(store)?
+        .ok_or_else(|| CoreError::msg("Se requiere una caja abierta para devolver efectivo."))?;
+    batch.push(NewEvent {
+        kind: EventKind::CashMoved.into(),
+        payload: serde_json::to_value(CashMovedPayload {
+            move_id: format!("cm_{}", Uuid::now_v7()),
+            session_id: session.0.clone(),
+            kind: CASH_MOVE_OUT.to_string(),
+            amount_cents: Cents(amount),
+            reason: format!("Devolución venta {}", folio),
+            authorized_by: None,
+        })?,
+    });
+    Ok(())
+}
+
 fn resolve_refund_funding(
     store: &Store,
     sale_id: &str,
@@ -198,28 +261,8 @@ fn resolve_refund_funding(
     batch: &mut Vec<NewEvent>,
     folio: &str,
 ) -> Result<(i64, i64, String)> {
-    let credit_info = get_sale_credit_info(&store.conn, sale_id)?;
-
-    let mut credit_part = 0i64;
-    let mut remaining = total_refund;
-
-    if let Some((credit_id, cust_id, pending_cents)) = credit_info {
-        if pending_cents > 0 {
-            credit_part = remaining.min(pending_cents);
-            remaining -= credit_part;
-
-            batch.push(NewEvent {
-                kind: EventKind::CreditAdjusted.into(),
-                payload: serde_json::to_value(CreditAdjustedPayload {
-                    adjustment_id: format!("adj_{}", Uuid::now_v7()),
-                    credit_id: credit_id.clone(),
-                    customer_id: cust_id.clone(),
-                    delta_cents: Cents(-credit_part),
-                    reason: format!("Devolución venta {}", folio),
-                })?,
-            });
-        }
-    }
+    let credit_part = refund_credit_part(store, sale_id, total_refund, folio, batch)?;
+    let remaining = total_refund - credit_part;
 
     let is_credit_sale = check_sale_has_credit(&store.conn, sale_id)?;
     if is_credit_sale && remaining > 0 && !check_sale_has_cash(&store.conn, sale_id)? {
@@ -228,44 +271,14 @@ fn resolve_refund_funding(
         ));
     }
 
-    let mut cash_part = 0i64;
-    let final_method = match preferred_method {
-        Some("transferencia") => "transferencia".to_string(),
-        Some(m) if m != "efectivo" => m.to_string(),
-        _ => {
-            if remaining > 0 {
-                // R33, R34a: Limitar la devolución en efectivo al efectivo neto realmente cobrado
-                let net_cash_available = get_sale_net_cash(&store.conn, sale_id)?;
-                if remaining > net_cash_available {
-                    return Err(CoreError::msg(format!(
-                        "No se puede devolver en efectivo (${}.{:02}) más del efectivo neto cobrado en esta venta (${}.{:02}).",
-                        remaining / 100,
-                        (remaining % 100).abs(),
-                        net_cash_available / 100,
-                        (net_cash_available % 100).abs(),
-                    )));
-                }
-
-                let session = open_session(store)?.ok_or_else(|| {
-                    CoreError::msg("Se requiere una caja abierta para devolver efectivo.")
-                })?;
-                cash_part = remaining;
-                batch.push(NewEvent {
-                    kind: EventKind::CashMoved.into(),
-                    payload: serde_json::to_value(CashMovedPayload {
-                        move_id: format!("cm_{}", Uuid::now_v7()),
-                        session_id: session.0.clone(),
-                        kind: CASH_MOVE_OUT.to_string(),
-                        amount_cents: Cents(remaining),
-                        reason: format!("Devolución venta {}", folio),
-                        authorized_by: None,
-                    })?,
-                });
-                "efectivo".to_string()
-            } else {
-                "fiado".to_string()
-            }
+    let (cash_part, final_method) = match preferred_method {
+        Some("transferencia") => (0, "transferencia".to_string()),
+        Some(m) if m != "efectivo" => (0, m.to_string()),
+        _ if remaining > 0 => {
+            refund_cash_out(store, sale_id, remaining, folio, batch)?;
+            (remaining, "efectivo".to_string())
         }
+        _ => (0, "fiado".to_string()),
     };
 
     Ok((credit_part, cash_part, final_method))
