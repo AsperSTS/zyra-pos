@@ -55,8 +55,8 @@ export function EndPromotionModal({
       }
     >
       <div className="space-y-3.5">
-        <div className="flex items-start gap-3 rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">
-          <AlertTriangle size={18} className="shrink-0 text-amber-700 mt-0.5" />
+        <div className="flex items-start gap-3 rounded-xl border border-warn/30 bg-warn/10 p-3 text-xs text-warn">
+          <AlertTriangle size={18} className="mt-0.5 shrink-0 text-warn" />
           <div>
             Esta acción desactivará la promoción inmediatamente. Ningún carrito o cotización posterior
             aplicará este descuento de forma automática.

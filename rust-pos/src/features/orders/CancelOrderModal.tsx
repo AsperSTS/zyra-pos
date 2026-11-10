@@ -64,7 +64,7 @@ export function CancelOrderModal({
     >
       <div className="flex flex-col gap-4">
         {order.kind === "layaway" && (
-          <div className="flex items-start gap-2 rounded-xl border border-amber/30 bg-amber/5 p-3 text-xs text-amber">
+          <div className="flex items-start gap-2 rounded-xl border border-warn/30 bg-warn/10 p-3 text-xs text-warn">
             <AlertTriangle size={16} className="shrink-0 mt-0.5" />
             <span>
               Al cancelar, los artículos apartados volverán inmediatamente a estar disponibles en el
