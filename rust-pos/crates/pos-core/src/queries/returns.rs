@@ -5,7 +5,19 @@ use serde_json::{json, Value};
 
 use crate::error::{CoreError, Result};
 
-pub fn sale_for_return(conn: &Connection, sale_id: &str) -> Result<Value> {
+/// Datos de la venta que hacen falta para devolver: (id, folio, fecha, total, método, cliente, nombre, estado).
+type SaleHeader = (
+    String,
+    String,
+    i64,
+    i64,
+    String,
+    Option<String>,
+    String,
+    String,
+);
+
+fn load_sale_header(conn: &Connection, sale_id: &str) -> Result<SaleHeader> {
     let sale = conn
         .query_row(
             "SELECT s.id, s.folio, s.created_at, s.total_cents, s.payment_method, s.customer_id,
@@ -15,43 +27,38 @@ pub fn sale_for_return(conn: &Connection, sale_id: &str) -> Result<Value> {
             params![sale_id],
             |row| {
                 Ok((
-                    row.get::<_, String>(0)?,
-                    row.get::<_, String>(1)?,
-                    row.get::<_, i64>(2)?,
-                    row.get::<_, i64>(3)?,
-                    row.get::<_, String>(4)?,
-                    row.get::<_, Option<String>>(5)?,
-                    row.get::<_, String>(6)?,
-                    row.get::<_, String>(7)?,
+                    row.get(0)?,
+                    row.get(1)?,
+                    row.get(2)?,
+                    row.get(3)?,
+                    row.get(4)?,
+                    row.get(5)?,
+                    row.get(6)?,
+                    row.get(7)?,
                 ))
             },
         )
         .optional()?;
+    sale.ok_or_else(|| CoreError::msg("La venta no existe."))
+}
 
-    let (id, folio, created_at, total_cents, method, cust_id, cust_name, status) = match sale {
-        Some(s) => s,
-        None => return Err(CoreError::msg("La venta no existe.")),
-    };
-
-    // R34a: Bloquear devolución si la venta está marcada cancelada o si existe registro en sale_cancellations
+/// R34a: una venta cancelada (por estado o por registro de cancelación) no admite devoluciones.
+fn ensure_not_cancelled(conn: &Connection, sale_id: &str, status: &str) -> Result<()> {
     let is_cancelled: bool = conn.query_row(
         "SELECT EXISTS (SELECT 1 FROM sale_cancellations WHERE sale_id = ?1)",
         params![sale_id],
         |r| r.get(0),
     )?;
-
     if status == "cancelada" || is_cancelled {
         return Err(CoreError::msg(
             "La venta está cancelada y no admite devoluciones.",
         ));
     }
+    Ok(())
+}
 
-    let refunded_total_cents: i64 = conn.query_row(
-        "SELECT COALESCE(SUM(amount_cents), 0) FROM sale_refunds WHERE sale_id = ?1",
-        params![sale_id],
-        |r| r.get(0),
-    )?;
-
+/// Renglones de la venta con lo ya devuelto y lo que todavía se puede devolver (R33).
+fn refundable_lines(conn: &Connection, sale_id: &str) -> Result<Vec<Value>> {
     let mut stmt = conn.prepare(
         "SELECT si.id, si.product_id, si.name, si.qty_milli, si.unit_price_cents, si.unit_cost_cents,
                 si.subtotal_cents,
@@ -60,7 +67,6 @@ pub fn sale_for_return(conn: &Connection, sale_id: &str) -> Result<Value> {
          FROM sale_items si
          WHERE si.sale_id = ?1",
     )?;
-
     let lines = stmt
         .query_map(params![sale_id], |row| {
             let item_id: String = row.get(0)?;
@@ -72,25 +78,35 @@ pub fn sale_for_return(conn: &Connection, sale_id: &str) -> Result<Value> {
             let paid_cents: i64 = row.get(6)?;
             let refunded_qty: i64 = row.get(7)?;
             let refunded_amt: i64 = row.get(8)?;
-
-            let available_qty = (qty_milli - refunded_qty).max(0);
-            let available_cents = (paid_cents - refunded_amt).max(0);
-
             Ok(json!({
                 "saleItemId": item_id,
                 "productId": prod_id,
                 "name": name,
                 "qtyMilli": qty_milli,
                 "refundedQtyMilli": refunded_qty,
-                "availableQtyMilli": available_qty,
+                "availableQtyMilli": (qty_milli - refunded_qty).max(0),
                 "unitPriceCents": unit_price,
                 "unitCostCents": unit_cost,
                 "paidCents": paid_cents,
                 "refundedAmountCents": refunded_amt,
-                "availableAmountCents": available_cents,
+                "availableAmountCents": (paid_cents - refunded_amt).max(0),
             }))
         })?
         .collect::<rusqlite::Result<Vec<Value>>>()?;
+    Ok(lines)
+}
+
+/// La venta lista para devolver: datos del ticket y, por renglón, lo que aún se puede devolver.
+pub fn sale_for_return(conn: &Connection, sale_id: &str) -> Result<Value> {
+    let (id, folio, created_at, total_cents, method, cust_id, cust_name, status) =
+        load_sale_header(conn, sale_id)?;
+    ensure_not_cancelled(conn, sale_id, &status)?;
+
+    let refunded_total_cents: i64 = conn.query_row(
+        "SELECT COALESCE(SUM(amount_cents), 0) FROM sale_refunds WHERE sale_id = ?1",
+        params![sale_id],
+        |r| r.get(0),
+    )?;
 
     Ok(json!({
         "saleId": id,
@@ -101,7 +117,7 @@ pub fn sale_for_return(conn: &Connection, sale_id: &str) -> Result<Value> {
         "customerId": cust_id,
         "customerName": cust_name,
         "refundedTotalCents": refunded_total_cents,
-        "lines": lines,
+        "lines": refundable_lines(conn, sale_id)?,
     }))
 }
 
