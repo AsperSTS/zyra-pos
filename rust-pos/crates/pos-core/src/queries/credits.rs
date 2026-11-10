@@ -169,8 +169,28 @@ fn load_payments(conn: &Connection, credit_id: &str) -> Result<Vec<Value>> {
     Ok(payments)
 }
 
-pub fn credit_detail(conn: &Connection, credit_id: &str, now_ms: i64) -> Result<Option<Value>> {
-    let head = conn
+/// Datos del crédito y lo ya abonado y ajustado (centavos).
+struct CreditHead {
+    credit_id: String,
+    customer_id: String,
+    customer_name: String,
+    phone: String,
+    sale_id: Option<String>,
+    folio: String,
+    term_type: String,
+    principal: i64,
+    down_payment: i64,
+    installments_count: u32,
+    frequency: String,
+    item_description: String,
+    notes: String,
+    created_at: i64,
+    paid: i64,
+    adjustments: i64,
+}
+
+fn load_credit_head(conn: &Connection, credit_id: &str) -> Result<Option<CreditHead>> {
+    Ok(conn
         .query_row(
             "SELECT c.credit_id, c.customer_id, cust.name, COALESCE(cust.phone, ''),
                     c.sale_id, COALESCE(s.folio, ''), c.term_type, c.principal_cents,
@@ -184,92 +204,71 @@ pub fn credit_detail(conn: &Connection, credit_id: &str, now_ms: i64) -> Result<
              WHERE c.credit_id = ?1",
             params![credit_id],
             |row| {
-                Ok((
-                    row.get::<_, String>(0)?,
-                    row.get::<_, String>(1)?,
-                    row.get::<_, String>(2)?,
-                    row.get::<_, String>(3)?,
-                    row.get::<_, Option<String>>(4)?,
-                    row.get::<_, String>(5)?,
-                    row.get::<_, String>(6)?,
-                    row.get::<_, i64>(7)?,
-                    row.get::<_, i64>(8)?,
-                    row.get::<_, u32>(9)?,
-                    row.get::<_, String>(10)?,
-                    row.get::<_, String>(11)?,
-                    row.get::<_, String>(12)?,
-                    row.get::<_, i64>(13)?,
-                    row.get::<_, i64>(14)?,
-                    row.get::<_, i64>(15)?,
-                ))
+                Ok(CreditHead {
+                    credit_id: row.get(0)?,
+                    customer_id: row.get(1)?,
+                    customer_name: row.get(2)?,
+                    phone: row.get(3)?,
+                    sale_id: row.get(4)?,
+                    folio: row.get(5)?,
+                    term_type: row.get(6)?,
+                    principal: row.get(7)?,
+                    down_payment: row.get(8)?,
+                    installments_count: row.get(9)?,
+                    frequency: row.get(10)?,
+                    item_description: row.get(11)?,
+                    notes: row.get(12)?,
+                    created_at: row.get(13)?,
+                    paid: row.get(14)?,
+                    adjustments: row.get(15)?,
+                })
             },
         )
-        .optional()?;
+        .optional()?)
+}
 
-    let (
-        cid,
-        cust_id,
-        cust_name,
-        phone,
-        sale_id,
-        folio,
-        term_type,
-        principal,
-        down_payment,
-        inst_count,
-        freq,
-        item_desc,
-        notes,
-        created_at,
-        total_paid,
-        adj,
-    ) = match head {
-        Some(h) => h,
-        None => return Ok(None),
-    };
+/// Estado del crédito según lo que falta por pagar (negativo = el cliente pagó de más).
+fn credit_status(pending: i64) -> &'static str {
+    match pending {
+        p if p < 0 => "saldo_a_favor",
+        0 => "liquidado",
+        _ => "al_corriente",
+    }
+}
 
-    let pending = principal - total_paid + adj;
+/// El JSON que lee la pantalla; cada dato va en camelCase y en snake_case por compatibilidad.
+fn credit_json(h: &CreditHead, installments: Vec<Value>, payments: Vec<Value>) -> Value {
+    let pending = h.principal - h.paid + h.adjustments;
     let saldo_a_favor = if pending < 0 { -pending } else { 0 };
-    let installments = load_installments(conn, credit_id, total_paid, now_ms)?;
-    let payments = load_payments(conn, credit_id)?;
-
-    let credit_status = if pending < 0 {
-        "saldo_a_favor"
-    } else if pending == 0 {
-        "liquidado"
-    } else {
-        "al_corriente"
-    };
-
-    Ok(Some(json!({
-        "creditId": cid,
-        "credit_id": cid,
-        "customerId": cust_id,
-        "customer_id": cust_id,
-        "customerName": cust_name,
-        "customer_name": cust_name,
-        "phone": phone,
-        "saleId": sale_id,
-        "sale_id": sale_id,
-        "folio": folio,
-        "termType": term_type,
-        "term_type": term_type,
-        "principalCents": principal,
-        "principal_cents": principal,
-        "downPaymentCents": down_payment,
-        "down_payment_cents": down_payment,
-        "installmentsCount": inst_count,
-        "installments_count": inst_count,
-        "frequency": freq,
-        "itemDescription": item_desc,
-        "item_description": item_desc,
-        "notes": notes,
-        "createdAt": created_at,
-        "created_at": created_at,
-        "paidCents": total_paid,
-        "paid_cents": total_paid,
-        "adjustmentsCents": adj,
-        "adjustments_cents": adj,
+    json!({
+        "creditId": h.credit_id,
+        "credit_id": h.credit_id,
+        "customerId": h.customer_id,
+        "customer_id": h.customer_id,
+        "customerName": h.customer_name,
+        "customer_name": h.customer_name,
+        "phone": h.phone,
+        "saleId": h.sale_id,
+        "sale_id": h.sale_id,
+        "folio": h.folio,
+        "termType": h.term_type,
+        "term_type": h.term_type,
+        "principalCents": h.principal,
+        "principal_cents": h.principal,
+        "downPaymentCents": h.down_payment,
+        "down_payment_cents": h.down_payment,
+        "installmentsCount": h.installments_count,
+        "installments_count": h.installments_count,
+        "frequency": h.frequency,
+        "itemDescription": h.item_description,
+        "item_description": h.item_description,
+        "notes": h.notes,
+        "createdAt": h.created_at,
+        "created_at": h.created_at,
+        "paidCents": h.paid,
+        "paid_cents": h.paid,
+        "adjustmentsCents": h.adjustments,
+        "adjustments_cents": h.adjustments,
         "pendingCents": pending.max(0),
         "pending_cents": pending.max(0),
         "balanceCents": pending,
@@ -278,10 +277,19 @@ pub fn credit_detail(conn: &Connection, credit_id: &str, now_ms: i64) -> Result<
         "saldo_a_favor_cents": saldo_a_favor,
         "isPaid": pending <= 0,
         "is_paid": pending <= 0,
-        "status": credit_status,
+        "status": credit_status(pending),
         "installments": installments,
         "payments": payments,
-    })))
+    })
+}
+
+pub fn credit_detail(conn: &Connection, credit_id: &str, now_ms: i64) -> Result<Option<Value>> {
+    let Some(head) = load_credit_head(conn, credit_id)? else {
+        return Ok(None);
+    };
+    let installments = load_installments(conn, credit_id, head.paid, now_ms)?;
+    let payments = load_payments(conn, credit_id)?;
+    Ok(Some(credit_json(&head, installments, payments)))
 }
 
 pub fn credit_totals(conn: &Connection, _now_ms: i64) -> Result<Value> {
