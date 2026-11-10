@@ -106,7 +106,20 @@ pub fn create_sale(actor: &Actor, store: &mut Store, input: SaleInput) -> Result
     )?;
     let emitted = store.emit_batch(Some(&actor.user_id), batch)?;
 
-    let final_folio = emitted
+    let final_folio = folio_assigned(&emitted);
+
+    Ok(json!({
+        "id": sale_id,
+        "folio": final_folio,
+        "total_cents": total,
+        "paid_cents": total_paid,
+        "change_cents": change,
+    }))
+}
+
+/// Folio que asignó `emit_batch` a la venta (está en el evento de la venta).
+fn folio_assigned(emitted: &[crate::model::Event]) -> String {
+    emitted
         .first()
         .and_then(|e| {
             e.payload
@@ -116,15 +129,7 @@ pub fn create_sale(actor: &Actor, store: &mut Store, input: SaleInput) -> Result
                 .and_then(Value::as_str)
         })
         .unwrap_or("")
-        .to_string();
-
-    Ok(json!({
-        "id": sale_id,
-        "folio": final_folio,
-        "total_cents": total,
-        "paid_cents": total_paid,
-        "change_cents": change,
-    }))
+        .to_string()
 }
 
 fn check_device_not_revoked(store: &Store) -> Result<()> {

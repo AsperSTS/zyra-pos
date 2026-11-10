@@ -147,3 +147,23 @@ fn two_devices_converge_on_the_same_loans() {
     assert_eq!(on_mac[0]["balance_cents"], 55_000);
     assert_eq!(mac.state_hash().unwrap(), phone.state_hash().unwrap());
 }
+
+#[test]
+fn los_abonos_invalidos_explican_el_motivo_en_espanol() {
+    let actor = Actor::system();
+    let mut store = Store::open_memory("Caja").unwrap();
+    let ana = customer(&actor, &mut store, "Ana");
+    let loan = grant_loan(&actor, &mut store, &ana, 10_000, None, "", false).unwrap();
+    let id = loan["id"].as_str().unwrap().to_string();
+    let error = |store: &mut Store, id: &str, cents: i64| {
+        add_loan_payment(&actor, store, id, cents, "efectivo", "", false)
+            .unwrap_err()
+            .to_string()
+    };
+
+    assert!(error(&mut store, &id, 0).contains("mayor que cero"));
+    assert!(error(&mut store, "no-existe", 100).contains("no existe"));
+    assert!(error(&mut store, &id, 10_001).contains("mayor al saldo pendiente (10000)"));
+    add_loan_payment(&actor, &mut store, &id, 10_000, "efectivo", "", false).unwrap();
+    assert!(error(&mut store, &id, 1).contains("ya está liquidado"));
+}

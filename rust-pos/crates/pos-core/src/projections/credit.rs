@@ -6,6 +6,31 @@ use serde_json::Value;
 use crate::error::{Error, Result};
 use crate::model::Event;
 
+/// Cuotas del calendario del crédito; cada una con id `credito:número` para que repetir el evento no duplique.
+fn insert_installments(conn: &Connection, credit_id: &str, p: &Value) -> Result<()> {
+    let Some(insts) = p.get("installments").and_then(Value::as_array) else {
+        return Ok(());
+    };
+    for inst in insts {
+        let num = inst
+            .get("installment_num")
+            .and_then(Value::as_i64)
+            .unwrap_or(1);
+        let due = inst.get("due_date").and_then(Value::as_i64);
+        let amt = inst
+            .get("amount_cents")
+            .and_then(Value::as_i64)
+            .unwrap_or(0);
+        let inst_id = format!("{}:{}", credit_id, num);
+        conn.execute(
+            "INSERT OR IGNORE INTO credit_installments (id, credit_id, installment_num, due_date, amount_cents, status)
+             VALUES (?1, ?2, ?3, ?4, ?5, 'pending')",
+            params![inst_id, credit_id, num, due, amt],
+        )?;
+    }
+    Ok(())
+}
+
 pub fn apply_credit_opened(conn: &Connection, event: &Event) -> Result<()> {
     let p = &event.payload;
     let credit_id = p
@@ -64,25 +89,7 @@ pub fn apply_credit_opened(conn: &Connection, event: &Event) -> Result<()> {
         ],
     )?;
 
-    if let Some(insts) = p.get("installments").and_then(Value::as_array) {
-        for inst in insts {
-            let num = inst
-                .get("installment_num")
-                .and_then(Value::as_i64)
-                .unwrap_or(1);
-            let due = inst.get("due_date").and_then(Value::as_i64);
-            let amt = inst
-                .get("amount_cents")
-                .and_then(Value::as_i64)
-                .unwrap_or(0);
-            let inst_id = format!("{}:{}", credit_id, num);
-            conn.execute(
-                "INSERT OR IGNORE INTO credit_installments (id, credit_id, installment_num, due_date, amount_cents, status)
-                 VALUES (?1, ?2, ?3, ?4, ?5, 'pending')",
-                params![inst_id, credit_id, num, due, amt],
-            )?;
-        }
-    }
+    insert_installments(conn, credit_id, p)?;
 
     Ok(())
 }

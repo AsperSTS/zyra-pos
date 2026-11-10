@@ -568,3 +568,36 @@ fn el_estado_de_cuenta_de_un_cliente_inexistente_da_error_claro() {
         .to_string();
     assert!(err.contains("Cliente no encontrado"), "{err}");
 }
+
+#[test]
+fn credito_a_plazos_rechaza_entradas_invalidas_con_motivo() {
+    // R42: de 1 a 60 pagos. R43: enganche entre 0 y menos que el total.
+    let actor = actor_owner();
+    let mut store = Store::open_memory("Caja 1").unwrap();
+    let customer_id = create_test_customer(&actor, &mut store, "Don Carlos");
+    let mut intentar = |cuotas: u32, frecuencia: Option<&str>, enganche: Option<i64>| {
+        create_fixed_credit(
+            &actor,
+            &mut store,
+            FixedCreditInput {
+                customer_id: customer_id.clone(),
+                total_amount_cents: 15_000,
+                installment_count: cuotas,
+                frequency: frecuencia.map(Into::into),
+                down_payment_cents: enganche,
+                item_description: None,
+                notes: None,
+                first_due_date_ms: None,
+                sale_id: None,
+            },
+        )
+        .unwrap_err()
+        .to_string()
+    };
+
+    assert!(intentar(0, None, None).contains("al menos un pago"));
+    assert!(intentar(61, None, None).contains("Máximo 60 pagos"));
+    assert!(intentar(3, Some("diaria"), None).contains("Frecuencia desconocida: diaria"));
+    assert!(intentar(3, None, Some(-1)).contains("no puede ser negativo"));
+    assert!(intentar(3, None, Some(15_000)).contains("venta de contado"));
+}

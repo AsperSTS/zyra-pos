@@ -194,6 +194,36 @@ pub fn grant_loan(
     Ok(json!({"id": loan_id}))
 }
 
+/// Cliente y saldo pendiente del préstamo; rechaza abonos que no caben en el saldo.
+fn loan_balance_for_payment(
+    store: &Store,
+    loan_id: &str,
+    amount_cents: i64,
+) -> Result<(String, i64)> {
+    let (amount, customer_name, paid): (i64, String, i64) = store
+        .conn
+        .query_row(
+            "SELECT l.amount_cents, c.name,
+                    COALESCE((SELECT SUM(p.amount_cents) FROM loan_payments p WHERE p.loan_id = l.id), 0)
+             FROM loans l JOIN customers c ON c.id = l.customer_id WHERE l.id = ?1",
+            params![loan_id],
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+        )
+        .optional()?
+        .ok_or_else(|| CoreError::msg("El préstamo no existe."))?;
+    let balance = amount - paid;
+    if balance <= 0 {
+        return Err(CoreError::msg("Este préstamo ya está liquidado."));
+    }
+    if amount_cents > balance {
+        return Err(CoreError::msg(format!(
+            "El abono es mayor al saldo pendiente ({}).",
+            balance
+        )));
+    }
+    Ok((customer_name, balance))
+}
+
 #[deprecated(note = "Usar ops::credits::add_credit_payment en su lugar")]
 pub fn add_loan_payment(
     actor: &Actor,
@@ -209,28 +239,7 @@ pub fn add_loan_payment(
     if amount_cents <= 0 {
         return Err(CoreError::msg("El abono debe ser mayor que cero."));
     }
-    let (amount, customer_name, paid): (i64, String, i64) = store
-        .conn
-        .query_row(
-            "SELECT l.amount_cents, c.name,
-                    COALESCE((SELECT SUM(p.amount_cents) FROM loan_payments p WHERE p.loan_id = l.id), 0)
-             FROM loans l JOIN customers c ON c.id = l.customer_id WHERE l.id = ?1",
-            params![loan_id],
-            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
-        )
-        .optional()?
-        .ok_or_else(|| CoreError::msg("El préstamo no existe."))?;
-
-    let balance = amount - paid;
-    if balance <= 0 {
-        return Err(CoreError::msg("Este préstamo ya está liquidado."));
-    }
-    if amount_cents > balance {
-        return Err(CoreError::msg(format!(
-            "El abono es mayor al saldo pendiente ({}).",
-            balance
-        )));
-    }
+    let (customer_name, balance) = loan_balance_for_payment(store, loan_id, amount_cents)?;
 
     let session = if to_cash {
         Some(

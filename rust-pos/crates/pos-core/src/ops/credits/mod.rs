@@ -140,13 +140,8 @@ fn build_installments(
     Ok(installments)
 }
 
-pub fn create_fixed_credit(
-    actor: &Actor,
-    store: &mut Store,
-    input: FixedCreditInput,
-) -> Result<Value> {
-    auth::require(actor, Permission::CrearCredito, store.clock.now_ms())?;
-
+/// Reglas de entrada de un crédito a plazos: devuelve la frecuencia y el enganche.
+fn validate_fixed_credit(input: &FixedCreditInput) -> Result<(String, i64)> {
     if input.installment_count < 1 {
         return Err(CoreError::msg(
             "Un crédito a plazos necesita al menos un pago.",
@@ -155,11 +150,13 @@ pub fn create_fixed_credit(
     if input.installment_count > 60 {
         return Err(CoreError::msg("Máximo 60 pagos."));
     }
-    let freq = input.frequency.unwrap_or_else(|| FREQ_BIWEEKLY.to_string());
+    let freq = input
+        .frequency
+        .clone()
+        .unwrap_or_else(|| FREQ_BIWEEKLY.to_string());
     if !matches!(freq.as_str(), FREQ_WEEKLY | FREQ_BIWEEKLY | FREQ_MONTHLY) {
         return Err(CoreError::msg(format!("Frecuencia desconocida: {}", freq)));
     }
-
     let down_payment = input.down_payment_cents.unwrap_or(0);
     if down_payment < 0 {
         return Err(CoreError::msg("El enganche no puede ser negativo."));
@@ -169,7 +166,17 @@ pub fn create_fixed_credit(
             "El enganche cubre el total: no hace falta crédito, es venta de contado.",
         ));
     }
+    Ok((freq, down_payment))
+}
 
+pub fn create_fixed_credit(
+    actor: &Actor,
+    store: &mut Store,
+    input: FixedCreditInput,
+) -> Result<Value> {
+    auth::require(actor, Permission::CrearCredito, store.clock.now_ms())?;
+
+    let (freq, down_payment) = validate_fixed_credit(&input)?;
     let financed = input.total_amount_cents - down_payment;
     verify_customer_exists(&store.conn, &input.customer_id)?;
 
