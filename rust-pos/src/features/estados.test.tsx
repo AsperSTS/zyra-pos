@@ -23,6 +23,10 @@ vi.mock("./auth/AuthContext", () => ({
 }));
 
 const nada = async () => undefined;
+const producto = {
+  id: "1001", barcode: "7501", internal_code: "1001", name: "REFRESCO", category: "VARIOS", price_cents: 1800,
+  cost_cents: null, unit: "PIEZA", stock_min_milli: 0, stock_milli: 10000, active: true, barcodes: [],
+};
 const PANTALLAS: [string, () => ReactElement][] = [
   ["Panel", () => <DashboardScreen />],
   ["Reportes", () => <ReportsScreen customers={[]} reload={nada} />],
@@ -142,5 +146,58 @@ describe("Vender: si falla la búsqueda de un código, se dice por qué", () => 
     await user.type(await screen.findByLabelText("Buscar producto"), "8431{Enter}");
     expect(await screen.findByText(`No se pudo buscar el código: ${MOTIVO}`)).not.toBeNull();
     expect(screen.queryByText("Sin producto para: 8431")).toBeNull();
+  });
+});
+
+describe("Vender: si no se pueden leer los carritos guardados, no se pisan", () => {
+  it("avisa, deja vender y no guarda encima de lo que había", async () => {
+    const guardados: string[] = [];
+    vi.mocked(invoke).mockImplementation(async (cmd: string, args?: unknown) => {
+      if (cmd === "get_pending_cart") throw { code: "unknown_error", message: MOTIVO };
+      if (cmd === "save_pending_cart") {
+        guardados.push(JSON.stringify(args));
+        return { ok: true };
+      }
+      if (cmd === "matches_by_code") return [producto];
+      if (cmd === "quote_cart") {
+        return { lines: [{ productId: "1001", unit: "PIEZA", qtyMilli: 1000, unitPriceCents: 1800, grossCents: 1800, discountCents: 0, subtotalCents: 1800, promoName: null, cartDiscountAllocatedCents: 0, netCents: 1800 }], grossCents: 1800, totalCents: 1800, subtotalCents: 1800 };
+      }
+      return null;
+    });
+    const user = userEvent.setup();
+    render(conProveedores(<SellScreen products={[producto]} customers={[]} reload={nada} ticket={{ businessName: "T", footer: "G" }} />));
+    expect(await screen.findByText(/No se pudieron recuperar los carritos guardados/)).not.toBeNull();
+
+    // Se puede seguir vendiendo: el producto entra y se cotiza.
+    await user.type(await screen.findByLabelText("Buscar producto"), "1001{Enter}");
+    expect((await screen.findAllByText("REFRESCO")).length).toBeGreaterThan(0);
+    await waitFor(() => expect(screen.getAllByText("$18.00").length).toBeGreaterThan(0));
+    // Pero nada se guarda sobre el carrito que no se pudo leer.
+    expect(guardados).toEqual([]);
+  });
+});
+
+describe("Inventario: si no se pueden revisar los conflictos, no se afirma que no hay", () => {
+  it("muestra el motivo en la pestaña de conflictos y se recupera al reintentar", async () => {
+    let falla = true;
+    vi.mocked(invoke).mockImplementation(async (cmd: string) => {
+      if (cmd === "list_code_conflicts") {
+        if (falla) throw { code: "unknown_error", message: MOTIVO };
+        return [{ barcode: "7501", product_count: 2 }];
+      }
+      if (cmd === "inventory_summary") return { count: 1, value_cents: 0, low: 0, oversold: 0 };
+      return [];
+    });
+    const user = userEvent.setup();
+    render(conProveedores(<InventoryScreen products={[]} reload={nada} />));
+    await user.click(await screen.findByRole("button", { name: /Conflictos/ }));
+    const alerta = await screen.findByRole("alert");
+    expect(alerta.textContent).toContain("No se pudieron revisar los códigos en conflicto");
+    expect(alerta.textContent).toContain(MOTIVO);
+    expect(screen.queryByText("Sin conflictos")).toBeNull();
+
+    falla = false;
+    await user.click(screen.getByRole("button", { name: "Reintentar" }));
+    expect(await screen.findByText("7501")).not.toBeNull();
   });
 });

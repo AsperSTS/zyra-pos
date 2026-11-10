@@ -65,6 +65,9 @@ export function useCarts(products: Product[]) {
   const [quoting, setQuoting] = useState(false);
   const [quoteError, setQuoteError] = useState("");
   const loadedRef = useRef(false);
+  // Si no se pudieron leer los carritos guardados, no se guarda nada encima: se perderían.
+  const saveEnabledRef = useRef(true);
+  const [loadFailed, setLoadFailed] = useState(false);
 
   const cart = carts[activeSlot] ?? [];
   const activeQuote = quotes[activeSlot] ?? null;
@@ -79,6 +82,8 @@ export function useCarts(products: Product[]) {
       })
       .catch(() => {
         loadedRef.current = true;
+        saveEnabledRef.current = false;
+        setLoadFailed(true);
       });
     return () => {
       cancelled = true;
@@ -98,7 +103,9 @@ export function useCarts(products: Product[]) {
     if (!loadedRef.current) return;
     let cancelled = false;
     const items = carts[activeSlot] ?? [];
-    void api.savePendingCart(activeSlot - 1, `Carrito ${activeSlot}`, JSON.stringify(items)).catch(() => undefined);
+    if (saveEnabledRef.current) {
+      void api.savePendingCart(activeSlot - 1, `Carrito ${activeSlot}`, JSON.stringify(items)).catch(() => undefined);
+    }
 
     if (items.length === 0) {
       setQuotes((prev) => ({ ...prev, [activeSlot]: null }));
@@ -191,6 +198,7 @@ export function useCarts(products: Product[]) {
     activeQuote,
     quoting,
     quoteError,
+    loadFailed,
     // Solo se cobra con una cotización vigente del núcleo: nunca con un total viejo o en cero.
     canCharge: cart.length > 0 && !quoting && activeQuote !== null,
     totalCents: activeQuote?.totalCents ?? 0,

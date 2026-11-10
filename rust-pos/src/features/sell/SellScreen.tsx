@@ -30,6 +30,12 @@ export function SellScreen({
   const notify = useToast();
   const carts = useCarts(products);
   const { activeSlot, setActiveSlot, cart, canCharge, lineQuoteByProductId, addToCart } = carts;
+  // Sin los carritos guardados no se guarda encima: se avisa una vez para que no se crea que se perdieron.
+  useEffect(() => {
+    if (carts.loadFailed) {
+      notify("No se pudieron recuperar los carritos guardados. Los de esta sesión no se guardarán hasta reiniciar; los anteriores no se tocan.", "error");
+    }
+  }, [carts.loadFailed, notify]);
   const [query, setQuery] = useState("");
   const [searchResults, setSearchResults] = useState<Product[]>([]);
   const [conflictData, setConflictData] = useState<{ code: string; matches: Product[] } | null>(null);

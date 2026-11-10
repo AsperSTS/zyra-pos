@@ -22,10 +22,19 @@ export function InventoryScreen({ products: initialProducts, reload }: { product
   const [stockProduct, setStockProduct] = useState<Product | null>(null);
   const [labelsModalOpen, setLabelsModalOpen] = useState(false);
   const [conflicts, setConflicts] = useState<Array<{ barcode: string; product_count: number }>>([]);
+  const [conflictsError, setConflictsError] = useState("");
   const [selectedConflictBarcode, setSelectedConflictBarcode] = useState<string | null>(null);
 
   const loadConflicts = () => {
-    api.listCodeConflicts().then(setConflicts).catch(() => setConflicts([]));
+    setConflictsError("");
+    api
+      .listCodeConflicts()
+      .then(setConflicts)
+      .catch((err) => {
+        // Un fallo no es «sin conflictos»: se dice, para no dar por buenos los códigos sin saberlo.
+        setConflicts([]);
+        setConflictsError(String(err));
+      });
   };
 
   useEffect(() => {
@@ -135,7 +144,15 @@ export function InventoryScreen({ products: initialProducts, reload }: { product
       <div ref={parentRef} className="flex-1 overflow-y-auto px-4 py-4 md:px-6">
         {filter === "conflictos" ? (
           <div className="space-y-3">
-            {conflicts.length === 0 ? (
+            {conflictsError ? (
+              <div role="alert" className="rounded-2xl border border-danger/30 bg-danger/10 p-4 text-sm text-danger">
+                <div className="font-semibold">No se pudieron revisar los códigos en conflicto</div>
+                <p className="mt-1 text-xs">{conflictsError}</p>
+                <Button size="sm" variant="secondary" className="mt-3" onClick={loadConflicts}>
+                  Reintentar
+                </Button>
+              </div>
+            ) : conflicts.length === 0 ? (
               <Empty title="Sin conflictos" hint="Todos los códigos de barra están asignados unívocamente." />
             ) : (
               conflicts.map((c) => (
