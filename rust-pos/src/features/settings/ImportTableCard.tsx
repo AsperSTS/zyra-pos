@@ -2,6 +2,7 @@ import { useRef, useState } from "react";
 import { FileSpreadsheet } from "lucide-react";
 import { api, AppError, type ImportKind, type ImportTableInput, type ImportTablePreview, type ImportTableReport } from "../../api";
 import { Badge, Button, Card, Field, Modal, Select, Spinner, useToast } from "../../components/ui";
+import { countLabel } from "../../lib/format";
 import { importTableSchema } from "../../schemas";
 
 const FIELD_LABELS: Record<ImportKind, Record<string, string>> = {
@@ -177,7 +178,7 @@ export function ImportTableCard() {
               {missing.length > 0 && <p className="text-xs text-danger">Falta indicar: {missing.map((f) => labels[f]).join(", ")}.</p>}
               <div className="flex gap-2">
                 <Button className="h-12" disabled={busy || missing.length > 0 || data.preview.valid.length === 0} onClick={() => void apply()}>
-                  Importar {data.preview.valid.length} renglones
+                  Importar {countLabel(data.preview.valid.length, "renglón", "renglones")}
                 </Button>
                 <Button className="h-12" variant="secondary" disabled={busy} onClick={close}>
                   Cancelar

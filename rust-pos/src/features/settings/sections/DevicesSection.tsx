@@ -94,13 +94,13 @@ export function DevicesSection({
                     </div>
                   </div>
                   <div className="flex gap-1.5">
-                    <Button size="sm" variant="secondary" onClick={() => void sync(ref)} disabled={busy === peer.device_id}>
+                    <Button size="sm" variant="secondary" aria-label={`Sincronizar ${peer.name}`} onClick={() => void sync(ref)} disabled={busy === peer.device_id}>
                       <RefreshCw size={12} className={busy === peer.device_id ? "animate-spin" : ""} /> Sincronizar
                     </Button>
                     <Button size="sm" variant="secondary" onClick={() => setRemovePeer(ref)} title="Desvincular" aria-label={`Desvincular ${peer.name}`}>
                       <Trash2 size={12} />
                     </Button>
-                    <Button size="sm" variant="danger" onClick={() => setRevokePeer(ref)}>
+                    <Button size="sm" variant="danger" aria-label={`Dar de baja ${peer.name}`} onClick={() => setRevokePeer(ref)}>
                       Dar de baja
                     </Button>
                   </div>
