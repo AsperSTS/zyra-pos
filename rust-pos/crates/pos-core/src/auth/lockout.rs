@@ -91,6 +91,31 @@ pub fn clear_device_failures(conn: &Connection, device_id: &str) -> Result<()> {
     Ok(())
 }
 
+/// Busca por id y, si no hay, por nombre de usuario (sin importar mayúsculas).
+fn find_user(conn: &Connection, key: &str) -> Result<Option<crate::queries::users::UserRow>> {
+    Ok(
+        crate::queries::users::get_user_by_id(conn, key)?.or_else(|| {
+            crate::queries::users::get_user_by_username(conn, &crate::text::upper(key))
+                .ok()
+                .flatten()
+        }),
+    )
+}
+
+/// Error de credenciales; con 1 o 2 intentos restantes avisa cuántos quedan.
+fn wrong_credentials(failures_before: i64) -> CoreError {
+    let remaining = MAX_FAILED_ATTEMPTS - failures_before - 1;
+    if remaining > 0 && remaining <= 2 {
+        let restantes = if remaining == 1 {
+            "Queda 1 intento".to_string()
+        } else {
+            format!("Quedan {remaining} intentos")
+        };
+        return CoreError::Auth(format!("Usuario o PIN incorrectos. {restantes}."));
+    }
+    CoreError::Auth("Usuario o PIN incorrectos.".into())
+}
+
 /// R50: Verifica PIN con protección anti-fuerza bruta en login, step-up y biométrico.
 /// 5 intentos fallidos en 5 minutos bloquean la cuenta durante 5 minutos.
 pub fn verify_user_pin_with_lockout(
@@ -102,12 +127,7 @@ pub fn verify_user_pin_with_lockout(
 ) -> Result<crate::queries::users::UserRow> {
     ensure_login_attempts_table(conn)?;
 
-    let user = crate::queries::users::get_user_by_id(conn, user_id_or_username)?.or_else(|| {
-        let u_upper = crate::text::upper(user_id_or_username);
-        crate::queries::users::get_user_by_username(conn, &u_upper)
-            .ok()
-            .flatten()
-    });
+    let user = find_user(conn, user_id_or_username)?;
 
     let tracking_user = match &user {
         Some(u) => u.username.as_str(),
@@ -127,13 +147,7 @@ pub fn verify_user_pin_with_lockout(
 
     let Some(u) = user else {
         record_login_attempt(conn, tracking_user, device_id, false, now_ms)?;
-        let remaining = MAX_FAILED_ATTEMPTS - user_failures.max(device_failures) - 1;
-        if remaining > 0 && remaining <= 2 {
-            return Err(CoreError::Auth(format!(
-                "Usuario o PIN incorrectos. Quedan {remaining} intentos."
-            )));
-        }
-        return Err(CoreError::Auth("Usuario o PIN incorrectos.".into()));
+        return Err(wrong_credentials(user_failures.max(device_failures)));
     };
 
     if !u.active {
@@ -143,14 +157,7 @@ pub fn verify_user_pin_with_lockout(
 
     if !verify_pin(pin, &u.pin_hash) {
         record_login_attempt(conn, &u.username, device_id, false, now_ms)?;
-        let failures = user_failures.max(device_failures);
-        let remaining = MAX_FAILED_ATTEMPTS - failures - 1;
-        if remaining > 0 && remaining <= 2 {
-            return Err(CoreError::Auth(format!(
-                "Usuario o PIN incorrectos. Quedan {remaining} intentos."
-            )));
-        }
-        return Err(CoreError::Auth("Usuario o PIN incorrectos.".into()));
+        return Err(wrong_credentials(user_failures.max(device_failures)));
     }
 
     clear_failures(conn, &u.username)?;

@@ -462,3 +462,35 @@ fn today_iso_from_ms_formatea_fechas_correctamente() {
     assert_eq!(today_iso_from_ms(0), "1970-01-01");
     assert_eq!(today_iso_from_ms(1794096000000), "2026-11-08");
 }
+
+#[test]
+fn el_aviso_de_intentos_restantes_aparece_solo_en_los_dos_ultimos() {
+    // R50: el mensaje no revela cuántos intentos quedan hasta que son 2 o menos.
+    let mut store = Store::open_memory("Caja").unwrap();
+    ops::setup_initial_owner(&mut store, "ADMIN", None, "8306").unwrap();
+
+    let mut mensajes = Vec::new();
+    for _ in 0..auth::MAX_FAILED_ATTEMPTS {
+        match ops::login(&mut store, "ADMIN", "9999", "dev_1") {
+            Err(CoreError::Auth(m)) => mensajes.push(m),
+            otro => panic!("se esperaba error de credenciales: {otro:?}"),
+        }
+    }
+    let base = "Usuario o PIN incorrectos.";
+    assert_eq!(mensajes[0], base);
+    assert_eq!(mensajes[1], base);
+    assert_eq!(mensajes[2], format!("{base} Quedan 2 intentos."));
+    assert_eq!(mensajes[3], format!("{base} Queda 1 intento."));
+    assert_eq!(mensajes[4], base);
+}
+
+#[test]
+fn un_usuario_inexistente_recibe_el_mismo_mensaje_que_un_pin_malo() {
+    let mut store = Store::open_memory("Caja").unwrap();
+    ops::setup_initial_owner(&mut store, "ADMIN", None, "8306").unwrap();
+    let mut texto = |usuario: &str| match ops::login(&mut store, usuario, "0000", "dev_x") {
+        Err(CoreError::Auth(m)) => m,
+        otro => panic!("{otro:?}"),
+    };
+    assert_eq!(texto("FANTASMA"), texto("ADMIN"));
+}
