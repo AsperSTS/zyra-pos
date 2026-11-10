@@ -212,6 +212,84 @@ fn evaluate_active_promotions(
     Ok(())
 }
 
+/// Descuento de una línea y el precio unitario neto que resulta.
+type LineDiscount = (i64, i64);
+
+/// Una línea cuenta para la promoción solo si el descuento es positivo y no la deja en cero.
+fn valid_discount(gross: i64, discount: i64, net_unit: i64) -> Option<LineDiscount> {
+    (discount > 0 && gross - discount > 0).then_some((discount, net_unit))
+}
+
+/// 2×1, 3×2, N por M: las piezas "gratis" de cada grupo completo.
+fn n_por_m_discount(
+    rule: &Value,
+    qty_milli: i64,
+    unit_price: i64,
+    gross: i64,
+) -> Option<LineDiscount> {
+    let buy = rule
+        .get("buy")
+        .or_else(|| rule.get("buy_qty"))
+        .and_then(Value::as_i64)?;
+    let pay = rule
+        .get("pay")
+        .or_else(|| rule.get("pay_qty"))
+        .and_then(Value::as_i64)?;
+    if buy <= pay || pay < 1 {
+        return None;
+    }
+    let free_units = (qty_milli / 1000) / buy * (buy - pay);
+    let discount = free_units * unit_price;
+    let net_unit = if discount > 0 && gross - discount > 0 {
+        (gross - discount) * 1000 / qty_milli
+    } else {
+        0
+    };
+    valid_discount(gross, discount, net_unit)
+}
+
+/// Mayoreo: precio unitario menor a partir de cierta cantidad.
+fn wholesale_discount(
+    rule: &Value,
+    qty_milli: i64,
+    unit_price: i64,
+    gross: i64,
+) -> Option<LineDiscount> {
+    let min_qty_milli = rule
+        .get("min_qty_milli")
+        .or_else(|| rule.get("min_qty"))
+        .and_then(Value::as_i64)?;
+    let price = rule
+        .get("wholesale_price_cents")
+        .or_else(|| rule.get("unit_price_cents"))
+        .and_then(Value::as_i64)?;
+    if qty_milli < min_qty_milli || price >= unit_price || price <= 0 {
+        return None;
+    }
+    let subtotal = line_total(Milli(qty_milli), Cents(price)).ok()?.0;
+    valid_discount(gross, gross - subtotal, price)
+}
+
+/// Precio especial de un cliente: solo vale para ese cliente y si es menor al de lista.
+fn customer_price_discount(
+    rule: &Value,
+    qty_milli: i64,
+    unit_price: i64,
+    gross: i64,
+    customer_id: Option<&str>,
+) -> Option<LineDiscount> {
+    let cid = rule.get("customer_id").and_then(Value::as_str)?;
+    if Some(cid) != customer_id {
+        return None;
+    }
+    let price = rule.get("special_price_cents").and_then(Value::as_i64)?;
+    if price >= unit_price || price <= 0 {
+        return None;
+    }
+    let subtotal = line_total(Milli(qty_milli), Cents(price)).ok()?.0;
+    valid_discount(gross, gross - subtotal, price)
+}
+
 #[allow(clippy::too_many_arguments)]
 fn evaluate_single_promo(
     id: &str,
@@ -223,87 +301,19 @@ fn evaluate_single_promo(
     gross: i64,
     customer_id: Option<&str>,
 ) -> Option<LinePromotionResult> {
-    match kind {
-        "n_por_m" => {
-            let buy = rule
-                .get("buy")
-                .or_else(|| rule.get("buy_qty"))
-                .and_then(Value::as_i64)?;
-            let pay = rule
-                .get("pay")
-                .or_else(|| rule.get("pay_qty"))
-                .and_then(Value::as_i64)?;
-            if buy <= pay || pay < 1 {
-                return None;
-            }
-            let units = qty_milli / 1000;
-            let sets = units / buy;
-            let free_units = sets * (buy - pay);
-            let disc = free_units * unit_price;
-            if disc > 0 && gross - disc > 0 {
-                let net_unit = (gross - disc) * 1000 / qty_milli;
-                Some(LinePromotionResult {
-                    promo_id: id.to_string(),
-                    promo_name: name.to_string(),
-                    promo_kind: kind.to_string(),
-                    discount_cents: disc,
-                    net_unit_price_cents: net_unit,
-                })
-            } else {
-                None
-            }
-        }
-        "wholesale" | "mayoreo" => {
-            let min_qty_milli = rule
-                .get("min_qty_milli")
-                .or_else(|| rule.get("min_qty"))
-                .and_then(Value::as_i64)?;
-            let ws_price = rule
-                .get("wholesale_price_cents")
-                .or_else(|| rule.get("unit_price_cents"))
-                .and_then(Value::as_i64)?;
-            if qty_milli >= min_qty_milli && ws_price < unit_price && ws_price > 0 {
-                let subtotal = line_total(Milli(qty_milli), Cents(ws_price)).ok()?.0;
-                let disc = gross - subtotal;
-                if disc > 0 && gross - disc > 0 {
-                    Some(LinePromotionResult {
-                        promo_id: id.to_string(),
-                        promo_name: name.to_string(),
-                        promo_kind: kind.to_string(),
-                        discount_cents: disc,
-                        net_unit_price_cents: ws_price,
-                    })
-                } else {
-                    None
-                }
-            } else {
-                None
-            }
-        }
+    let (discount_cents, net_unit_price_cents) = match kind {
+        "n_por_m" => n_por_m_discount(rule, qty_milli, unit_price, gross),
+        "wholesale" | "mayoreo" => wholesale_discount(rule, qty_milli, unit_price, gross),
         "customer_price" | "precio_cliente" => {
-            let cid = rule.get("customer_id").and_then(Value::as_str)?;
-            if Some(cid) != customer_id {
-                return None;
-            }
-            let sp = rule.get("special_price_cents").and_then(Value::as_i64)?;
-            if sp < unit_price && sp > 0 {
-                let subtotal = line_total(Milli(qty_milli), Cents(sp)).ok()?.0;
-                let disc = gross - subtotal;
-                if disc > 0 && gross - disc > 0 {
-                    Some(LinePromotionResult {
-                        promo_id: id.to_string(),
-                        promo_name: name.to_string(),
-                        promo_kind: kind.to_string(),
-                        discount_cents: disc,
-                        net_unit_price_cents: sp,
-                    })
-                } else {
-                    None
-                }
-            } else {
-                None
-            }
+            customer_price_discount(rule, qty_milli, unit_price, gross, customer_id)
         }
         _ => None,
-    }
+    }?;
+    Some(LinePromotionResult {
+        promo_id: id.to_string(),
+        promo_name: name.to_string(),
+        promo_kind: kind.to_string(),
+        discount_cents,
+        net_unit_price_cents,
+    })
 }
