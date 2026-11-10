@@ -239,3 +239,30 @@ fn resumen_del_mes_con_desglose_y_comparativa() {
     assert_eq!(by_cat[1]["category"], "Servicios");
     assert_eq!(by_cat[1]["totalCents"], 50_000);
 }
+
+#[test]
+fn resumen_de_enero_compara_con_diciembre_y_el_de_diciembre_no_cuenta_enero() {
+    let store = Store::open_memory("pc").unwrap();
+    for (id, y, m, d, cents) in [
+        ("d1", 2025, 12, 10, 30_000),
+        ("e1", 2026, 1, 5, 60_000),
+        ("e2", 2026, 1, 1, 10_000),
+    ] {
+        store
+            .conn
+            .execute(
+                "INSERT INTO expenses (id, category, amount_cents, description, voided, created_at, device_id)
+                 VALUES (?1, 'Renta', ?2, 'X', 0, ?3, 'pc')",
+                rusqlite::params![id, cents, ymd_to_unix_ms(y, m, d)],
+            )
+            .unwrap();
+    }
+
+    let enero = month_summary(&store.conn, 2026, 1).unwrap();
+    assert_eq!(enero["totalCents"], 70_000);
+    assert_eq!(enero["previousTotalCents"], 30_000);
+
+    let diciembre = month_summary(&store.conn, 2025, 12).unwrap();
+    assert_eq!(diciembre["totalCents"], 30_000);
+    assert_eq!(diciembre["count"], 1);
+}

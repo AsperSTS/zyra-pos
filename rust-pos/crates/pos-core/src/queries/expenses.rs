@@ -105,56 +105,40 @@ pub fn totals_by_category(conn: &Connection, from_ms: i64, to_ms: i64) -> Result
     Ok(rows.collect::<rusqlite::Result<Vec<Value>>>()?)
 }
 
-pub fn month_summary(conn: &Connection, year: i32, month: u32) -> Result<Value> {
-    let start_curr = ymd_to_unix_ms(year, month, 1);
+/// Inicio del mes y del siguiente, y del anterior: (anterior, actual, siguiente).
+fn month_bounds(year: i32, month: u32) -> (i64, i64, i64) {
     let (next_y, next_m) = if month == 12 {
         (year + 1, 1)
     } else {
         (year, month + 1)
     };
-    let end_curr = ymd_to_unix_ms(next_y, next_m, 1);
-
     let (prev_y, prev_m) = if month == 1 {
         (year - 1, 12)
     } else {
         (year, month - 1)
     };
-    let start_prev = ymd_to_unix_ms(prev_y, prev_m, 1);
-    let end_prev = start_curr;
+    (
+        ymd_to_unix_ms(prev_y, prev_m, 1),
+        ymd_to_unix_ms(year, month, 1),
+        ymd_to_unix_ms(next_y, next_m, 1),
+    )
+}
 
-    let by_cat = totals_by_category(conn, start_curr, end_curr)?;
+/// Gasto vigente (sin anular) entre dos instantes.
+fn expenses_total_between(conn: &Connection, from_ms: i64, to_ms: i64) -> Result<i64> {
+    Ok(conn.query_row(
+        "SELECT COALESCE(SUM(e.amount_cents), 0) FROM expenses e
+         WHERE e.voided = 0
+           AND NOT EXISTS (SELECT 1 FROM expense_voids ev WHERE ev.expense_id = e.id)
+           AND e.created_at >= ?1 AND e.created_at < ?2",
+        params![from_ms, to_ms],
+        |r| r.get(0),
+    )?)
+}
 
-    let mut total_cents = 0i64;
-    let mut count = 0i64;
-    for c in &by_cat {
-        total_cents += c["totalCents"].as_i64().unwrap_or(0);
-        count += c["count"].as_i64().unwrap_or(0);
-    }
-
-    let previous_total_cents: i64 = conn
-        .query_row(
-            "SELECT COALESCE(SUM(e.amount_cents), 0) FROM expenses e
-             WHERE e.voided = 0
-               AND NOT EXISTS (SELECT 1 FROM expense_voids ev WHERE ev.expense_id = e.id)
-               AND e.created_at >= ?1 AND e.created_at < ?2",
-            params![start_prev, end_prev],
-            |r| r.get(0),
-        )
-        .unwrap_or(0);
-
-    let biggest_category = by_cat
-        .first()
-        .and_then(|c| c["category"].as_str())
-        .unwrap_or("")
-        .to_string();
-
-    let change_pct = if previous_total_cents > 0 {
-        Some(((total_cents - previous_total_cents) as f64 / previous_total_cents as f64) * 100.0)
-    } else {
-        None
-    };
-
-    let categories_with_share: Vec<Value> = by_cat
+/// Agrega a cada categoría su porcentaje del total del mes.
+fn with_shares(by_cat: Vec<Value>, total_cents: i64) -> Vec<Value> {
+    by_cat
         .into_iter()
         .map(|mut cat| {
             let cat_total = cat["totalCents"].as_i64().unwrap_or(0);
@@ -167,7 +151,31 @@ pub fn month_summary(conn: &Connection, year: i32, month: u32) -> Result<Value> 
             cat["share_pct"] = json!(share_pct);
             cat
         })
-        .collect();
+        .collect()
+}
+
+pub fn month_summary(conn: &Connection, year: i32, month: u32) -> Result<Value> {
+    let (start_prev, start_curr, end_curr) = month_bounds(year, month);
+    let by_cat = totals_by_category(conn, start_curr, end_curr)?;
+
+    let total_cents: i64 = by_cat
+        .iter()
+        .map(|c| c["totalCents"].as_i64().unwrap_or(0))
+        .sum();
+    let count: i64 = by_cat
+        .iter()
+        .map(|c| c["count"].as_i64().unwrap_or(0))
+        .sum();
+    let previous_total_cents = expenses_total_between(conn, start_prev, start_curr)?;
+    let biggest_category = by_cat
+        .first()
+        .and_then(|c| c["category"].as_str())
+        .unwrap_or("")
+        .to_string();
+    let change_pct = (previous_total_cents > 0).then(|| {
+        ((total_cents - previous_total_cents) as f64 / previous_total_cents as f64) * 100.0
+    });
+    let categories_with_share = with_shares(by_cat, total_cents);
 
     Ok(json!({
         "year": year,
