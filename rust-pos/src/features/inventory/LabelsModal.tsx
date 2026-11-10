@@ -110,8 +110,8 @@ export function LabelsModal({
     if (missingBarcodeProducts.length === 0) return;
     setAssigningEan(true);
     setErrorMessage("");
+    let count = 0;
     try {
-      let count = 0;
       for (const p of missingBarcodeProducts) {
         if (p.id) {
           await api.assignInternalEan13(p.id);
@@ -119,10 +119,11 @@ export function LabelsModal({
         }
       }
       notify(`Se asignó EAN-13 interno a ${count} producto(s)`);
-      await onReloadRequested();
     } catch (err) {
       setErrorMessage(err instanceof Error ? err.message : String(err));
     } finally {
+      // Aun con un fallo a la mitad, lo que ya se asignó tiene que verse en la lista.
+      if (count > 0) await onReloadRequested();
       setAssigningEan(false);
     }
   };
@@ -218,6 +219,8 @@ export function LabelsModal({
               <button
                 key={l.key}
                 type="button"
+                aria-pressed={selectedLayoutKey === l.key}
+                aria-label={`${l.name}, ${l.columns > 1 ? `${l.columns}×${l.rows}, ${l.columns * l.rows} por hoja` : "una columna continua"}, ${l.labelWidthMm}×${l.labelHeightMm} mm`}
                 onClick={() => setSelectedLayoutKey(l.key)}
                 className={`flex flex-col items-start p-2.5 rounded-xl border text-left transition-colors ${
                   selectedLayoutKey === l.key
@@ -245,6 +248,7 @@ export function LabelsModal({
             <div className="flex gap-1">
               <button
                 type="button"
+                aria-pressed={scope === "all"}
                 onClick={() => setScope("all")}
                 className={`px-2.5 py-1 text-xs rounded-lg font-medium border ${
                   scope === "all"
@@ -256,6 +260,7 @@ export function LabelsModal({
               </button>
               <button
                 type="button"
+                aria-pressed={scope === "missing_barcode"}
                 onClick={() => setScope("missing_barcode")}
                 className={`px-2.5 py-1 text-xs rounded-lg font-medium border ${
                   scope === "missing_barcode"
@@ -267,6 +272,7 @@ export function LabelsModal({
               </button>
               <button
                 type="button"
+                aria-pressed={scope === "manual"}
                 onClick={() => setScope("manual")}
                 className={`px-2.5 py-1 text-xs rounded-lg font-medium border ${
                   scope === "manual"
@@ -327,6 +333,8 @@ export function LabelsModal({
                 <button
                   key={num}
                   type="button"
+                  aria-label={`Copias: ${num}`}
+                  aria-pressed={copies === num}
                   onClick={() => setCopies(num)}
                   className={`w-7 h-7 rounded text-xs font-semibold border ${
                     copies === num
@@ -339,6 +347,7 @@ export function LabelsModal({
               ))}
               <Input
                 type="number"
+                aria-label="Copias por producto"
                 min={1}
                 max={100}
                 value={copies}
@@ -356,6 +365,7 @@ export function LabelsModal({
             <label className="relative inline-flex items-center cursor-pointer">
               <input
                 type="checkbox"
+                aria-label="Mostrar precio de venta"
                 checked={showPrice}
                 onChange={(e) => setShowPrice(e.target.checked)}
                 className="sr-only peer"
