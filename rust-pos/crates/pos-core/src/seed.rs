@@ -215,16 +215,7 @@ const PRODUCTS: &[DemoProduct] = &[
     },
 ];
 
-pub fn seed_demo(store: &mut Store) -> Result<usize> {
-    let existing: i64 = store
-        .conn
-        .query_row("SELECT COUNT(*) FROM products", [], |row| row.get(0))?;
-    if existing > 0 {
-        return Ok(0);
-    }
-
-    let actor = crate::auth::Actor::system();
-
+fn seed_products(actor: &crate::auth::Actor, store: &mut Store) -> Result<()> {
     for product in PRODUCTS {
         let extras = product
             .extra
@@ -236,7 +227,7 @@ pub fn seed_demo(store: &mut Store) -> Result<usize> {
             .collect();
 
         upsert_product(
-            &actor,
+            actor,
             store,
             ProductInput {
                 id: None,
@@ -256,14 +247,17 @@ pub fn seed_demo(store: &mut Store) -> Result<usize> {
             },
         )?;
     }
+    Ok(())
+}
 
+fn seed_customers(actor: &crate::auth::Actor, store: &mut Store) -> Result<()> {
     for (name, phone) in [
         ("MARÍA LÓPEZ", "555 123 4567"),
         ("JUAN PÉREZ", "555 987 6543"),
         ("DOÑA ROSA", "555 222 3344"),
     ] {
         upsert_customer(
-            &actor,
+            actor,
             store,
             CustomerInput {
                 id: None,
@@ -277,6 +271,21 @@ pub fn seed_demo(store: &mut Store) -> Result<usize> {
             },
         )?;
     }
+    Ok(())
+}
+
+pub fn seed_demo(store: &mut Store) -> Result<usize> {
+    let existing: i64 = store
+        .conn
+        .query_row("SELECT COUNT(*) FROM products", [], |row| row.get(0))?;
+    if existing > 0 {
+        return Ok(0);
+    }
+
+    let actor = crate::auth::Actor::system();
+
+    seed_products(&actor, store)?;
+    seed_customers(&actor, store)?;
 
     Ok(PRODUCTS.len())
 }

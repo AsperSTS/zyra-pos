@@ -186,6 +186,33 @@ fn apply_single_field(
     Ok(())
 }
 
+/// Códigos de barras alternos que traía el alta del producto (los vacíos se ignoran).
+fn apply_legacy_barcodes(conn: &Connection, event: &Event, product_id: &str) -> Result<()> {
+    let Some(barcodes) = event.payload.get("barcodes").and_then(Value::as_array) else {
+        return Ok(());
+    };
+    for b in barcodes {
+        let Some(code) = b
+            .get("barcode")
+            .and_then(Value::as_str)
+            .filter(|c| !c.is_empty())
+        else {
+            continue;
+        };
+        let label = b.get("label").and_then(Value::as_str).unwrap_or("");
+        let payload =
+            serde_json::json!({"product_id": product_id, "barcode": code, "label": label});
+        apply_barcode_added(
+            conn,
+            &Event {
+                payload,
+                ..event.clone()
+            },
+        )?;
+    }
+    Ok(())
+}
+
 pub fn apply_legacy_product_upsert(conn: &Connection, event: &Event) -> Result<()> {
     let p = &event.payload["product"];
     let id = p
@@ -229,24 +256,7 @@ pub fn apply_legacy_product_upsert(conn: &Connection, event: &Event) -> Result<(
         }
     }
 
-    if let Some(barcodes) = event.payload.get("barcodes").and_then(Value::as_array) {
-        for b in barcodes {
-            if let Some(code) = b.get("barcode").and_then(Value::as_str) {
-                if !code.is_empty() {
-                    let label = b.get("label").and_then(Value::as_str).unwrap_or("");
-                    let payload =
-                        serde_json::json!({"product_id": id, "barcode": code, "label": label});
-                    apply_barcode_added(
-                        conn,
-                        &Event {
-                            payload,
-                            ..event.clone()
-                        },
-                    )?;
-                }
-            }
-        }
-    }
+    apply_legacy_barcodes(conn, event, id)?;
     Ok(())
 }
 
