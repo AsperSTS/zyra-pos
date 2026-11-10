@@ -57,21 +57,18 @@ fn validate_can_cancel(conn: &Connection, sale_id: &str) -> Result<()> {
             "SELECT EXISTS(SELECT 1 FROM sale_payments WHERE sale_id = ?1 AND method = 'fiado') OR (SELECT payment_method = 'fiado' FROM sales WHERE id = ?1)",
             params![sale_id],
             |r| r.get(0),
-        )
-        .unwrap_or(false);
+        )?;
     if has_credit {
         return Err(CoreError::msg(
             "No se puede cancelar una venta a fiado; se resuelve desde Fiados.",
         ));
     }
 
-    let has_refunds: bool = conn
-        .query_row(
-            "SELECT EXISTS(SELECT 1 FROM sale_refunds WHERE sale_id = ?1)",
-            params![sale_id],
-            |r| r.get(0),
-        )
-        .unwrap_or(false);
+    let has_refunds: bool = conn.query_row(
+        "SELECT EXISTS(SELECT 1 FROM sale_refunds WHERE sale_id = ?1)",
+        params![sale_id],
+        |r| r.get(0),
+    )?;
     if has_refunds {
         return Err(CoreError::msg(
             "No se puede cancelar una venta que ya tiene devoluciones registradas.",

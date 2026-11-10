@@ -1,6 +1,6 @@
 //! Operaciones de negocio para promociones y precios de clientes (R71).
 
-use rusqlite::params;
+use rusqlite::{params, OptionalExtension};
 use serde_json::{json, Value};
 use uuid::Uuid;
 
@@ -147,6 +147,7 @@ pub fn end_promotion(actor: &Actor, store: &mut Store, input: EndPromotionInput)
             params![input.promo_id],
             |_| Ok(true),
         )
+        .optional()?
         .unwrap_or(false);
     if !exists {
         return Err(CoreError::msg("La promoción no existe."));
@@ -159,6 +160,7 @@ pub fn end_promotion(actor: &Actor, store: &mut Store, input: EndPromotionInput)
             params![input.promo_id],
             |_| Ok(true),
         )
+        .optional()?
         .unwrap_or(false);
     if already_ended {
         return Err(CoreError::msg(
@@ -199,6 +201,7 @@ pub fn set_customer_price(
             params![input.customer_id],
             |_| Ok(true),
         )
+        .optional()?
         .unwrap_or(false);
     if !customer_exists {
         return Err(CoreError::msg("El cliente especificado no existe."));
@@ -211,6 +214,7 @@ pub fn set_customer_price(
             params![input.product_id],
             |_| Ok(true),
         )
+        .optional()?
         .unwrap_or(false);
     if !product_exists {
         return Err(CoreError::msg("El producto especificado no existe."));

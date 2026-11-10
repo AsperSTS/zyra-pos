@@ -28,6 +28,7 @@ pub(super) fn check_device(store: &Store) -> Result<()> {
             params![store.device_id],
             |_| Ok(true),
         )
+        .optional()?
         .unwrap_or(false);
     if is_revoked {
         return Err(CoreError::msg(
@@ -45,6 +46,7 @@ fn validate_customer(store: &Store, customer_id: &str) -> Result<()> {
             params![customer_id],
             |_| Ok(true),
         )
+        .optional()?
         .unwrap_or(false);
     if !exists {
         return Err(CoreError::msg("El cliente especificado no existe."));

@@ -1,6 +1,6 @@
 //! Operaciones de venta, pagos mixtos y cancelación (R18–R30).
 
-use rusqlite::params;
+use rusqlite::{params, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use uuid::Uuid;
@@ -145,6 +145,7 @@ fn check_device_not_revoked(store: &Store) -> Result<()> {
             params![store.device_id],
             |_| Ok(true),
         )
+        .optional()?
         .unwrap_or(false);
     if is_revoked {
         return Err(CoreError::msg(
@@ -162,6 +163,7 @@ fn check_open_register_requirement(store: &Store) -> Result<Option<String>> {
             [],
             |r| r.get::<_, String>(0),
         )
+        .optional()?
         .map(|v| v == "true" || v == "1")
         .unwrap_or(false);
     let open_sess = crate::ops::cash::open_session(store)?;

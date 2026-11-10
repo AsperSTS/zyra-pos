@@ -8,6 +8,7 @@ use axum::{
     response::{IntoResponse, Response},
 };
 use pos_core::now_ms;
+use rusqlite::OptionalExtension;
 
 use crate::security::{decode_key, open, request_aad, response_aad, seal};
 use crate::state::{lock, AppState};
@@ -23,14 +24,17 @@ pub(super) struct OpenedRequest {
 /// Llave de sesión del equipo emparejado; 401 si está revocado (R62), no está emparejado o su llave no es válida.
 fn peer_key(state: &AppState, device: &str) -> Result<[u8; 32], StatusCode> {
     let store = lock(&state.store);
-    let is_revoked: bool = store
+    // Si la base falla no se puede saber si el equipo está revocado: se rechaza (falla cerrado).
+    let is_revoked = store
         .conn
         .query_row(
             "SELECT 1 FROM device_revocations WHERE device_id = ?1",
             [device],
-            |_| Ok(true),
+            |_| Ok(()),
         )
-        .unwrap_or(false);
+        .optional()
+        .map_err(|_| StatusCode::UNAUTHORIZED)?
+        .is_some();
     if is_revoked {
         return Err(StatusCode::UNAUTHORIZED);
     }
@@ -256,6 +260,20 @@ mod tests {
                 "INSERT INTO device_revocations (device_id, revoked_by, reason, revoked_at) VALUES ('CEL', 'u', 'robado', 1)",
                 [],
             )
+            .unwrap();
+        let (headers, cuerpo) = peticion(&KEY, "CEL", now_ms());
+        assert_eq!(
+            open_request(&state, "/sync", &headers, &cuerpo).err(),
+            Some(StatusCode::UNAUTHORIZED)
+        );
+    }
+
+    #[test]
+    fn si_la_base_falla_no_se_puede_confirmar_la_revocacion_y_se_rechaza() {
+        let state = estado();
+        lock(&state.store)
+            .conn
+            .execute("DROP TABLE device_revocations", [])
             .unwrap();
         let (headers, cuerpo) = peticion(&KEY, "CEL", now_ms());
         assert_eq!(

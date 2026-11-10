@@ -326,8 +326,7 @@ fn check_sale_has_credit(conn: &Connection, sale_id: &str) -> Result<bool> {
             "SELECT EXISTS(SELECT 1 FROM credits WHERE sale_id = ?1) OR EXISTS(SELECT 1 FROM sale_payments WHERE sale_id = ?1 AND method = 'fiado')",
             params![sale_id],
             |r| r.get(0),
-        )
-        .unwrap_or(false);
+        )?;
     Ok(has)
 }
 
@@ -337,8 +336,7 @@ fn check_sale_has_cash(conn: &Connection, sale_id: &str) -> Result<bool> {
             "SELECT EXISTS(SELECT 1 FROM sale_payments WHERE sale_id = ?1 AND method = 'efectivo') OR EXISTS(SELECT 1 FROM sales WHERE id = ?1 AND payment_method = 'efectivo')",
             params![sale_id],
             |r| r.get(0),
-        )
-        .unwrap_or(false);
+        )?;
     Ok(has)
 }
 
