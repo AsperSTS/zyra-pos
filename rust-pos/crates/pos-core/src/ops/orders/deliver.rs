@@ -12,6 +12,7 @@ use crate::events::payloads::{
     SalePaymentPayload,
 };
 use crate::events::{EventKind, NewEvent};
+use crate::model::Event;
 use crate::money::{Cents, Milli};
 use crate::ops::cash::{open_session, CASH_MOVE_IN};
 use crate::queries::get_order;
@@ -156,35 +157,38 @@ fn build_delivery_events(
     Ok(batch)
 }
 
-pub fn deliver_order(actor: &Actor, store: &mut Store, input: DeliverOrderInput) -> Result<Value> {
-    auth::require(actor, Permission::Vender, store.clock.now_ms())?;
-    check_device(store)?;
-
-    let order = get_order(&store.conn, &input.order_id)?
+/// El pedido a entregar: debe existir y seguir pendiente o listo.
+fn load_deliverable(store: &Store, order_id: &str) -> Result<OrderDetail> {
+    let order = get_order(&store.conn, order_id)?
         .ok_or_else(|| CoreError::msg("El pedido especificado no existe."))?;
-
     if order.status != "pending" && order.status != "ready" {
         return Err(CoreError::msg(format!(
             "No se puede entregar un pedido en estado '{}'.",
             order.status
         )));
     }
+    Ok(order)
+}
 
-    let rem = order.balance_cents;
-    let (sale_payments, cash_paid) = build_delivery_payments(&order, rem, &input)?;
-    let sale_id = Uuid::now_v7().to_string();
-    // B13, R26: Folio vacío para que store.rs::fill_sale_numbering asigne el consecutivo de 5 dígitos
-    let folio = String::new();
-    let session = open_session(store)?;
-
-    let sale_items = build_delivery_sale_items(store, &order);
-    let sale_payload = SaleCompletedPayload {
+/// La venta que nace de la entrega: el total del pedido, cobrado en efectivo en la caja abierta.
+fn delivery_sale_payload(
+    store: &Store,
+    order: &OrderDetail,
+    sale_id: &str,
+    session_id: Option<&str>,
+    cash_paid: i64,
+    note: &Option<String>,
+    payments: &[SalePaymentPayload],
+) -> Result<SaleCompletedPayload> {
+    let items = build_delivery_sale_items(store, order);
+    Ok(SaleCompletedPayload {
         sale: json!({
             "id": sale_id,
-            "folio": folio,
+            // B13, R26: folio vacío para que el almacén asigne el consecutivo de 5 dígitos.
+            "folio": "",
             "sale_number": 0,
             "device_id": store.device_id,
-            "cash_session_id": session.as_ref().map(|(s, _, _)| s.clone()),
+            "cash_session_id": session_id,
             "customer_id": order.customer_id,
             "order_id": order.id,
             "subtotal_cents": order.total_cents,
@@ -193,33 +197,23 @@ pub fn deliver_order(actor: &Actor, store: &mut Store, input: DeliverOrderInput)
             "paid_cents": cash_paid,
             "change_cents": 0,
             "payment_method": "efectivo",
-            "note": input.note,
+            "note": note,
             "status": "cerrada",
         }),
-        items: sale_items
+        items: items
             .iter()
             .map(serde_json::to_value)
             .collect::<std::result::Result<Vec<_>, _>>()?,
-        payments: sale_payments
+        payments: payments
             .iter()
             .map(serde_json::to_value)
             .collect::<std::result::Result<Vec<_>, _>>()?,
-    };
+    })
+}
 
-    let session_id_ref = session.as_ref().map(|(s, _, _)| s.as_str());
-    let batch = build_delivery_events(
-        &order,
-        &sale_id,
-        &sale_payload,
-        cash_paid,
-        session_id_ref,
-        input.note,
-        store.clock.now_ms(),
-    )?;
-
-    let emitted = store.emit_batch(Some(&actor.user_id), batch)?;
-
-    let final_folio = emitted
+/// Folio que el almacén asignó a la venta de la entrega.
+fn delivery_folio(emitted: &[Event]) -> String {
+    emitted
         .iter()
         .find(|e| e.kind == EventKind::SaleCompleted.as_str())
         .and_then(|e| {
@@ -230,12 +224,43 @@ pub fn deliver_order(actor: &Actor, store: &mut Store, input: DeliverOrderInput)
                 .and_then(Value::as_str)
         })
         .unwrap_or("")
-        .to_string();
+        .to_string()
+}
+
+pub fn deliver_order(actor: &Actor, store: &mut Store, input: DeliverOrderInput) -> Result<Value> {
+    auth::require(actor, Permission::Vender, store.clock.now_ms())?;
+    check_device(store)?;
+
+    let order = load_deliverable(store, &input.order_id)?;
+    let (sale_payments, cash_paid) = build_delivery_payments(&order, order.balance_cents, &input)?;
+    let sale_id = Uuid::now_v7().to_string();
+    let session = open_session(store)?;
+    let session_id = session.as_ref().map(|(s, _, _)| s.as_str());
+
+    let sale_payload = delivery_sale_payload(
+        store,
+        &order,
+        &sale_id,
+        session_id,
+        cash_paid,
+        &input.note,
+        &sale_payments,
+    )?;
+    let batch = build_delivery_events(
+        &order,
+        &sale_id,
+        &sale_payload,
+        cash_paid,
+        session_id,
+        input.note,
+        store.clock.now_ms(),
+    )?;
+    let emitted = store.emit_batch(Some(&actor.user_id), batch)?;
 
     Ok(json!({
         "orderId": order.id,
         "saleId": sale_id,
-        "folio": final_folio,
+        "folio": delivery_folio(&emitted),
         "totalCents": order.total_cents,
         "paidCents": order.total_cents,
     }))
