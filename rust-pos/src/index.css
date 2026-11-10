@@ -6,16 +6,16 @@
   --color-card: #f0f4f1;
   --color-line: #d4ded9;
   --color-line-soft: #e4ebe7;
-  --color-lime: #3d7a0a;
+  --color-lime: #346808;
   --color-lime-dim: #2f5e08;
   --color-muted: #52635b;
   --color-paper: #0f1714;
-  --color-danger: #c92a2a;
-  --color-warn: #b45309;
-  --color-info: #0369a1;
-  --color-hot-lime: #3d7a0a;
-  --color-hot-cyan: #0369a1;
-  --color-hot-amber: #b45309;
+  --color-danger: #aa2323;
+  --color-warn: #954407;
+  --color-info: #025f92;
+  --color-hot-lime: #346808;
+  --color-hot-cyan: #025f92;
+  --color-hot-amber: #954407;
   --color-hot-red: #dc2626;
 }
 

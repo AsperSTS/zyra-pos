@@ -20,6 +20,12 @@ function luminance(hex: string): number {
   return 0.2126 * r + 0.7152 * g + 0.0722 * b;
 }
 
+/** Color `fg` con opacidad `alpha` sobre `bg` (lo que se ve con `bg-lime/20`). */
+function mezcla(fg: string, bg: string, alpha: number): string {
+  const canal = (hex: string, i: number) => parseInt(hex.slice(i, i + 2), 16);
+  return "#" + [1, 3, 5].map((i) => Math.round(canal(fg, i) * alpha + canal(bg, i) * (1 - alpha)).toString(16).padStart(2, "0")).join("");
+}
+
 /** Razón de contraste WCAG entre dos colores. */
 export function contrast(a: string, b: string): number {
   const [hi, lo] = [luminance(a), luminance(b)].sort((x, y) => y - x) as [number, number];
@@ -63,6 +69,31 @@ describe("contraste de color (WCAG AA)", () => {
     it(`en el tema ${nombre}, los colores de estado de la barra de conexión llegan a ${MINIMO}:1`, () => {
       const flojos = ESTADOS.map((c) => [c, contrast(tema[c]!, tema.surface!)] as const).filter(([, r]) => r < MINIMO);
       expect(flojos.map(([c, r]) => `${c}: ${r.toFixed(2)}`)).toEqual([]);
+    });
+
+    it(`en el tema ${nombre}, el texto de un acento se lee sobre su propio fondo tenue (hasta 20 %)`, () => {
+      const flojos: string[] = [];
+      for (const acento of ["lime", "warn", "danger", "info"]) {
+        for (const base of FONDOS) {
+          const fondo = mezcla(tema[acento]!, tema[base]!, 0.2);
+          const ratio = contrast(tema[acento]!, fondo);
+          if (ratio < MINIMO) flojos.push(`${acento} sobre ${acento}/20 en ${base}: ${ratio.toFixed(2)}`);
+        }
+      }
+      expect(flojos, flojos.join(", ")).toEqual([]);
+    });
+
+    it(`en el tema ${nombre}, el texto normal y el tenue se leen sobre los fondos tenues (10 %)`, () => {
+      const flojos: string[] = [];
+      for (const acento of ["lime", "warn", "danger", "info"]) {
+        for (const texto of ["paper", "muted"]) {
+          for (const base of FONDOS) {
+            const ratio = contrast(tema[texto]!, mezcla(tema[acento]!, tema[base]!, 0.1));
+            if (ratio < MINIMO) flojos.push(`${texto} sobre ${acento}/10 en ${base}: ${ratio.toFixed(2)}`);
+          }
+        }
+      }
+      expect(flojos, flojos.join(", ")).toEqual([]);
     });
 
     it(`en el tema ${nombre}, el texto de los botones de acento se lee`, () => {
