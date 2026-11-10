@@ -67,6 +67,18 @@ pub fn calculate_discount(base: i64, d: &QuoteDiscountInput) -> Result<i64> {
     }
 }
 
+/// Reparte el descuento del carrito entre las líneas en proporción a su subtotal (sin perder centavos).
+fn allocate_cart_discount(line_subtotals: &[i64], cart_disc: i64) -> Result<Vec<i64>> {
+    if cart_disc <= 0 {
+        return Ok(vec![0; line_subtotals.len()]);
+    }
+    let bases: Vec<Cents> = line_subtotals.iter().map(|&s| Cents(s)).collect();
+    Ok(allocate(Cents(cart_disc), &bases)?
+        .into_iter()
+        .map(|c| c.0)
+        .collect())
+}
+
 // R3, R21, R22, R58
 pub fn quote_cart(conn: &Connection, input: &QuoteCartInput, now_ms: i64) -> Result<Value> {
     if input.items.is_empty() {
@@ -99,13 +111,7 @@ pub fn quote_cart(conn: &Connection, input: &QuoteCartInput, now_ms: i64) -> Res
         ));
     }
 
-    let allocated: Vec<i64> = if cart_disc > 0 {
-        let bases: Vec<Cents> = line_subtotals.iter().map(|&s| Cents(s)).collect();
-        let alloc_cents = allocate(Cents(cart_disc), &bases)?;
-        alloc_cents.into_iter().map(|c| c.0).collect()
-    } else {
-        vec![0; line_subtotals.len()]
-    };
+    let allocated = allocate_cart_discount(&line_subtotals, cart_disc)?;
 
     let mut net_total: i64 = 0;
     for (idx, line) in lines.iter_mut().enumerate() {
@@ -168,6 +174,51 @@ fn resolve_item_unit(conn: &Connection, item: &QuoteItemInput) -> Result<String>
     Ok(unit)
 }
 
+/// Descuento aplicado a una línea y, si ganó una promoción, cuál.
+#[derive(Default)]
+struct LineDiscount {
+    cents: i64,
+    promo_id: Option<String>,
+    promo_name: Option<String>,
+    promo_kind: Option<String>,
+}
+
+/// Descuento de la línea: el manual o el de la promoción que deje el precio más bajo (R71).
+/// Devuelve el descuento y, si ganó una promoción, su id, nombre y tipo.
+fn choose_line_discount(
+    conn: &Connection,
+    item: &QuoteItemInput,
+    gross: i64,
+    unit_price: i64,
+    customer_id: Option<&str>,
+    now_ms: i64,
+) -> Result<LineDiscount> {
+    let manual_disc = match &item.discount {
+        Some(d) => calculate_discount(gross, d)?,
+        None => 0,
+    };
+    let promo_res = evaluate_line_promotions(
+        conn,
+        item.product_id.as_deref(),
+        item.qty_milli,
+        unit_price,
+        customer_id,
+        now_ms,
+    )?;
+    Ok(match promo_res {
+        Some(p) if p.discount_cents >= manual_disc => LineDiscount {
+            cents: p.discount_cents,
+            promo_id: Some(p.promo_id),
+            promo_name: Some(p.promo_name),
+            promo_kind: Some(p.promo_kind),
+        },
+        _ => LineDiscount {
+            cents: manual_disc,
+            ..Default::default()
+        },
+    })
+}
+
 fn process_quote_item(
     conn: &Connection,
     item: &QuoteItemInput,
@@ -181,30 +232,12 @@ fn process_quote_item(
     let unit_price = resolve_item_price(conn, item)?;
     let gross = line_total(Milli(item.qty_milli), Cents(unit_price))?.0;
 
-    let manual_disc = match &item.discount {
-        Some(d) => calculate_discount(gross, d)?,
-        None => 0,
-    };
-
-    let promo_res = evaluate_line_promotions(
-        conn,
-        item.product_id.as_deref(),
-        item.qty_milli,
-        unit_price,
-        customer_id,
-        now_ms,
-    )?;
-
-    // R71: Elige la promoción que deja el precio más bajo (mayor descuento)
-    let (line_disc, promo_id, promo_name, promo_kind) = match promo_res {
-        Some(p) if p.discount_cents >= manual_disc => (
-            p.discount_cents,
-            Some(p.promo_id),
-            Some(p.promo_name),
-            Some(p.promo_kind),
-        ),
-        _ => (manual_disc, None, None, None),
-    };
+    let LineDiscount {
+        cents: line_disc,
+        promo_id,
+        promo_name,
+        promo_kind,
+    } = choose_line_discount(conn, item, gross, unit_price, customer_id, now_ms)?;
 
     if gross - line_disc <= 0 {
         return Err(CoreError::msg(
