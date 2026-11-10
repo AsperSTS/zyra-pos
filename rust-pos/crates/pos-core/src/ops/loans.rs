@@ -125,6 +125,27 @@ pub fn add_payment(
     Ok(json!({"id": payment_id}))
 }
 
+/// Id de la caja abierta si el dinero entra o sale de caja; error si hace falta y no hay.
+fn cash_session_if(store: &Store, uses_cash: bool) -> Result<Option<String>> {
+    if !uses_cash {
+        return Ok(None);
+    }
+    let session = open_session(store)?.ok_or_else(|| CoreError::msg("No hay caja abierta."))?;
+    Ok(Some(session.0))
+}
+
+fn customer_name(store: &Store, customer_id: &str) -> Result<String> {
+    store
+        .conn
+        .query_row(
+            "SELECT name FROM customers WHERE id = ?1",
+            params![customer_id],
+            |row| row.get(0),
+        )
+        .optional()?
+        .ok_or_else(|| CoreError::msg("El cliente no existe."))
+}
+
 #[deprecated(note = "Usar ops::credits::create_loan_credit en su lugar")]
 pub fn grant_loan(
     actor: &Actor,
@@ -140,25 +161,9 @@ pub fn grant_loan(
     if amount_cents <= 0 {
         return Err(CoreError::msg("El préstamo debe ser mayor que cero."));
     }
-    let customer_name: String = store
-        .conn
-        .query_row(
-            "SELECT name FROM customers WHERE id = ?1",
-            params![customer_id],
-            |row| row.get(0),
-        )
-        .optional()?
-        .ok_or_else(|| CoreError::msg("El cliente no existe."))?;
+    let customer_name = customer_name(store, customer_id)?;
 
-    let session = if from_cash {
-        Some(
-            open_session(store)?
-                .ok_or_else(|| CoreError::msg("No hay caja abierta."))?
-                .0,
-        )
-    } else {
-        None
-    };
+    let session = cash_session_if(store, from_cash)?;
 
     let loan_id = Uuid::now_v7().to_string();
     let now = store.clock.now_ms();
@@ -241,15 +246,7 @@ pub fn add_loan_payment(
     }
     let (customer_name, balance) = loan_balance_for_payment(store, loan_id, amount_cents)?;
 
-    let session = if to_cash {
-        Some(
-            open_session(store)?
-                .ok_or_else(|| CoreError::msg("No hay caja abierta."))?
-                .0,
-        )
-    } else {
-        None
-    };
+    let session = cash_session_if(store, to_cash)?;
 
     let payment_id = Uuid::now_v7().to_string();
     let now = store.clock.now_ms();

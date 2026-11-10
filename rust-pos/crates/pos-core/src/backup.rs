@@ -140,18 +140,8 @@ pub fn apply_retention_policy(backup_dir: &Path, now: i64) -> Result<()> {
     Ok(())
 }
 
-/// Restaura un respaldo generando un nuevo device_id y short_code (B10, R74).
-/// Solo permitido para el rol Dueño.
-pub fn restore_backup(
-    actor: &Actor,
-    backup_path: &Path,
-    target_path: &Path,
-    new_device_name: &str,
-    clock: Arc<dyn Clock>,
-) -> Result<Store> {
-    auth::require(actor, Permission::RestaurarRespaldo, clock.now_ms())?;
-
-    // Verificar manifiesto si existe
+/// Comprueba el respaldo antes de restaurarlo: huella del manifiesto (si hay) y `quick_check` (R74).
+fn verify_backup_file(backup_path: &Path) -> Result<()> {
     if let Some(file_name) = backup_path.file_name().and_then(|f| f.to_str()) {
         let manifest_name = file_name.replace(".db", ".manifest.json");
         let manifest_path = backup_path.with_file_name(manifest_name);
@@ -167,16 +157,56 @@ pub fn restore_backup(
             }
         }
     }
-
-    // PRAGMA quick_check sobre el archivo antes de restaurar (R74)
-    {
-        let probe =
-            Connection::open_with_flags(backup_path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)?;
-        let check: String = probe.query_row("PRAGMA quick_check", [], |r| r.get(0))?;
-        if check != "ok" {
-            return Err(Error::msg(format!("Respaldo dañado: {check}")));
-        }
+    let probe =
+        Connection::open_with_flags(backup_path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+    let check: String = probe.query_row("PRAGMA quick_check", [], |r| r.get(0))?;
+    if check != "ok" {
+        return Err(Error::msg(format!("Respaldo dañado: {check}")));
     }
+    Ok(())
+}
+
+/// Identidad nueva para la copia restaurada (B10): evita colisiones con el equipo original y
+/// borra los emparejamientos viejos para obligar a emparejar de nuevo.
+fn reset_identity(conn: &Connection, device_name: &str) -> Result<()> {
+    let new_device_id = Uuid::now_v7().to_string();
+    let clean: String = new_device_id
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric())
+        .collect();
+    let new_short = clean
+        .get(clean.len().saturating_sub(4)..)
+        .unwrap_or(&clean)
+        .to_uppercase();
+    let new_token: String = Uuid::now_v7()
+        .simple()
+        .to_string()
+        .chars()
+        .take(16)
+        .collect();
+
+    meta_set(conn, "device_id", &new_device_id)?;
+    meta_set(conn, "short_code", &new_short)?;
+    meta_set(conn, "sync_token", &new_token)?;
+    meta_set(conn, "device_name", device_name)?;
+    meta_set(conn, "last_seq", "0")?;
+    meta_set(conn, "last_hlc", "")?;
+    conn.execute("DELETE FROM peers", [])?;
+    Ok(())
+}
+
+/// Restaura un respaldo generando un nuevo device_id y short_code (B10, R74).
+/// Solo permitido para el rol Dueño.
+pub fn restore_backup(
+    actor: &Actor,
+    backup_path: &Path,
+    target_path: &Path,
+    new_device_name: &str,
+    clock: Arc<dyn Clock>,
+) -> Result<Store> {
+    auth::require(actor, Permission::RestaurarRespaldo, clock.now_ms())?;
+
+    verify_backup_file(backup_path)?;
 
     if let Some(parent) = target_path.parent() {
         fs::create_dir_all(parent)?;
@@ -187,23 +217,7 @@ pub fn restore_backup(
     let conn = Connection::open(target_path)?;
     crate::db::configure(&conn)?;
 
-    let new_device_id = Uuid::now_v7().to_string();
-    let clean: String = new_device_id
-        .chars()
-        .filter(|c| c.is_ascii_alphanumeric())
-        .collect();
-    let new_short = clean[clean.len() - 4..].to_uppercase();
-    let new_token = Uuid::now_v7().simple().to_string()[..16].to_string();
-
-    meta_set(&conn, "device_id", &new_device_id)?;
-    meta_set(&conn, "short_code", &new_short)?;
-    meta_set(&conn, "sync_token", &new_token)?;
-    meta_set(&conn, "device_name", new_device_name)?;
-    meta_set(&conn, "last_seq", "0")?;
-    meta_set(&conn, "last_hlc", "")?;
-
-    // Limpiar emparejamientos viejos para forzar emparejamiento con la nueva identidad
-    conn.execute("DELETE FROM peers", [])?;
+    reset_identity(&conn, new_device_name)?;
 
     let mut store = Store::finish_conn(conn, new_device_name, clock)?;
     store.rebuild()?;

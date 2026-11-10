@@ -167,3 +167,18 @@ fn los_abonos_invalidos_explican_el_motivo_en_espanol() {
     add_loan_payment(&actor, &mut store, &id, 10_000, "efectivo", "", false).unwrap();
     assert!(error(&mut store, &id, 1).contains("ya está liquidado"));
 }
+
+#[test]
+fn un_prestamo_invalido_explica_el_motivo_en_espanol() {
+    let actor = Actor::system();
+    let mut store = Store::open_memory("Caja").unwrap();
+    let ana = customer(&actor, &mut store, "Ana");
+    let mut error = |cliente: &str, centavos: i64, de_caja: bool| {
+        grant_loan(&actor, &mut store, cliente, centavos, None, "", de_caja)
+            .unwrap_err()
+            .to_string()
+    };
+    assert!(error(&ana, 0, false).contains("mayor que cero"));
+    assert!(error("no-existe", 100, false).contains("El cliente no existe"));
+    assert!(error(&ana, 100, true).contains("No hay caja abierta"));
+}
