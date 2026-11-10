@@ -60,8 +60,8 @@ fn check_product_exists(store: &Store, product_id: &str) -> Result<String> {
     Ok(name)
 }
 
-// R13, R14, R17
-pub fn receive_stock(actor: &Actor, store: &mut Store, input: ReceiveStockInput) -> Result<Value> {
+/// Revisa permisos y datos de una entrada de mercancía; devuelve la estrategia de precio (R17).
+fn validate_receive(actor: &Actor, store: &Store, input: &ReceiveStockInput) -> Result<String> {
     auth::require(actor, Permission::EntradaStock, store.clock.now_ms())?;
     check_product_exists(store, &input.product_id)?;
 
@@ -70,10 +70,8 @@ pub fn receive_stock(actor: &Actor, store: &mut Store, input: ReceiveStockInput)
             "Una compra o devolución no puede tener cantidad negativa o cero.",
         ));
     }
-    if let Some(cost) = input.unit_cost_cents {
-        if cost < 0 {
-            return Err(CoreError::msg("El costo debe ser mayor o igual a cero."));
-        }
+    if input.unit_cost_cents.is_some_and(|cost| cost < 0) {
+        return Err(CoreError::msg("El costo debe ser mayor o igual a cero."));
     }
 
     let strategy = input
@@ -81,25 +79,67 @@ pub fn receive_stock(actor: &Actor, store: &mut Store, input: ReceiveStockInput)
         .as_deref()
         .unwrap_or("KEEP")
         .to_uppercase();
-
     if strategy != "KEEP" {
         auth::require(actor, Permission::CambiarPrecio, store.clock.now_ms())?;
-        match input.new_price_cents {
-            Some(p) if p > 0 => {}
-            _ => return Err(CoreError::msg("Falta el precio de venta nuevo.")),
+        if !matches!(input.new_price_cents, Some(p) if p > 0) {
+            return Err(CoreError::msg("Falta el precio de venta nuevo."));
         }
     }
+    Ok(strategy)
+}
+
+/// R13: evento de precio que acompaña la entrada: cambio inmediato (ALL), programado para cuando
+/// baje el stock actual (NEW_ONLY) o ninguno (KEEP).
+fn price_event(
+    strategy: &str,
+    product_id: &str,
+    new_price_cents: Option<i64>,
+    note: &Option<String>,
+    current_price: i64,
+    stock_before: i64,
+) -> Result<Option<NewEvent>> {
+    let new_price = new_price_cents.unwrap_or(current_price);
+    let reason = Some(note.clone().unwrap_or_default());
+    Ok(match strategy {
+        "ALL" => Some(NewEvent::new(
+            EventKind::PriceChanged.as_str(),
+            serde_json::to_value(PriceChangedPayload {
+                product_id: product_id.to_string(),
+                price_cents: Cents(new_price),
+                old_price_cents: Cents(current_price),
+                strategy: "ALL".into(),
+                reason,
+            })?,
+        )),
+        "NEW_ONLY" => Some(NewEvent::new(
+            EventKind::PriceScheduled.as_str(),
+            serde_json::to_value(PriceScheduledPayload {
+                schedule_id: format!("ps_{}", uuid::Uuid::now_v7()),
+                product_id: product_id.to_string(),
+                scheduled_price_cents: Cents(new_price),
+                effective_at: stock_before,
+                threshold_stock_milli: Milli(stock_before),
+                apply_mode: "NEW_ONLY".into(),
+                reason,
+            })?,
+        )),
+        _ => None,
+    })
+}
+
+// R13, R14, R17
+pub fn receive_stock(actor: &Actor, store: &mut Store, input: ReceiveStockInput) -> Result<Value> {
+    let strategy = validate_receive(actor, store, &input)?;
 
     let price_info = get_price_info(&store.conn, &input.product_id)?;
     let current_price = price_info["current_price_cents"].as_i64().unwrap_or(0);
     let stock_before = get_current_stock(&store.conn, &input.product_id)?;
     let stock_after = stock_before + input.qty_milli;
 
-    let move_id = format!("sm_{}", uuid::Uuid::now_v7());
     let mut batch = vec![NewEvent::new(
         EventKind::StockReceived.as_str(),
         serde_json::to_value(StockReceivedPayload {
-            move_id: Some(move_id),
+            move_id: Some(format!("sm_{}", uuid::Uuid::now_v7())),
             product_id: input.product_id.clone(),
             qty_milli: Milli(input.qty_milli),
             unit_cost_cents: input.unit_cost_cents.map(Cents),
@@ -109,34 +149,14 @@ pub fn receive_stock(actor: &Actor, store: &mut Store, input: ReceiveStockInput)
             reason: input.reason.unwrap_or_else(|| "compra".into()),
         })?,
     )];
-
-    if strategy == "ALL" {
-        let new_price = input.new_price_cents.unwrap_or(current_price);
-        batch.push(NewEvent::new(
-            EventKind::PriceChanged.as_str(),
-            serde_json::to_value(PriceChangedPayload {
-                product_id: input.product_id.clone(),
-                price_cents: Cents(new_price),
-                old_price_cents: Cents(current_price),
-                strategy: "ALL".into(),
-                reason: Some(input.note.clone().unwrap_or_default()),
-            })?,
-        ));
-    } else if strategy == "NEW_ONLY" {
-        let new_price = input.new_price_cents.unwrap_or(current_price);
-        batch.push(NewEvent::new(
-            EventKind::PriceScheduled.as_str(),
-            serde_json::to_value(PriceScheduledPayload {
-                schedule_id: format!("ps_{}", uuid::Uuid::now_v7()),
-                product_id: input.product_id.clone(),
-                scheduled_price_cents: Cents(new_price),
-                effective_at: stock_before,
-                threshold_stock_milli: Milli(stock_before),
-                apply_mode: "NEW_ONLY".into(),
-                reason: Some(input.note.clone().unwrap_or_default()),
-            })?,
-        ));
-    }
+    batch.extend(price_event(
+        &strategy,
+        &input.product_id,
+        input.new_price_cents,
+        &input.note,
+        current_price,
+        stock_before,
+    )?);
 
     store.emit_batch(Some(&actor.user_id), batch)?;
 
