@@ -131,6 +131,31 @@ fn extract_sale_header(p: &Value) -> Result<SaleHeader> {
     }
 }
 
+/// Salida de inventario de un renglón vendido; su id (`evento:line:renglón`) hace idempotente el reintento.
+fn insert_sale_stock_out(
+    conn: &Connection,
+    event: &Event,
+    sale_id: &str,
+    item_id: &str,
+    product_id: &str,
+    qty_milli: i64,
+) -> Result<()> {
+    conn.execute(
+        "INSERT OR IGNORE INTO stock_moves
+            (id, product_id, delta_milli, reason, ref_id, note, created_at, device_id)
+         VALUES (?1, ?2, ?3, 'venta', ?4, '', ?5, ?6)",
+        params![
+            format!("{}:line:{}", event.id, item_id),
+            product_id,
+            -qty_milli,
+            sale_id,
+            event.created_at,
+            event.device_id
+        ],
+    )?;
+    Ok(())
+}
+
 fn insert_sale_items_and_stock(conn: &Connection, event: &Event, sale_id: &str) -> Result<()> {
     let Some(items) = event.payload.get("items").and_then(Value::as_array) else {
         return Ok(());
@@ -176,19 +201,7 @@ fn insert_sale_items_and_stock(conn: &Connection, event: &Event, sale_id: &str) 
         )?;
 
         if let Some(pid) = prod_id {
-            conn.execute(
-                "INSERT OR IGNORE INTO stock_moves
-                    (id, product_id, delta_milli, reason, ref_id, note, created_at, device_id)
-                 VALUES (?1, ?2, ?3, 'venta', ?4, '', ?5, ?6)",
-                params![
-                    format!("{}:line:{}", event.id, item_id),
-                    pid,
-                    -qty,
-                    sale_id,
-                    event.created_at,
-                    event.device_id
-                ],
-            )?;
+            insert_sale_stock_out(conn, event, sale_id, item_id, pid, qty)?;
         }
     }
     Ok(())

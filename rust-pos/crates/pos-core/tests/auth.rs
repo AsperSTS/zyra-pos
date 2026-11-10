@@ -494,3 +494,25 @@ fn un_usuario_inexistente_recibe_el_mismo_mensaje_que_un_pin_malo() {
     };
     assert_eq!(texto("FANTASMA"), texto("ADMIN"));
 }
+
+#[test]
+fn alta_de_usuario_invalida_explica_el_motivo_en_espanol() {
+    // R47, R48: nombre y usuario obligatorios y únicos; un admin no crea dueños.
+    let mut store = Store::open_memory("Caja").unwrap();
+    let owner = ops::setup_initial_owner(&mut store, "ADMIN", None, "8306").unwrap();
+    ops::create_user(&owner, &mut store, "Ana", "ana", "4821", Role::Admin).unwrap();
+    let mut texto = |actor: &Actor, nombre: &str, usuario: &str, rol: Role| {
+        ops::create_user(actor, &mut store, nombre, usuario, "5678", rol)
+            .unwrap_err()
+            .to_string()
+    };
+
+    assert!(texto(&owner, "  ", "pedro", Role::Cashier).contains("nombre es obligatorio"));
+    assert!(texto(&owner, "Pedro", "  ", Role::Cashier).contains("usuario es obligatorio"));
+    assert!(texto(&owner, "Otra Ana", "ANA", Role::Cashier)
+        .contains("Ya existe un usuario con el nombre de usuario ANA"));
+
+    let admin = Actor::new("usr-admin", "ANA", Role::Admin, pos_core::now_ms())
+        .with_step_up(pos_core::now_ms());
+    assert!(texto(&admin, "Jefe", "jefe", Role::Owner).contains("dueño"));
+}

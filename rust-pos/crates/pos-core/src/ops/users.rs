@@ -76,6 +76,31 @@ pub fn setup_initial_owner(
     Ok(actor)
 }
 
+/// Nombre y usuario en mayúsculas y sin vacíos; el usuario no puede repetirse.
+fn clean_identity(store: &Store, name: &str, username: &str) -> Result<(String, String)> {
+    let clean_name = text::upper(name);
+    if clean_name.is_empty() {
+        return Err(CoreError::Auth("El nombre es obligatorio.".into()));
+    }
+    let uname = text::upper(username);
+    if uname.is_empty() {
+        return Err(CoreError::Auth(
+            "El nombre de usuario es obligatorio.".into(),
+        ));
+    }
+    let clash: i64 = store.conn.query_row(
+        "SELECT COUNT(*) FROM users WHERE username = ?1",
+        params![uname],
+        |r| r.get(0),
+    )?;
+    if clash > 0 {
+        return Err(CoreError::Auth(format!(
+            "Ya existe un usuario con el nombre de usuario {uname}."
+        )));
+    }
+    Ok((clean_name, uname))
+}
+
 /// Da de alta a un usuario nuevo en la caja (R47, R48).
 pub fn create_user(
     actor: &Actor,
@@ -94,27 +119,7 @@ pub fn create_user(
     }
     validate_pin(pin)?;
 
-    let clean_name = text::upper(name);
-    if clean_name.is_empty() {
-        return Err(CoreError::Auth("El nombre es obligatorio.".into()));
-    }
-    let uname = text::upper(username);
-    if uname.is_empty() {
-        return Err(CoreError::Auth(
-            "El nombre de usuario es obligatorio.".into(),
-        ));
-    }
-
-    let clash: i64 = store.conn.query_row(
-        "SELECT COUNT(*) FROM users WHERE username = ?1",
-        params![uname],
-        |r| r.get(0),
-    )?;
-    if clash > 0 {
-        return Err(CoreError::Auth(format!(
-            "Ya existe un usuario con el nombre de usuario {uname}."
-        )));
-    }
+    let (clean_name, uname) = clean_identity(store, name, username)?;
 
     let user_id = Uuid::now_v7().to_string();
     let (digest, salt) = hash_pin(pin, None);
