@@ -68,12 +68,7 @@ pub fn create_sale(actor: &Actor, store: &mut Store, input: SaleInput) -> Result
 
     let subtotal_after_lines = gross_sum - line_disc_sum;
     let cart_disc = input.discount_cents;
-    if cart_disc < 0 || cart_disc >= subtotal_after_lines {
-        return Err(CoreError::msg(
-            "El descuento no puede superar el total del carrito.",
-        ));
-    }
-    let total = subtotal_after_lines - cart_disc;
+    let total = total_after_cart_discount(subtotal_after_lines, cart_disc)?;
 
     let items_with_cart_disc = apply_cart_discount(items_payload, cart_disc, subtotal_after_lines)?;
     let (raw_payments, cash_sum, non_cash_sum, fiado_amount) = parse_payments(&input, total)?;
@@ -115,6 +110,16 @@ pub fn create_sale(actor: &Actor, store: &mut Store, input: SaleInput) -> Result
         "paid_cents": total_paid,
         "change_cents": change,
     }))
+}
+
+/// Total tras el descuento del carrito; el descuento debe ser positivo o cero y menor al subtotal.
+fn total_after_cart_discount(subtotal_cents: i64, discount_cents: i64) -> Result<i64> {
+    if discount_cents < 0 || discount_cents >= subtotal_cents {
+        return Err(CoreError::msg(
+            "El descuento no puede superar el total del carrito.",
+        ));
+    }
+    Ok(subtotal_cents - discount_cents)
 }
 
 /// Folio que asignó `emit_batch` a la venta (está en el evento de la venta).
