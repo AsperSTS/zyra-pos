@@ -63,7 +63,7 @@ export const openCashSchema = form(openCashShape);
 const cashMoveShape = z.object({
   kind: z.enum(["in", "out"]),
   amountCents: positive("Indica un monto mayor que cero."),
-  reason: text("El motivo es obligatorio (R39)."),
+  reason: text("El motivo es obligatorio."),
 });
 export type CashMoveFormInput = z.input<typeof cashMoveShape>;
 export const cashMoveSchema = form(cashMoveShape);

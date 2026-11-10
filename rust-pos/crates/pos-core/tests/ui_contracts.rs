@@ -236,3 +236,80 @@ fn los_movimientos_de_caja_por_abono_muestran_el_nombre_del_cliente() {
     );
     assert!(reasons.iter().all(|r| !r.contains(&customer_id)));
 }
+
+/// Hay una clave de regla como "(R19)" o "(R19, R25)" dentro de un texto entre comillas.
+fn tiene_clave_de_regla(linea: &str) -> bool {
+    let mut resto = linea;
+    while let Some(i) = resto.find("(R") {
+        let tras = &resto[i + 2..];
+        let digitos = tras.chars().take_while(|c| c.is_ascii_digit()).count();
+        if digitos > 0 && tras[digitos..].starts_with([')', ',', '–', '-']) {
+            let antes = &linea[..linea.len() - resto.len() + i];
+            if antes.matches('"').count() % 2 == 1 {
+                return true;
+            }
+        }
+        resto = &resto[i + 2..];
+    }
+    false
+}
+
+fn archivos_rs(dir: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {
+    for entry in std::fs::read_dir(dir).unwrap().flatten() {
+        let path = entry.path();
+        if path.is_dir() {
+            if path
+                .file_name()
+                .is_some_and(|n| n != "tests" && n != "target")
+            {
+                archivos_rs(&path, out);
+            }
+        } else if path.extension().is_some_and(|e| e == "rs")
+            && path.file_name().is_some_and(|n| n != "tests.rs")
+        {
+            out.push(path);
+        }
+    }
+}
+
+// Los mensajes que llegan al cajero no llevan claves de reglas de negocio ("R19"), solo texto claro.
+#[test]
+fn los_mensajes_del_nucleo_no_muestran_claves_de_regla() {
+    let raiz = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    let mut archivos = Vec::new();
+    archivos_rs(&raiz, &mut archivos);
+    assert!(archivos.len() > 40, "no encontró el código del núcleo");
+
+    let mut hallados = Vec::new();
+    for archivo in archivos {
+        let texto = std::fs::read_to_string(&archivo).unwrap();
+        // Lo que sigue a `#[cfg(test)]` son pruebas, no mensajes.
+        let produccion = texto.split("#[cfg(test)]").next().unwrap_or("");
+        for (n, linea) in produccion.lines().enumerate() {
+            let sin_comentario = linea.trim_start();
+            if sin_comentario.starts_with("//") {
+                continue;
+            }
+            if tiene_clave_de_regla(linea) {
+                hallados.push(format!("{}:{}", archivo.display(), n + 1));
+            }
+        }
+    }
+    assert!(
+        hallados.is_empty(),
+        "claves de regla en mensajes: {hallados:?}"
+    );
+}
+
+#[test]
+fn la_guarda_de_claves_de_regla_distingue_texto_de_codigo() {
+    assert!(tiene_clave_de_regla(
+        r#"Err(CoreError::msg("Debe indicar el motivo (R19, R25)."))"#
+    ));
+    assert!(tiene_clave_de_regla(r#"msg("Falta el cliente (R40)")"#));
+    assert!(!tiene_clave_de_regla(r#"let x = foo(R); // nada"#));
+    assert!(!tiene_clave_de_regla(r#"fn probar(Rol: u8) {}"#));
+    assert!(!tiene_clave_de_regla(
+        r#"msg("Debe indicar el motivo del cambio de precio.")"#
+    ));
+}
