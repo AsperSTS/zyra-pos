@@ -52,6 +52,75 @@ fn validate_customer(store: &Store, customer_id: &str) -> Result<()> {
     Ok(())
 }
 
+/// Reglas de cada renglón: cantidad y precio positivos, producto activo (R12) y, en apartados,
+/// existencia disponible suficiente.
+fn validate_order_item(store: &Store, kind: &str, item: &OrderItemInput) -> Result<()> {
+    if item.qty_milli <= 0 {
+        return Err(CoreError::msg("La cantidad debe ser mayor que cero."));
+    }
+    if item.unit_price_cents <= 0 {
+        return Err(CoreError::msg("El precio debe ser mayor que cero."));
+    }
+    if let Some(ref pid) = item.product_id {
+        let active: Option<i64> = store
+            .conn
+            .query_row(
+                "SELECT active FROM products WHERE id = ?1",
+                params![pid],
+                |r| r.get(0),
+            )
+            .optional()?;
+        // R12: Rechazar productos inactivos
+        if active == Some(0) {
+            return Err(CoreError::msg(format!(
+                "El producto '{}' está inactivo y no se puede vender ni apartar.",
+                item.name
+            )));
+        }
+    }
+    if kind == "layaway" {
+        let pid = item.product_id.as_deref().ok_or_else(|| {
+            CoreError::msg("Los apartados requieren seleccionar un producto del catálogo.")
+        })?;
+        let disp = get_available_stock(&store.conn, pid)?;
+        if item.qty_milli > disp {
+            return Err(CoreError::msg(format!(
+                "No hay suficiente existencia disponible de '{}' (disponible: {}, solicitado: {}).",
+                item.name,
+                disp / 1000,
+                item.qty_milli / 1000
+            )));
+        }
+    }
+    Ok(())
+}
+
+/// Entrada de caja por el anticipo en efectivo; solo si hay caja abierta.
+fn deposit_cash_event(
+    store: &Store,
+    order_id: &str,
+    deposit_cents: i64,
+    method: &str,
+) -> Result<Option<NewEvent>> {
+    if deposit_cents <= 0 || method != "efectivo" {
+        return Ok(None);
+    }
+    let Some((sess_id, _, _)) = open_session(store)? else {
+        return Ok(None);
+    };
+    Ok(Some(NewEvent {
+        kind: EventKind::CashMoved.into(),
+        payload: serde_json::to_value(CashMovedPayload {
+            move_id: format!("cm_{}", Uuid::now_v7()),
+            session_id: sess_id,
+            kind: CASH_MOVE_IN.to_string(),
+            amount_cents: Cents(deposit_cents),
+            reason: format!("Anticipo pedido {}", order_id),
+            authorized_by: None,
+        })?,
+    }))
+}
+
 fn build_order_items(
     store: &Store,
     kind: &str,
@@ -65,43 +134,7 @@ fn build_order_items(
     let mut out = Vec::new();
     let mut total_cents = 0i64;
     for (idx, item) in items.iter().enumerate() {
-        if item.qty_milli <= 0 {
-            return Err(CoreError::msg("La cantidad debe ser mayor que cero."));
-        }
-        if item.unit_price_cents <= 0 {
-            return Err(CoreError::msg("El precio debe ser mayor que cero."));
-        }
-        if let Some(ref pid) = item.product_id {
-            let active: Option<i64> = store
-                .conn
-                .query_row(
-                    "SELECT active FROM products WHERE id = ?1",
-                    params![pid],
-                    |r| r.get(0),
-                )
-                .optional()?;
-            // R12: Rechazar productos inactivos
-            if active == Some(0) {
-                return Err(CoreError::msg(format!(
-                    "El producto '{}' está inactivo y no se puede vender ni apartar.",
-                    item.name
-                )));
-            }
-        }
-        if kind == "layaway" {
-            let pid = item.product_id.as_deref().ok_or_else(|| {
-                CoreError::msg("Los apartados requieren seleccionar un producto del catálogo.")
-            })?;
-            let disp = get_available_stock(&store.conn, pid)?;
-            if item.qty_milli > disp {
-                return Err(CoreError::msg(format!(
-                    "No hay suficiente existencia disponible de '{}' (disponible: {}, solicitado: {}).",
-                    item.name,
-                    disp / 1000,
-                    item.qty_milli / 1000
-                )));
-            }
-        }
+        validate_order_item(store, kind, item)?;
         let line = line_total(Milli(item.qty_milli), Cents(item.unit_price_cents))?;
         total_cents += line.0;
         out.push(OrderItemPayload {
@@ -159,21 +192,7 @@ pub fn create_order(
         payload: serde_json::to_value(&created_payload)?,
     });
 
-    if dep > 0 && method == "efectivo" {
-        if let Some((sess_id, _, _)) = open_session(store)? {
-            batch.push(NewEvent {
-                kind: EventKind::CashMoved.into(),
-                payload: serde_json::to_value(CashMovedPayload {
-                    move_id: format!("cm_{}", Uuid::now_v7()),
-                    session_id: sess_id,
-                    kind: CASH_MOVE_IN.to_string(),
-                    amount_cents: Cents(dep),
-                    reason: format!("Anticipo pedido {}", order_id),
-                    authorized_by: None,
-                })?,
-            });
-        }
-    }
+    batch.extend(deposit_cash_event(store, &order_id, dep, &method)?);
 
     store.emit_batch(Some(&actor.user_id), batch)?;
     get_order(&store.conn, &order_id)?

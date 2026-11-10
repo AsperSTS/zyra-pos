@@ -440,3 +440,43 @@ fn pedidos_que_vencen_hoy_se_filtran_correctamente() {
     assert_eq!(due_today.len(), 1);
     assert_eq!(due_today[0].items[0].name, "Pedido hoy");
 }
+
+#[test]
+fn pedido_invalido_explica_el_motivo_en_espanol() {
+    let (mut store, cust_id) = setup_store_and_customer();
+    let owner = owner_actor();
+    let prod_id = add_catalog_product(&mut store, "Mochila escolar", 30_000, 3);
+    let mut intentar =
+        |tipo: &str, producto: Option<&str>, cantidad: i64, precio: i64, anticipo: i64| {
+            create_order(
+                &owner,
+                &mut store,
+                CreateOrderInput {
+                    kind: tipo.into(),
+                    customer_id: cust_id.clone(),
+                    items: vec![OrderItemInput {
+                        product_id: producto.map(Into::into),
+                        name: "Mochila escolar".into(),
+                        qty_milli: cantidad,
+                        unit_price_cents: precio,
+                    }],
+                    deposit_cents: anticipo,
+                    deposit_method: None,
+                    due_date: None,
+                    note: None,
+                },
+            )
+            .map(|_| ())
+            .unwrap_err()
+            .to_string()
+        };
+
+    assert!(intentar("regalo", Some(&prod_id), 1_000, 100, 0).contains("Tipo de pedido no válido"));
+    assert!(intentar("layaway", Some(&prod_id), 0, 100, 0).contains("cantidad debe ser mayor"));
+    assert!(intentar("layaway", Some(&prod_id), 1_000, 0, 0).contains("precio debe ser mayor"));
+    assert!(intentar("layaway", None, 1_000, 100, 0).contains("requieren seleccionar un producto"));
+    assert!(intentar("layaway", Some(&prod_id), 5_000, 100, 0)
+        .contains("(disponible: 3, solicitado: 5)"));
+    assert!(intentar("layaway", Some(&prod_id), 1_000, 100, 101).contains("anticipo no puede"));
+    assert!(intentar("layaway", Some(&prod_id), 1_000, 100, -1).contains("anticipo no puede"));
+}
