@@ -174,6 +174,46 @@ fn build_page_stream(page_items: &[LabelItem], layout: &LabelLayout, show_price:
     s
 }
 
+/// Objetos de la página `i` (la página y su flujo de contenido); guarda dónde empieza cada uno.
+fn push_page(pdf: &mut Vec<u8>, offsets: &mut Vec<usize>, i: usize, stream_content: &str) {
+    let page_obj_id = 6 + i * 2;
+    let stream_obj_id = page_obj_id + 1;
+
+    offsets.push(pdf.len());
+    let page_entry = format!(
+        "{} 0 obj\n<< /Type /Page /Parent 2 0 R /Contents {} 0 R /Resources << /Font << /F1 3 0 R /F2 4 0 R /F3 5 0 R >> >> >>\nendobj\n",
+        page_obj_id, stream_obj_id
+    );
+    pdf.extend_from_slice(page_entry.as_bytes());
+
+    offsets.push(pdf.len());
+    let stream_entry = format!(
+        "{} 0 obj\n<< /Length {} >>\nstream\n{}endstream\nendobj\n",
+        stream_obj_id,
+        stream_content.len(),
+        stream_content
+    );
+    pdf.extend_from_slice(stream_entry.as_bytes());
+}
+
+/// Tabla de referencias cruzadas y cierre del documento.
+fn finish_pdf(mut pdf: Vec<u8>, offsets: &[usize], page_count: usize) -> Vec<u8> {
+    let startxref = pdf.len();
+    pdf.extend_from_slice(
+        format!("xref\n0 {}\n0000000000 65535 f \n", offsets.len() + 1).as_bytes(),
+    );
+    for off in offsets {
+        pdf.extend_from_slice(format!("{:010} 00000 n \n", off).as_bytes());
+    }
+    let trailer = format!(
+        "trailer\n<< /Size {} /Root 1 0 R >>\nstartxref\n{}\n%%EOF\n",
+        page_count * 2 + 6,
+        startxref
+    );
+    pdf.extend_from_slice(trailer.as_bytes());
+    pdf
+}
+
 /// Arma el documento PDF (catálogo, fuentes F1-F3, una página y su contenido por cada flujo)
 /// y devuelve sus bytes. Lo comparten las etiquetas y la hoja de códigos.
 pub(crate) fn assemble_pdf(page_w_pt: f64, page_h_pt: f64, streams: &[String]) -> Vec<u8> {
@@ -211,40 +251,10 @@ pub(crate) fn assemble_pdf(page_w_pt: f64, page_h_pt: f64, streams: &[String]) -
     }
 
     for (i, stream_content) in streams.iter().enumerate() {
-        let page_obj_id = 6 + i * 2;
-        let stream_obj_id = page_obj_id + 1;
-
-        offsets.push(pdf.len());
-        let page_entry = format!(
-            "{} 0 obj\n<< /Type /Page /Parent 2 0 R /Contents {} 0 R /Resources << /Font << /F1 3 0 R /F2 4 0 R /F3 5 0 R >> >> >>\nendobj\n",
-            page_obj_id, stream_obj_id
-        );
-        pdf.extend_from_slice(page_entry.as_bytes());
-
-        offsets.push(pdf.len());
-        let stream_entry = format!(
-            "{} 0 obj\n<< /Length {} >>\nstream\n{}endstream\nendobj\n",
-            stream_obj_id,
-            stream_content.len(),
-            stream_content
-        );
-        pdf.extend_from_slice(stream_entry.as_bytes());
+        push_page(&mut pdf, &mut offsets, i, stream_content);
     }
 
-    let startxref = pdf.len();
-    pdf.extend_from_slice(
-        format!("xref\n0 {}\n0000000000 65535 f \n", offsets.len() + 1).as_bytes(),
-    );
-    for off in offsets {
-        pdf.extend_from_slice(format!("{:010} 00000 n \n", off).as_bytes());
-    }
-    let trailer = format!(
-        "trailer\n<< /Size {} /Root 1 0 R >>\nstartxref\n{}\n%%EOF\n",
-        page_count * 2 + 6,
-        startxref
-    );
-    pdf.extend_from_slice(trailer.as_bytes());
-    pdf
+    finish_pdf(pdf, &offsets, page_count)
 }
 
 /// Genera el documento PDF completo en memoria y retorna sus bytes.

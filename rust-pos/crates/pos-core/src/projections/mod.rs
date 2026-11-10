@@ -89,8 +89,8 @@ pub fn apply(conn: &Connection, event: &Event) -> Result<()> {
     apply_canonico(conn, &canonico)
 }
 
-fn apply_canonico(conn: &Connection, event: &Event) -> Result<()> {
-    match event.kind.as_str() {
+fn apply_catalogo_ventas(conn: &Connection, event: &Event) -> Option<Result<()>> {
+    Some(match event.kind.as_str() {
         // Catálogo y códigos
         "product.created" => catalog::apply_product_created(conn, event),
         "product.updated" => catalog::apply_product_updated(conn, event),
@@ -101,7 +101,6 @@ fn apply_canonico(conn: &Connection, event: &Event) -> Result<()> {
         "product.upsert" => catalog::apply_legacy_product_upsert(conn, event),
         "code_conflict.resolved" => catalog::apply_code_conflict_resolved(conn, event),
         "unit.created" => catalog::apply_unit_created(conn, event),
-
         // Inventario y precios (R13, R14, R17)
         "stock.received" | "stock.adjusted" | "stock.counted" | "stock.loss" => {
             stock::apply_stock_move(conn, event)
@@ -109,15 +108,18 @@ fn apply_canonico(conn: &Connection, event: &Event) -> Result<()> {
         "price.changed" => stock::apply_price_changed(conn, event),
         "price.scheduled" => stock::apply_price_scheduled(conn, event),
         "price.schedule_cancelled" => stock::apply_price_schedule_cancelled(conn, event),
-
         // Ventas
         "sale.completed" => sales::apply_sale_completed(conn, event),
         "sale.cancelled" => sales::apply_sale_cancelled(conn, event),
         "sale.refunded" => sales::apply_sale_refunded(conn, event),
-
         // Clientes
         "customer.upserted" | "customer.upsert" => customers::apply_customer_upsert(conn, event),
+        _ => return None,
+    })
+}
 
+fn apply_creditos_caja(conn: &Connection, event: &Event) -> Option<Result<()>> {
+    Some(match event.kind.as_str() {
         // Crédito y préstamos
         "credit.opened" => credit::apply_credit_opened(conn, event),
         "credit.payment" => credit::apply_credit_payment(conn, event),
@@ -125,14 +127,18 @@ fn apply_canonico(conn: &Connection, event: &Event) -> Result<()> {
         "loan.granted" => credit::apply_legacy_loan_granted(conn, event),
         "loan.payment" => credit::apply_legacy_loan_payment(conn, event),
         "payment.received" => credit::apply_legacy_payment_received(conn, event),
-
         // Caja y gastos
         "cash.opened" => cash::apply_cash_open(conn, event),
         "cash.closed" => cash::apply_cash_close(conn, event),
         "cash.moved" => cash::apply_cash_move(conn, event),
         "expense.recorded" => cash::apply_expense_recorded(conn, event),
         "expense.voided" => cash::apply_expense_voided(conn, event),
+        _ => return None,
+    })
+}
 
+fn apply_usuarios_pedidos(conn: &Connection, event: &Event) -> Option<Result<()>> {
+    Some(match event.kind.as_str() {
         // Usuarios y configuración
         "user.created" => users::apply_user_created(conn, event),
         "user.updated" => users::apply_user_updated(conn, event),
@@ -143,21 +149,25 @@ fn apply_canonico(conn: &Connection, event: &Event) -> Result<()> {
         "device.revoked" => users::apply_device_revocation(conn, event),
         "device.quarantine_resolved" => users::apply_quarantine_resolved(conn, event),
         "settings.updated" => users::apply_setting_updated(conn, event),
-
         // Pedidos y encargos (R68–R70)
         "order.created" => orders::apply_order_created(conn, event),
         "order.deposit_added" => orders::apply_order_deposit_added(conn, event),
         "order.ready" => orders::apply_order_ready(conn, event),
         "order.delivered" => orders::apply_order_delivered(conn, event),
         "order.cancelled" => orders::apply_order_cancelled(conn, event),
-
         // Promociones (R71)
         "promo.created" => promotions::apply_promo_created(conn, event),
         "promo.updated" => promotions::apply_promo_updated(conn, event),
         "promo.ended" => promotions::apply_promo_ended(conn, event),
         "customer.price_set" => promotions::apply_customer_price_set(conn, event),
+        _ => return None,
+    })
+}
 
+fn apply_canonico(conn: &Connection, event: &Event) -> Result<()> {
+    apply_catalogo_ventas(conn, event)
+        .or_else(|| apply_creditos_caja(conn, event))
+        .or_else(|| apply_usuarios_pedidos(conn, event))
         // Eventos futuros o de nivel D sin proyección
-        _ => Ok(()),
-    }
+        .unwrap_or(Ok(()))
 }

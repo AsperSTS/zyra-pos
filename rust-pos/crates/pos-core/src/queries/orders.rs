@@ -113,67 +113,81 @@ fn order_row_mapper(r: &Row<'_>) -> rusqlite::Result<OrderDetail> {
     })
 }
 
+fn placeholders(n: usize) -> String {
+    (1..=n)
+        .map(|i| format!("?{i}"))
+        .collect::<Vec<_>>()
+        .join(",")
+}
+
+/// Consulta 1 de 2: todas las líneas de la tanda, agrupadas por pedido.
+fn items_by_order(conn: &Connection, ids: &[&str]) -> Result<HashMap<String, Vec<OrderItem>>> {
+    let sql = format!(
+        "SELECT id, order_id, product_id, name, qty_milli, unit_price_cents, subtotal_cents
+         FROM order_items
+         WHERE order_id IN ({})
+         ORDER BY rowid ASC",
+        placeholders(ids.len())
+    );
+    let mut stmt = conn.prepare(&sql)?;
+    let rows = stmt.query_map(rusqlite::params_from_iter(ids.iter().copied()), |r| {
+        Ok(OrderItem {
+            id: r.get(0)?,
+            order_id: r.get(1)?,
+            product_id: r.get(2)?,
+            name: r.get(3)?,
+            qty_milli: r.get(4)?,
+            unit_price_cents: r.get(5)?,
+            subtotal_cents: r.get(6)?,
+        })
+    })?;
+    let mut map: HashMap<String, Vec<OrderItem>> = HashMap::new();
+    for row in rows {
+        let it = row?;
+        map.entry(it.order_id.clone()).or_default().push(it);
+    }
+    Ok(map)
+}
+
+/// Consulta 2 de 2: todos los depósitos de la tanda, agrupados por pedido.
+fn deposits_by_order(
+    conn: &Connection,
+    ids: &[&str],
+) -> Result<HashMap<String, Vec<OrderDeposit>>> {
+    let sql = format!(
+        "SELECT id, order_id, amount_cents, method, note, created_at
+         FROM order_deposits
+         WHERE order_id IN ({})
+         ORDER BY created_at ASC",
+        placeholders(ids.len())
+    );
+    let mut stmt = conn.prepare(&sql)?;
+    let rows = stmt.query_map(rusqlite::params_from_iter(ids.iter().copied()), |r| {
+        Ok(OrderDeposit {
+            id: r.get(0)?,
+            order_id: r.get(1)?,
+            amount_cents: r.get(2)?,
+            method: r.get(3)?,
+            note: r.get(4)?,
+            created_at: r.get(5)?,
+        })
+    })?;
+    let mut map: HashMap<String, Vec<OrderDeposit>> = HashMap::new();
+    for row in rows {
+        let dp = row?;
+        map.entry(dp.order_id.clone()).or_default().push(dp);
+    }
+    Ok(map)
+}
+
 fn attach_items_and_deposits_batch(conn: &Connection, orders: &mut [OrderDetail]) -> Result<()> {
     if orders.is_empty() {
         return Ok(());
     }
-    let placeholders = (1..=orders.len())
-        .map(|i| format!("?{i}"))
-        .collect::<Vec<_>>()
-        .join(",");
-    let order_ids: Vec<&str> = orders.iter().map(|o| o.id.as_str()).collect();
-
-    // Consulta 1 de 2: todas las líneas de la tanda
-    let items_sql = format!(
-        "SELECT id, order_id, product_id, name, qty_milli, unit_price_cents, subtotal_cents
-         FROM order_items
-         WHERE order_id IN ({placeholders})
-         ORDER BY rowid ASC"
-    );
-    let mut items_stmt = conn.prepare(&items_sql)?;
-    let mut items_map: HashMap<String, Vec<OrderItem>> = HashMap::new();
-    let item_rows =
-        items_stmt.query_map(rusqlite::params_from_iter(order_ids.iter().copied()), |r| {
-            Ok(OrderItem {
-                id: r.get(0)?,
-                order_id: r.get(1)?,
-                product_id: r.get(2)?,
-                name: r.get(3)?,
-                qty_milli: r.get(4)?,
-                unit_price_cents: r.get(5)?,
-                subtotal_cents: r.get(6)?,
-            })
-        })?;
-    for item in item_rows {
-        let it = item?;
-        items_map.entry(it.order_id.clone()).or_default().push(it);
-    }
-
-    // Consulta 2 de 2: todos los depósitos de la tanda
-    let dep_sql = format!(
-        "SELECT id, order_id, amount_cents, method, note, created_at
-         FROM order_deposits
-         WHERE order_id IN ({placeholders})
-         ORDER BY created_at ASC"
-    );
-    let mut dep_stmt = conn.prepare(&dep_sql)?;
-    let mut dep_map: HashMap<String, Vec<OrderDeposit>> = HashMap::new();
-    let dep_rows =
-        dep_stmt.query_map(rusqlite::params_from_iter(order_ids.iter().copied()), |r| {
-            Ok(OrderDeposit {
-                id: r.get(0)?,
-                order_id: r.get(1)?,
-                amount_cents: r.get(2)?,
-                method: r.get(3)?,
-                note: r.get(4)?,
-                created_at: r.get(5)?,
-            })
-        })?;
-    for dep in dep_rows {
-        let dp = dep?;
-        dep_map.entry(dp.order_id.clone()).or_default().push(dp);
-    }
-
+    let ids: Vec<String> = orders.iter().map(|o| o.id.clone()).collect();
+    let id_refs: Vec<&str> = ids.iter().map(String::as_str).collect();
+    let mut items_map = items_by_order(conn, &id_refs)?;
+    let mut dep_map = deposits_by_order(conn, &id_refs)?;
     for o in orders {
         if let Some(its) = items_map.remove(&o.id) {
             o.items = its;
