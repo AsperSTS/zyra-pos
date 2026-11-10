@@ -2,6 +2,8 @@
 
 pub mod collation;
 pub mod migrations;
+mod schema_later;
+mod schema_v2;
 
 use rusqlite::Connection;
 use std::time::Duration;
