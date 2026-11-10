@@ -62,8 +62,8 @@ export function SellScreen({
         } else {
           setConflictData({ code, matches });
         }
-      } catch {
-        notify("Error al buscar código", "error");
+      } catch (err) {
+        notify(`No se pudo buscar el código: ${String(err)}`, "error");
       }
     },
     [addProduct, notify],

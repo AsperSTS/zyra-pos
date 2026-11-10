@@ -20,12 +20,21 @@ export function CashScreen({ cash, reload }: { cash: CashStatus; reload: () => P
   const [moveKind, setMoveKind] = useState<"in" | "out" | null>(null);
   const [combinedModal, setCombinedModal] = useState(false);
   const [history, setHistory] = useState<CashClose[]>([]);
+  const [historyError, setHistoryError] = useState("");
 
   // `Role::as_str` del núcleo: "owner", "admin" o "cajero".
   const isOwner = user?.role === "owner";
 
   const loadHistory = () => {
-    api.listCashCloses(25).then(setHistory).catch(() => setHistory([]));
+    setHistoryError("");
+    api
+      .listCashCloses(25)
+      .then(setHistory)
+      .catch((err) => {
+        // Un fallo no es «sin cortes»: se dice por qué y se puede reintentar.
+        setHistory([]);
+        setHistoryError(String(err));
+      });
   };
 
   useEffect(() => {
@@ -77,7 +86,15 @@ export function CashScreen({ cash, reload }: { cash: CashStatus; reload: () => P
       <div className="flex-1 overflow-y-auto px-4 py-4 md:px-6">
         {view === "historial" ? (
           <div className="space-y-2">
-            {history.length === 0 ? (
+            {historyError ? (
+              <div role="alert" className="rounded-2xl border border-danger/30 bg-danger/10 p-4 text-sm text-danger">
+                <div className="font-semibold">No se pudo cargar el historial de cortes</div>
+                <p className="mt-1 text-xs">{historyError}</p>
+                <Button size="sm" variant="secondary" className="mt-3" onClick={loadHistory}>
+                  Reintentar
+                </Button>
+              </div>
+            ) : history.length === 0 ? (
               <Empty title="Sin cortes registrados" hint="Los cortes cerrados aparecerán aquí." />
             ) : (
               history.map((c) => {

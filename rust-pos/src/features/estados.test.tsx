@@ -6,14 +6,17 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { invoke } from "@tauri-apps/api/core";
 import type { ReactElement } from "react";
 import { ToastProvider } from "../components/ui";
+import { CashScreen } from "./cash/CashScreen";
 import { DashboardScreen } from "./dashboard/DashboardScreen";
 import { InventoryScreen } from "./inventory/InventoryScreen";
 import { OrdersScreen } from "./orders/OrdersScreen";
 import { PromotionsScreen } from "./promotions/PromotionsScreen";
+import { SellScreen } from "./sell/SellScreen";
 import { ReportsScreen } from "./reports/ReportsScreen";
 import { SettingsScreen } from "./settings/SettingsScreen";
 
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
+vi.mock("@tauri-apps/plugin-opener", () => ({ openUrl: vi.fn() }));
 vi.mock("@tauri-apps/api/event", () => ({ listen: vi.fn(async () => () => undefined) }));
 vi.mock("./auth/AuthContext", () => ({
   useAuth: () => ({ user: { id: "U1", username: "D", displayName: "D", role: "owner", permissions: ["gestionar_usuarios"] } }),
@@ -93,5 +96,51 @@ describe("Inventario: una carga fallida no se confunde con una tienda vacía", (
     await user.click(screen.getByRole("button", { name: "Reintentar" }));
     expect(await screen.findByText("Sin productos que mostrar")).not.toBeNull();
     expect(await screen.findByText("$123.00")).not.toBeNull();
+  });
+});
+
+describe("Caja: un historial que no carga no se confunde con «sin cortes»", () => {
+  it("muestra el motivo y se recupera al reintentar", async () => {
+    let falla = true;
+    const corte = { session_id: "S1", device_id: "D", opened_at: 1_799_900_000_000, closed_at: 1_799_928_000_000, opening_cents: 50_000, declared_cents: 60_000, expected_cents: 60_000, difference_cents: 0, note: null };
+    vi.mocked(invoke).mockImplementation(async (cmd: string) => {
+      if (cmd !== "list_cash_closes") return null;
+      if (falla) throw { code: "unknown_error", message: MOTIVO };
+      return [corte];
+    });
+    const user = userEvent.setup();
+    render(conProveedores(<CashScreen cash={{ open: false, last: null }} reload={nada} />));
+    await user.click(screen.getByRole("button", { name: /Historial de cortes/ }));
+    const alerta = await screen.findByRole("alert");
+    expect(alerta.textContent).toContain("No se pudo cargar el historial de cortes");
+    expect(alerta.textContent).toContain(MOTIVO);
+    expect(screen.queryByText("Sin cortes registrados")).toBeNull();
+
+    falla = false;
+    await user.click(screen.getByRole("button", { name: "Reintentar" }));
+    expect(await screen.findByText(/Corte cerrado/)).not.toBeNull();
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("sin cortes y sin fallo sí dice que no hay ninguno", async () => {
+    vi.mocked(invoke).mockImplementation(async () => []);
+    const user = userEvent.setup();
+    render(conProveedores(<CashScreen cash={{ open: false, last: null }} reload={nada} />));
+    await user.click(screen.getByRole("button", { name: /Historial de cortes/ }));
+    expect(await screen.findByText("Sin cortes registrados")).not.toBeNull();
+  });
+});
+
+describe("Vender: si falla la búsqueda de un código, se dice por qué", () => {
+  it("el aviso trae el motivo del núcleo y no deja producto en el carrito", async () => {
+    vi.mocked(invoke).mockImplementation(async (cmd: string) => {
+      if (cmd === "matches_by_code") throw { code: "unknown_error", message: MOTIVO };
+      return null;
+    });
+    const user = userEvent.setup();
+    render(conProveedores(<SellScreen products={[]} customers={[]} reload={nada} ticket={{ businessName: "T", footer: "G" }} />));
+    await user.type(await screen.findByLabelText("Buscar producto"), "8431{Enter}");
+    expect(await screen.findByText(`No se pudo buscar el código: ${MOTIVO}`)).not.toBeNull();
+    expect(screen.queryByText("Sin producto para: 8431")).toBeNull();
   });
 });
