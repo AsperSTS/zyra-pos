@@ -95,6 +95,13 @@ export const paymentLabel = (method: string) =>
     mixto: "Pago mixto",
   })[method] || method;
 
+/** Por qué una venta quedó por revisar, dicho como lo entiende el dueño (no la clave del núcleo). */
+export const quarantineReasonLabel = (reason: string) =>
+  ({
+    device_revoked: "Llegó de un equipo dado de baja",
+    hash_chain_broken: "Los datos de ese equipo no coinciden con los anteriores",
+  })[reason] || "Pendiente de revisión";
+
 /** Severidad de un aviso del Panel, con acentos y mayúscula inicial. */
 export const severityLabel = (severity: string) =>
   ({

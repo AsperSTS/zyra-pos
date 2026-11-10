@@ -64,6 +64,9 @@ export function PairModal({
 
   const tab = (id: "show" | "scan", label: string) => (
     <button
+      type="button"
+      role="tab"
+      aria-selected={mode === id}
       onClick={() => {
         setMode(id);
         setError("");
@@ -92,7 +95,7 @@ export function PairModal({
       }
     >
       <div className="space-y-3">
-        <div className="flex gap-2">
+        <div role="tablist" aria-label="Forma de emparejar" className="flex gap-2">
           {tab("show", "Mostrar código")}
           {tab("scan", "Escanear código")}
         </div>
@@ -101,6 +104,8 @@ export function PairModal({
           pairing ? (
             <div className="space-y-3 text-center">
               <div
+                role="img"
+                aria-label="Código QR para emparejar este equipo con otro"
                 className="mx-auto w-fit rounded-2xl bg-white p-3 [&_svg]:h-56 [&_svg]:w-56"
                 dangerouslySetInnerHTML={{ __html: pairing.svg }}
               />
@@ -153,7 +158,7 @@ export function PairModal({
           Ambos equipos deben estar en la misma WiFi. No hace falta internet.
         </div>
         {error && (
-          <div className="rounded-xl border border-danger/30 bg-danger/10 p-3 text-xs text-paper">
+          <div role="alert" className="rounded-xl border border-danger/30 bg-danger/10 p-3 text-xs text-paper">
             {error}
           </div>
         )}

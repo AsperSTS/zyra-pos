@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { Check, ShieldAlert, X } from "lucide-react";
 import { api, type QuarantineItem } from "../../api";
-import { dateTime } from "../../lib/format";
+import { dateTime, quarantineReasonLabel } from "../../lib/format";
 import { Badge, Button, Modal, Spinner, useToast } from "../../components/ui";
 
 interface QuarantineModalProps {
@@ -22,6 +22,8 @@ export function QuarantineModal({ open, onClose, onResolved }: QuarantineModalPr
   const [loading, setLoading] = useState(true);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [error, setError] = useState("");
+  // Aceptar hace que lo de un equipo dado de baja cuente en el negocio: pide confirmar.
+  const [confirmingId, setConfirmingId] = useState<string | null>(null);
 
   const load = () => {
     setLoading(true);
@@ -38,6 +40,7 @@ export function QuarantineModal({ open, onClose, onResolved }: QuarantineModalPr
 
   const handleResolve = async (quarantineId: string, accept: boolean) => {
     setBusyId(quarantineId);
+    setConfirmingId(null);
     try {
       await api.resolveQuarantine(quarantineId, accept, accept ? "Aprobado por el dueño" : "Rechazado");
       notify(accept ? "Aceptado: ya cuenta en el negocio" : "Descartado");
@@ -71,7 +74,7 @@ export function QuarantineModal({ open, onClose, onResolved }: QuarantineModalPr
 
         {loading ? (
           <div className="py-8 text-center"><Spinner /></div>
-        ) : items.length === 0 ? (
+        ) : items.length === 0 && error ? null : items.length === 0 ? (
           <div className="rounded-xl border border-line p-6 text-center text-xs text-muted">
             No hay nada pendiente por revisar.
           </div>
@@ -88,7 +91,7 @@ export function QuarantineModal({ open, onClose, onResolved }: QuarantineModalPr
                         <span>Equipo: {item.device_name}</span>
                       </div>
                       <div className="mt-0.5 text-[11px] text-muted">
-                        {dateTime(item.quarantined_at)} · {item.reason}
+                        {dateTime(item.quarantined_at)} · {quarantineReasonLabel(item.reason)}
                       </div>
                     </div>
                     <Badge tone={isPending ? "warn" : item.status === "accepted" ? "lime" : "danger"}>
@@ -98,21 +101,37 @@ export function QuarantineModal({ open, onClose, onResolved }: QuarantineModalPr
 
                   {isPending && (
                     <div className="mt-2.5 flex items-center justify-end gap-2 border-t border-line/60 pt-2">
-                      <Button
-                        size="sm"
-                        variant="secondary"
-                        onClick={() => handleResolve(item.quarantine_id, false)}
-                        disabled={busyId === item.quarantine_id}
-                      >
-                        <X size={12} /> Descartar
-                      </Button>
-                      <Button
-                        size="sm"
-                        onClick={() => handleResolve(item.quarantine_id, true)}
-                        disabled={busyId === item.quarantine_id}
-                      >
-                        <Check size={12} /> Aceptar
-                      </Button>
+                      {confirmingId === item.quarantine_id ? (
+                        <>
+                          <p className="mr-auto text-[11px] text-warn">Lo de este equipo ya contará en el negocio. ¿Seguro?</p>
+                          <Button size="sm" variant="secondary" onClick={() => setConfirmingId(null)}>
+                            No aceptar
+                          </Button>
+                          <Button size="sm" onClick={() => handleResolve(item.quarantine_id, true)} disabled={busyId === item.quarantine_id}>
+                            Confirmar y aceptar
+                          </Button>
+                        </>
+                      ) : (
+                        <>
+                          <Button
+                            size="sm"
+                            variant="secondary"
+                            aria-label={`Descartar lo de ${item.device_name}`}
+                            onClick={() => handleResolve(item.quarantine_id, false)}
+                            disabled={busyId === item.quarantine_id}
+                          >
+                            <X size={12} /> Descartar
+                          </Button>
+                          <Button
+                            size="sm"
+                            aria-label={`Aceptar lo de ${item.device_name}`}
+                            onClick={() => setConfirmingId(item.quarantine_id)}
+                            disabled={busyId === item.quarantine_id}
+                          >
+                            <Check size={12} /> Aceptar
+                          </Button>
+                        </>
+                      )}
                     </div>
                   )}
                 </div>
