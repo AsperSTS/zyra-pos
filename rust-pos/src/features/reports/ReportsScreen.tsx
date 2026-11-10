@@ -3,7 +3,7 @@ import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { RowSkeletons, StatSkeletons } from "../../components/Skeleton";
 import { BarChart3, ReceiptText, TrendingUp } from "lucide-react";
 import { api } from "../../api";
-import { countLabel, dateTime, dayEnd, dayStart, daysAgo, money, monthStart } from "../../lib/format";
+import { countLabel, dateTime, dayEnd, dayStart, daysAgo, money, monthStart, paymentLabel } from "../../lib/format";
 import type { Customer, Report, SaleDetail, SaleSummary } from "../../bindings";
 import { Receipt } from "../receipt";
 import { SalesChartSvg } from "./SalesChartSvg";
@@ -164,7 +164,7 @@ export function ReportsScreen({
                       </div>
                       <div className="text-right">
                         <div className="text-sm font-bold tabular-nums">{money(sale.total_cents)}</div>
-                        <div className="text-[10px] uppercase text-muted">{sale.payment_method}</div>
+                        <div className="text-[10px] uppercase text-muted">{paymentLabel(sale.payment_method)}</div>
                       </div>
                     </button>
                   ))}

@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { api, type RefundRow } from "../../api";
-import { dateTime, money } from "../../lib/format";
+import { dateTime, money, paymentLabel } from "../../lib/format";
 import { Button, Modal, Spinner } from "../../components/ui";
 
 interface RefundsListModalProps {
@@ -64,7 +64,7 @@ export function RefundsListModal({ open, onClose }: RefundsListModalProps) {
                       -{money(ref.amountCents)}
                     </div>
                     <div className="text-[10px] text-muted uppercase">
-                      {ref.method || "Efectivo"}
+                      {paymentLabel(ref.method || "efectivo")}
                     </div>
                   </div>
                 </div>

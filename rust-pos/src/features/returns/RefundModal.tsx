@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { AlertCircle } from "lucide-react";
 import { api, type SaleForReturn } from "../../api";
-import { money, parseQty, qty } from "../../lib/format";
+import { money, parseQty, paymentLabel, qty } from "../../lib/format";
 import { Button, Field, Input, Modal, Select, Spinner, useToast } from "../../components/ui";
 
 interface RefundModalProps {
@@ -137,7 +137,7 @@ export function RefundModal({ open, saleId, onClose, onSaved }: RefundModalProps
               </div>
               <div className="mt-1 flex justify-between">
                 <span className="text-muted">Método de pago original:</span>
-                <span className="font-semibold uppercase">{sale.payment_method}</span>
+                <span className="font-semibold">{paymentLabel(sale.payment_method)}</span>
               </div>
             </div>
 

@@ -91,6 +91,8 @@ export const paymentLabel = (method: string) =>
     tarjeta: "Tarjeta",
     transferencia: "Transferencia",
     fiado: "Fiado",
+    anticipo: "Anticipo",
+    mixto: "Pago mixto",
   })[method] || method;
 
 /** Nombre en español del rol que manda el núcleo (`Role::as_str`). */

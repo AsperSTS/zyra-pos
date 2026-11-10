@@ -49,6 +49,13 @@ describe("formato de datos", () => {
     expect(paymentLabel("tarjeta")).toBe("Tarjeta");
   });
 
+  it("traduce también el pago mixto y el anticipo, y deja pasar uno desconocido", () => {
+    expect(paymentLabel("mixto")).toBe("Pago mixto");
+    expect(paymentLabel("anticipo")).toBe("Anticipo");
+    expect(paymentLabel("transferencia")).toBe("Transferencia");
+    expect(paymentLabel("vale")).toBe("vale");
+  });
+
   it("extrae las iniciales de un nombre", () => {
     expect(initials("Juan Perez")).toBe("JP");
   });

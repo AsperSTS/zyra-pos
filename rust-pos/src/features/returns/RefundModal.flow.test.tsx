@@ -130,3 +130,38 @@ describe("Devolución de mercancía: flujo completo", () => {
     expect(resultado.violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(" ")).join(" | ")}`)).toEqual([]);
   });
 });
+
+describe("Historial de devoluciones", () => {
+  it("lista cada devolución con la forma de pago en español y sin símbolos técnicos", async () => {
+    const { RefundsListModal } = await import("./RefundsListModal");
+    vi.mocked(invoke).mockImplementation(async (cmd: string) =>
+      cmd === "list_refunds"
+        ? [
+            { refundId: "R1", saleId: "S1", folio: "AB12-00007", createdAt: 1_799_928_000_000, amountCents: 2_200, method: "efectivo", note: "" },
+            { refundId: "R2", saleId: "S2", folio: "", createdAt: 1_799_928_100_000, amountCents: 5_000, method: "mixto", note: "Botella rota" },
+          ]
+        : null,
+    );
+    render(<RefundsListModal open onClose={() => undefined} />);
+    expect(await screen.findByText("Ticket AB12-00007")).not.toBeNull();
+    expect(screen.getByText("-$22.00")).not.toBeNull();
+    expect(screen.getByText("Efectivo")).not.toBeNull();
+    expect(screen.getByText("Pago mixto")).not.toBeNull();
+    expect(screen.getByText("Ticket S2")).not.toBeNull();
+    const resultado = await axe.run(document.body, { rules: { "color-contrast": { enabled: false }, region: { enabled: false } } });
+    expect(resultado.violations.map((v) => v.id)).toEqual([]);
+  });
+
+  it("sin devoluciones lo dice, y si falla la carga muestra el motivo", async () => {
+    const { RefundsListModal } = await import("./RefundsListModal");
+    vi.mocked(invoke).mockImplementation(async () => []);
+    const vista = render(<RefundsListModal open onClose={() => undefined} />);
+    expect(await screen.findByText("No hay devoluciones registradas.")).not.toBeNull();
+    vista.unmount();
+    vi.mocked(invoke).mockImplementation(async () => {
+      throw { code: "unknown_error", message: "No hay permiso para ver devoluciones." };
+    });
+    render(<RefundsListModal open onClose={() => undefined} />);
+    expect(await screen.findByText("No hay permiso para ver devoluciones.")).not.toBeNull();
+  });
+});
