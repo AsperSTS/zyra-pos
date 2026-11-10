@@ -31,15 +31,28 @@ pub fn get_available_stock(conn: &Connection, product_id: &str) -> Result<i64> {
     Ok(stock - reserved)
 }
 
-pub fn get_price_info(conn: &Connection, product_id: &str) -> Result<Value> {
-    let mut base_stmt = conn.prepare("SELECT price_cents FROM products WHERE id = ?1")?;
-    let mut base_rows = base_stmt.query_map(params![product_id], |r| r.get::<_, i64>(0))?;
-    let base_price = match base_rows.next() {
-        Some(p) => p?,
-        None => return Err(Error::msg("Producto no encontrado")),
-    };
+/// Cambio de precio programado para un producto (R13, R16).
+struct Schedule {
+    price_cents: i64,
+    /// Stock (milésimas) a partir del cual entra el precio nuevo.
+    threshold_milli: i64,
+    mode: String,
+    created_at: i64,
+    hlc: String,
+}
 
-    let mut sched_stmt = conn.prepare(
+fn base_price_of(conn: &Connection, product_id: &str) -> Result<i64> {
+    let mut stmt = conn.prepare("SELECT price_cents FROM products WHERE id = ?1")?;
+    let mut rows = stmt.query_map(params![product_id], |r| r.get::<_, i64>(0))?;
+    match rows.next() {
+        Some(price) => Ok(price?),
+        None => Err(Error::msg("Producto no encontrado")),
+    }
+}
+
+/// Programaciones vigentes del producto (no canceladas), de la más vieja a la más nueva.
+fn pending_schedules(conn: &Connection, product_id: &str) -> Result<Vec<Schedule>> {
+    let mut stmt = conn.prepare(
         "SELECT ps.schedule_id, ps.scheduled_price_cents, ps.effective_at, ps.apply_mode, ps.created_at,
                 COALESCE(e.hlc, '')
          FROM price_schedules ps
@@ -53,101 +66,98 @@ pub fn get_price_info(conn: &Connection, product_id: &str) -> Result<Value> {
            )
          ORDER BY COALESCE(e.hlc, printf('%020d', ps.created_at)) ASC",
     )?;
-    let schedules = sched_stmt.query_map(params![product_id], |r| {
-        Ok((
-            r.get::<_, String>(0)?,
-            r.get::<_, i64>(1)?,
-            r.get::<_, i64>(2)?,
-            r.get::<_, String>(3)?,
-            r.get::<_, i64>(4)?,
-            r.get::<_, String>(5)?,
-        ))
+    let rows = stmt.query_map(params![product_id], |r| {
+        Ok(Schedule {
+            price_cents: r.get(1)?,
+            threshold_milli: r.get(2)?,
+            mode: r.get(3)?,
+            created_at: r.get(4)?,
+            hlc: r.get(5)?,
+        })
     })?;
+    Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
+}
 
-    let mut current_price = base_price;
-    let mut has_pending = false;
-    let mut next_price = None;
-    let mut next_stock = None;
+/// R13: ¿hubo un cambio de precio posterior a la programación? (por HLC o, sin él, por fecha).
+fn has_later_price_change(conn: &Connection, product_id: &str, s: &Schedule) -> Result<bool> {
+    Ok(conn.query_row(
+        "SELECT EXISTS(
+            SELECT 1 FROM price_changes pc
+            LEFT JOIN events e ON e.id = pc.id
+            WHERE pc.product_id = ?1
+              AND (
+                  (e.hlc IS NOT NULL AND e.hlc != '' AND ?2 != '' AND e.hlc > ?2)
+                  OR pc.created_at > ?3
+              )
+        )",
+        params![product_id, s.hlc, s.created_at],
+        |r| r.get(0),
+    )?)
+}
 
-    for s in schedules {
-        let (_sid, scheduled_price, threshold, mode, created_at, sched_hlc) = s?;
-        if mode == "NEW_ONLY" {
-            // R13: Verificar si hubo cambio de precio posterior usando HLC
-            let later_change: bool = conn.query_row(
-                "SELECT EXISTS(
-                    SELECT 1 FROM price_changes pc
-                    LEFT JOIN events e ON e.id = pc.id
-                    WHERE pc.product_id = ?1
-                      AND (
-                          (e.hlc IS NOT NULL AND e.hlc != '' AND ?2 != '' AND e.hlc > ?2)
-                          OR pc.created_at > ?3
-                      )
-                )",
-                params![product_id, sched_hlc, created_at],
-                |r| r.get(0),
-            )?;
-            if later_change {
-                continue;
-            }
+/// R13: el precio nuevo entra cuando el stock acumulado, contando los movimientos desde la
+/// programación, baja a `threshold_milli` o menos.
+fn stock_reaches_threshold(conn: &Connection, product_id: &str, s: &Schedule) -> Result<bool> {
+    let at_schedule: i64 = conn.query_row(
+        "SELECT COALESCE(SUM(sm.delta_milli), 0)
+         FROM stock_moves sm
+         LEFT JOIN events e ON e.id = sm.id
+         WHERE sm.product_id = ?1
+           AND (
+               (e.hlc IS NOT NULL AND e.hlc != '' AND ?2 != '' AND e.hlc <= ?2)
+               OR sm.created_at <= ?3
+           )",
+        params![product_id, s.hlc, s.created_at],
+        |r| r.get(0),
+    )?;
+    let mut running = at_schedule;
+    if running <= s.threshold_milli {
+        return Ok(true);
+    }
+    let mut stmt = conn.prepare(
+        "SELECT sm.delta_milli
+         FROM stock_moves sm
+         LEFT JOIN events e ON e.id = sm.id
+         WHERE sm.product_id = ?1
+           AND (
+               (e.hlc IS NOT NULL AND e.hlc != '' AND ?2 != '' AND e.hlc > ?2)
+               OR sm.created_at > ?3
+           )
+         ORDER BY COALESCE(e.hlc, printf('%020d', sm.created_at)) ASC",
+    )?;
+    let moves = stmt.query_map(params![product_id, s.hlc, s.created_at], |r| {
+        r.get::<_, i64>(0)
+    })?;
+    for delta in moves {
+        running += delta?;
+        if running <= s.threshold_milli {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
 
-            // R13: el precio nuevo entra cuando el stock acumulado baja a stock_before (threshold) o menos
-            // Filtrar y ordenar stock_moves por hlc > schedule.hlc
-            let stock_at_sched: i64 = conn.query_row(
-                "SELECT COALESCE(SUM(sm.delta_milli), 0)
-                 FROM stock_moves sm
-                 LEFT JOIN events e ON e.id = sm.id
-                 WHERE sm.product_id = ?1
-                   AND (
-                       (e.hlc IS NOT NULL AND e.hlc != '' AND ?2 != '' AND e.hlc <= ?2)
-                       OR sm.created_at <= ?3
-                   )",
-                params![product_id, sched_hlc, created_at],
-                |r| r.get(0),
-            )?;
+/// Precio vigente de un producto y, si lo hay, el precio programado que aún espera su stock.
+pub fn get_price_info(conn: &Connection, product_id: &str) -> Result<Value> {
+    let mut current_price = base_price_of(conn, product_id)?;
+    let mut next: Option<(i64, i64)> = None;
 
-            let mut running = stock_at_sched;
-            let mut activated = running <= threshold;
-
-            if !activated {
-                let mut moves_stmt = conn.prepare(
-                    "SELECT sm.delta_milli
-                     FROM stock_moves sm
-                     LEFT JOIN events e ON e.id = sm.id
-                     WHERE sm.product_id = ?1
-                       AND (
-                           (e.hlc IS NOT NULL AND e.hlc != '' AND ?2 != '' AND e.hlc > ?2)
-                           OR sm.created_at > ?3
-                       )
-                     ORDER BY COALESCE(e.hlc, printf('%020d', sm.created_at)) ASC",
-                )?;
-                let moves = moves_stmt
-                    .query_map(params![product_id, sched_hlc, created_at], |r| {
-                        r.get::<_, i64>(0)
-                    })?;
-                for m in moves {
-                    running += m?;
-                    if running <= threshold {
-                        activated = true;
-                        break;
-                    }
-                }
-            }
-
-            if activated {
-                current_price = scheduled_price;
-            } else {
-                has_pending = true;
-                next_price = Some(scheduled_price);
-                next_stock = Some(threshold);
-            }
+    for s in pending_schedules(conn, product_id)? {
+        if s.mode != "NEW_ONLY" || has_later_price_change(conn, product_id, &s)? {
+            continue;
+        }
+        if stock_reaches_threshold(conn, product_id, &s)? {
+            current_price = s.price_cents;
+        } else {
+            next = Some((s.price_cents, s.threshold_milli));
         }
     }
 
     Ok(json!({
         "current_price_cents": current_price,
-        "has_pending_price": has_pending,
-        "next_price_cents": next_price,
-        "next_price_at_stock_milli": next_stock,
+        "has_pending_price": next.is_some(),
+        "next_price_cents": next.map(|(price, _)| price),
+        "next_price_at_stock_milli": next.map(|(_, stock)| stock),
     }))
 }
 
