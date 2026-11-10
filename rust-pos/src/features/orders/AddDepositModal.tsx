@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { api, type OrderDetail } from "../../api";
-import { Button, Input, Modal, Select, useToast } from "../../components/ui";
+import { Button, Input, Modal, Select, useToast, Field } from "../../components/ui";
 import { money, parseMoney } from "../../lib/format";
 
 export function AddDepositModal({
@@ -89,34 +89,31 @@ export function AddDepositModal({
 
         {/* Monto y Método */}
         <div className="grid grid-cols-2 gap-3">
-          <div>
-            <label className="mb-1 block text-xs font-medium text-muted">Monto del abono</label>
-            <Input
+          <Field label="Monto del abono">
+              <Input
               placeholder="$0.00"
               value={amountText}
               onChange={(e) => setAmountText(e.target.value)}
               autoFocus
             />
-          </div>
-          <div>
-            <label className="mb-1 block text-xs font-medium text-muted">Forma de pago</label>
-            <Select value={method} onChange={(e) => setMethod(e.target.value)}>
+            </Field>
+          <Field label="Forma de pago">
+              <Select value={method} onChange={(e) => setMethod(e.target.value)}>
               <option value="efectivo">Efectivo</option>
               <option value="tarjeta">Tarjeta</option>
               <option value="transferencia">Transferencia</option>
             </Select>
-          </div>
+            </Field>
         </div>
 
         {/* Nota */}
-        <div>
-          <label className="mb-1 block text-xs font-medium text-muted">Nota / Referencia</label>
-          <Input
+        <Field label="Nota / Referencia">
+              <Input
             placeholder="Opcional (folio de transferencia, etc.)..."
             value={note}
             onChange={(e) => setNote(e.target.value)}
           />
-        </div>
+            </Field>
       </div>
     </Modal>
   );

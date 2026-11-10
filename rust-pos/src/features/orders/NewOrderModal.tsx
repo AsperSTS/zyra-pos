@@ -2,7 +2,7 @@ import { useState } from "react";
 import { Plus, Trash2 } from "lucide-react";
 import { api } from "../../api";
 import type { Customer, Product } from "../../bindings";
-import { Button, Input, Modal, Select, useToast } from "../../components/ui";
+import { Button, Field, Input, Modal, Select, useToast } from "../../components/ui";
 import { money, parseMoney, parseQty, qty } from "../../lib/format";
 
 type OrderKind = "layaway" | "special_order";
@@ -203,8 +203,7 @@ export function NewOrderModal({
         </div>
 
         {/* Cliente */}
-        <div>
-          <label className="mb-1 block text-xs font-medium text-muted">Cliente</label>
+        <Field label="Cliente">
           <Select value={customerId} onChange={(e) => setCustomerId(e.target.value)}>
             <option value="">-- Seleccionar cliente --</option>
             {customers.map((c) => (
@@ -213,7 +212,7 @@ export function NewOrderModal({
               </option>
             ))}
           </Select>
-        </div>
+        </Field>
 
         {/* Agregar Artículos */}
         <div className="rounded-xl border border-line bg-card/50 p-3">
@@ -224,6 +223,7 @@ export function NewOrderModal({
             <div className="flex flex-wrap items-center gap-2">
               <div className="flex-1 min-w-[200px]">
                 <Select
+                  aria-label="Producto a apartar"
                   value={selectedProductId}
                   onChange={(e) => setSelectedProductId(e.target.value)}
                 >
@@ -241,6 +241,7 @@ export function NewOrderModal({
               <div className="w-24">
                 <Input
                   type="text"
+                  aria-label="Cantidad a apartar"
                   placeholder="Cantidad"
                   value={customQtyText}
                   onChange={(e) => setCustomQtyText(e.target.value)}
@@ -254,6 +255,7 @@ export function NewOrderModal({
             <div className="flex flex-wrap items-center gap-2">
               <div className="flex-1 min-w-[180px]">
                 <Input
+                  aria-label="Descripción del artículo"
                   placeholder="Descripción del artículo..."
                   value={customName}
                   onChange={(e) => setCustomName(e.target.value)}
@@ -261,6 +263,7 @@ export function NewOrderModal({
               </div>
               <div className="w-20">
                 <Input
+                  aria-label="Cantidad del encargo"
                   placeholder="Cant."
                   value={customQtyText}
                   onChange={(e) => setCustomQtyText(e.target.value)}
@@ -268,6 +271,7 @@ export function NewOrderModal({
               </div>
               <div className="w-28">
                 <Input
+                  aria-label="Precio unitario del encargo ($)"
                   placeholder="Precio $"
                   value={customPriceText}
                   onChange={(e) => setCustomPriceText(e.target.value)}
@@ -310,7 +314,7 @@ export function NewOrderModal({
                         <button
                           type="button"
                           onClick={() => handleRemoveItem(idx)}
-                          aria-label="Quitar renglón"
+                          aria-label={`Quitar ${item.name}`}
                           className="text-muted hover:text-danger"
                         >
                           <Trash2 size={14} />
@@ -327,17 +331,17 @@ export function NewOrderModal({
         {/* Anticipo y Fecha */}
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <div>
-            <label className="mb-1 block text-xs font-medium text-muted">
-              Anticipo inicial (opcional, $0 permitido)
-            </label>
-            <div className="flex gap-2">
+            <Field label="Anticipo inicial (opcional, $0 permitido)">
               <Input
                 placeholder="$0.00"
                 value={depositText}
                 onChange={(e) => setDepositText(e.target.value)}
               />
+            </Field>
+            <div className="mt-2 flex gap-2">
               {depositCents > 0 && (
                 <Select
+                  aria-label="Forma de pago del anticipo"
                   value={depositMethod}
                   onChange={(e) => setDepositMethod(e.target.value)}
                   className="w-36 shrink-0"
@@ -349,27 +353,23 @@ export function NewOrderModal({
               )}
             </div>
           </div>
-          <div>
-            <label className="mb-1 block text-xs font-medium text-muted">
-              Fecha de entrega pactada
-            </label>
+          <Field label="Fecha de entrega pactada">
             <Input
               type="date"
               value={dueDateStr}
               onChange={(e) => setDueDateStr(e.target.value)}
             />
-          </div>
+          </Field>
         </div>
 
         {/* Notas */}
-        <div>
-          <label className="mb-1 block text-xs font-medium text-muted">Notas / Instrucciones</label>
+        <Field label="Notas / Instrucciones">
           <Input
             placeholder="Color, medidas, requerimientos especiales..."
             value={note}
             onChange={(e) => setNote(e.target.value)}
           />
-        </div>
+        </Field>
       </div>
     </Modal>
   );

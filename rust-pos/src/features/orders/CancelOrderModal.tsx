@@ -75,10 +75,10 @@ export function CancelOrderModal({
 
         {/* Destino del Anticipo */}
         {dep > 0 && (
-          <div className="space-y-2">
-            <label className="block text-xs font-semibold text-paper">
+          <div className="space-y-2" role="radiogroup" aria-labelledby="destino-anticipo">
+            <div id="destino-anticipo" className="block text-xs font-semibold text-paper">
               Destino del anticipo de {money(dep)}:
-            </label>
+            </div>
             <div className="grid grid-cols-1 gap-2">
               <label
                 className={`flex items-start gap-3 rounded-xl border p-3 cursor-pointer transition-colors ${
@@ -133,15 +133,18 @@ export function CancelOrderModal({
 
         {/* Motivo */}
         <div>
-          <label className="mb-1 block text-xs font-medium text-muted">
-            Motivo de cancelación <span className="text-danger">*</span>
+          <label className="block">
+            <span className="mb-1 block text-xs font-medium text-muted">
+              Motivo de cancelación <span className="text-danger" aria-hidden="true">*</span>
+            </span>
+            <Input
+              placeholder="Cliente desistió, cambio de planes, etc."
+              value={reason}
+              onChange={(e) => setReason(e.target.value)}
+              aria-required="true"
+              autoFocus
+            />
           </label>
-          <Input
-            placeholder="Cliente desistió, cambio de planes, etc."
-            value={reason}
-            onChange={(e) => setReason(e.target.value)}
-            autoFocus
-          />
         </div>
       </div>
     </Modal>

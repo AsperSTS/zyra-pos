@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { api, type OrderDetail, type OrderItem } from "../../api";
-import { Button, Input, Modal, Select, useToast } from "../../components/ui";
+import { Button, Input, Modal, Select, useToast, Field } from "../../components/ui";
 import { money, parseMoney } from "../../lib/format";
 
 export function DeliverOrderModal({
@@ -112,32 +112,26 @@ export function DeliverOrderModal({
         {/* Forma de pago si hay saldo */}
         {remCents > 0 ? (
           <div className="space-y-3">
-            <div>
-              <label className="mb-1 block text-xs font-medium text-muted">
-                Forma de pago del saldo restante
-              </label>
+            <Field label="Forma de pago del saldo restante">
               <Select value={method} onChange={(e) => setMethod(e.target.value)}>
                 <option value="efectivo">Efectivo</option>
                 <option value="tarjeta">Tarjeta de débito/crédito</option>
                 <option value="transferencia">Transferencia electrónica</option>
               </Select>
-            </div>
+            </Field>
 
             {method === "efectivo" && (
               <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="mb-1 block text-xs font-medium text-muted">
-                    Efectivo recibido
-                  </label>
-                  <Input
+                <Field label="Efectivo recibido">
+              <Input
                     placeholder={money(remCents)}
                     value={cashReceivedText}
                     onChange={(e) => setCashReceivedText(e.target.value)}
                     autoFocus
                   />
-                </div>
+            </Field>
                 <div>
-                  <label className="mb-1 block text-xs font-medium text-muted">Cambio</label>
+                  <span className="mb-1 block text-xs font-medium text-muted">Cambio</span>
                   <div className="flex h-11 items-center px-3 rounded-xl border border-line bg-card font-bold text-lime text-sm">
                     {money(changeCents)}
                   </div>
@@ -152,14 +146,13 @@ export function DeliverOrderModal({
         )}
 
         {/* Nota */}
-        <div>
-          <label className="mb-1 block text-xs font-medium text-muted">Nota de entrega</label>
-          <Input
+        <Field label="Nota de entrega">
+              <Input
             placeholder="Comentarios adicionales al entregar..."
             value={note}
             onChange={(e) => setNote(e.target.value)}
           />
-        </div>
+            </Field>
       </div>
     </Modal>
   );
