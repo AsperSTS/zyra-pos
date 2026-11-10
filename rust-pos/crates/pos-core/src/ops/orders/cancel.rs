@@ -16,6 +16,85 @@ use crate::store::Store;
 
 use super::check_device;
 
+/// El pedido se cancela y el anticipo se devuelve en efectivo (sale de la caja abierta, si hay).
+fn cancel_refunding_cash(
+    order: &OrderDetail,
+    reason: String,
+    session_id: Option<&str>,
+    now: i64,
+) -> Result<Vec<NewEvent>> {
+    let dep = order.deposit_cents;
+    let mut batch = vec![NewEvent {
+        kind: EventKind::OrderCancelled.into(),
+        payload: serde_json::to_value(&OrderCancelledPayload {
+            order_id: order.id.clone(),
+            cancelled_at: now,
+            reason,
+            refund_amount_cents: Cents(dep),
+        })?,
+    }];
+    if let (true, Some(sid)) = (dep > 0, session_id) {
+        batch.push(NewEvent {
+            kind: EventKind::CashMoved.into(),
+            payload: serde_json::to_value(CashMovedPayload {
+                move_id: format!("cm_{}", Uuid::now_v7()),
+                session_id: sid.to_string(),
+                kind: CASH_MOVE_OUT.to_string(),
+                amount_cents: Cents(dep),
+                reason: format!("Devolución anticipo pedido {}", order.id),
+                authorized_by: None,
+            })?,
+        });
+    }
+    Ok(batch)
+}
+
+/// El pedido se cancela y el anticipo queda como saldo a favor del cliente (un crédito ya abonado).
+fn cancel_leaving_credit(order: &OrderDetail, reason: String, now: i64) -> Result<Vec<NewEvent>> {
+    let dep = order.deposit_cents;
+    let mut batch = vec![NewEvent {
+        kind: EventKind::OrderCancelled.into(),
+        payload: serde_json::to_value(&OrderCancelledPayload {
+            order_id: order.id.clone(),
+            cancelled_at: now,
+            reason: format!("{} (saldo a favor)", reason),
+            refund_amount_cents: Cents(0),
+        })?,
+    }];
+    if dep > 0 {
+        let credit_id = Uuid::now_v7().to_string();
+        batch.push(NewEvent {
+            kind: EventKind::CreditOpened.into(),
+            payload: serde_json::to_value(CreditOpenedPayload {
+                credit_id: credit_id.clone(),
+                customer_id: order.customer_id.clone(),
+                sale_id: None,
+                term_type: "flexible".to_string(),
+                principal_cents: Cents(0),
+                down_payment_cents: Cents(dep),
+                installments_count: 1,
+                frequency: "quincenal".to_string(),
+                item_description: format!("Saldo a favor por cancelación pedido {}", order.id),
+                notes: reason.to_string(),
+                installments: Vec::new(),
+            })?,
+        });
+        batch.push(NewEvent {
+            kind: EventKind::CreditPayment.into(),
+            payload: serde_json::to_value(CreditPaymentPayload {
+                payment_id: Uuid::now_v7().to_string(),
+                credit_id,
+                customer_id: order.customer_id.clone(),
+                amount_cents: Cents(dep),
+                cash_session_id: None,
+                method: "anticipo".to_string(),
+                note: format!("Abono saldo a favor cancelación pedido {}", order.id),
+            })?,
+        });
+    }
+    Ok(batch)
+}
+
 fn build_cancel_events(
     order: &OrderDetail,
     refund_cash: bool,
@@ -23,77 +102,11 @@ fn build_cancel_events(
     session_id: Option<&str>,
     now: i64,
 ) -> Result<Vec<NewEvent>> {
-    let dep = order.deposit_cents;
-    let mut batch = Vec::new();
-
     if refund_cash {
-        batch.push(NewEvent {
-            kind: EventKind::OrderCancelled.into(),
-            payload: serde_json::to_value(&OrderCancelledPayload {
-                order_id: order.id.clone(),
-                cancelled_at: now,
-                reason,
-                refund_amount_cents: Cents(dep),
-            })?,
-        });
-        if dep > 0 {
-            if let Some(sid) = session_id {
-                batch.push(NewEvent {
-                    kind: EventKind::CashMoved.into(),
-                    payload: serde_json::to_value(CashMovedPayload {
-                        move_id: format!("cm_{}", Uuid::now_v7()),
-                        session_id: sid.to_string(),
-                        kind: CASH_MOVE_OUT.to_string(),
-                        amount_cents: Cents(dep),
-                        reason: format!("Devolución anticipo pedido {}", order.id),
-                        authorized_by: None,
-                    })?,
-                });
-            }
-        }
+        cancel_refunding_cash(order, reason, session_id, now)
     } else {
-        batch.push(NewEvent {
-            kind: EventKind::OrderCancelled.into(),
-            payload: serde_json::to_value(&OrderCancelledPayload {
-                order_id: order.id.clone(),
-                cancelled_at: now,
-                reason: format!("{} (saldo a favor)", reason),
-                refund_amount_cents: Cents(0),
-            })?,
-        });
-        if dep > 0 {
-            let credit_id = Uuid::now_v7().to_string();
-            batch.push(NewEvent {
-                kind: EventKind::CreditOpened.into(),
-                payload: serde_json::to_value(CreditOpenedPayload {
-                    credit_id: credit_id.clone(),
-                    customer_id: order.customer_id.clone(),
-                    sale_id: None,
-                    term_type: "flexible".to_string(),
-                    principal_cents: Cents(0),
-                    down_payment_cents: Cents(dep),
-                    installments_count: 1,
-                    frequency: "quincenal".to_string(),
-                    item_description: format!("Saldo a favor por cancelación pedido {}", order.id),
-                    notes: reason.to_string(),
-                    installments: Vec::new(),
-                })?,
-            });
-            batch.push(NewEvent {
-                kind: EventKind::CreditPayment.into(),
-                payload: serde_json::to_value(CreditPaymentPayload {
-                    payment_id: Uuid::now_v7().to_string(),
-                    credit_id,
-                    customer_id: order.customer_id.clone(),
-                    amount_cents: Cents(dep),
-                    cash_session_id: None,
-                    method: "anticipo".to_string(),
-                    note: format!("Abono saldo a favor cancelación pedido {}", order.id),
-                })?,
-            });
-        }
+        cancel_leaving_credit(order, reason, now)
     }
-    Ok(batch)
 }
 
 pub fn cancel_order(actor: &Actor, store: &mut Store, input: CancelOrderInput) -> Result<()> {
