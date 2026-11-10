@@ -226,14 +226,23 @@ export function ProductModal({ open, onClose, product, onSaved }: ProductModalPr
             <div className="text-xs font-semibold text-muted">Códigos de barra alternos</div>
             <div className="mt-1.5 flex gap-1.5">
               <Input value={newAltCode} onChange={(e) => setNewAltCode(e.target.value)} placeholder="Código alterno" onKeyDown={(e) => e.key === "Enter" && (e.preventDefault(), handleAddAltCode())} />
-              <Button size="sm" variant="secondary" onClick={handleAddAltCode}><Plus size={14} /></Button>
+              <Button size="sm" variant="secondary" onClick={handleAddAltCode} aria-label="Agregar código alterno" title="Agregar código alterno">
+                <Plus size={14} />
+              </Button>
             </div>
             {altCodes.length > 0 && (
               <div className="mt-2 flex flex-wrap gap-1.5">
                 {altCodes.map((code, idx) => (
                   <span key={idx} className="inline-flex items-center gap-1 rounded-md border border-line bg-card px-2 py-0.5 text-xs font-mono">
                     {code}
-                    <button type="button" onClick={() => setAltCodes(altCodes.filter((_, i) => i !== idx))} className="text-muted hover:text-danger"><X size={12} /></button>
+                    <button
+                      type="button"
+                      onClick={() => setAltCodes(altCodes.filter((_, i) => i !== idx))}
+                      aria-label={`Quitar el código `}
+                      className="text-muted hover:text-danger"
+                    >
+                      <X size={12} />
+                    </button>
                   </span>
                 ))}
               </div>

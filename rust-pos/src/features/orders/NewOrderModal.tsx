@@ -310,6 +310,7 @@ export function NewOrderModal({
                         <button
                           type="button"
                           onClick={() => handleRemoveItem(idx)}
+                          aria-label="Quitar renglón"
                           className="text-muted hover:text-danger"
                         >
                           <Trash2 size={14} />
