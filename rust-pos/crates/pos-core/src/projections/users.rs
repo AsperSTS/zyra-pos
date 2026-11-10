@@ -200,6 +200,34 @@ pub fn apply_device_revocation(conn: &Connection, event: &Event) -> Result<()> {
     Ok(())
 }
 
+/// Al aceptar una venta en revisión, proyecta su evento guardado (si aún no está en el log).
+fn apply_quarantined_event(conn: &Connection, quarantine_id: &str) -> Result<()> {
+    let already_in_events: bool = conn
+        .query_row(
+            "SELECT 1 FROM events WHERE id = ?1",
+            params![quarantine_id],
+            |_| Ok(true),
+        )
+        .optional()?
+        .unwrap_or(false);
+    if already_in_events {
+        return Ok(());
+    }
+    let event_json: Option<String> = conn
+        .query_row(
+            "SELECT event_json FROM quarantine WHERE quarantine_id = ?1",
+            params![quarantine_id],
+            |r| r.get(0),
+        )
+        .optional()?;
+    if let Some(json_str) = event_json.filter(|j| !j.is_empty()) {
+        if let Ok(target_event) = serde_json::from_str::<Event>(&json_str) {
+            crate::projections::apply(conn, &target_event)?;
+        }
+    }
+    Ok(())
+}
+
 pub fn apply_quarantine_resolved(conn: &Connection, event: &Event) -> Result<()> {
     let p: crate::events::payloads::DeviceQuarantineResolvedPayload =
         serde_json::from_value(event.payload.clone()).map_err(|e| {
@@ -241,32 +269,7 @@ pub fn apply_quarantine_resolved(conn: &Connection, event: &Event) -> Result<()>
     )?;
 
     if p.action == "apply" {
-        let already_in_events: bool = conn
-            .query_row(
-                "SELECT 1 FROM events WHERE id = ?1",
-                params![p.quarantine_id],
-                |_| Ok(true),
-            )
-            .optional()?
-            .unwrap_or(false);
-
-        if !already_in_events {
-            let event_json: Option<String> = conn
-                .query_row(
-                    "SELECT event_json FROM quarantine WHERE quarantine_id = ?1",
-                    params![p.quarantine_id],
-                    |r| r.get(0),
-                )
-                .optional()?;
-
-            if let Some(json_str) = event_json {
-                if !json_str.is_empty() {
-                    if let Ok(target_event) = serde_json::from_str::<Event>(&json_str) {
-                        crate::projections::apply(conn, &target_event)?;
-                    }
-                }
-            }
-        }
+        apply_quarantined_event(conn, &p.quarantine_id)?;
     }
 
     Ok(())

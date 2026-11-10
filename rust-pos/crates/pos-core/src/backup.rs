@@ -73,77 +73,70 @@ pub fn create_backup(actor: &Actor, store: &Store, backup_dir: &Path) -> Result<
     Ok(target_path)
 }
 
-/// Aplica la retención de respaldos (R73):
-/// Últimos 12 del día actual, 1 por día los últimos 14 días y 1 por semana las últimas 8 semanas.
-pub fn apply_retention_policy(backup_dir: &Path, now: i64) -> Result<()> {
-    let entries = fs::read_dir(backup_dir)?;
+/// Respaldos `pos-<ms>.db` de la carpeta, del más viejo al más nuevo.
+fn list_backups(backup_dir: &Path) -> Result<Vec<(i64, PathBuf)>> {
     let mut backups: Vec<(i64, PathBuf)> = Vec::new();
-
-    for entry in entries.flatten() {
+    for entry in fs::read_dir(backup_dir)?.flatten() {
         let path = entry.path();
-        if path.extension().and_then(|e| e.to_str()) == Some("db") {
-            if let Some(file_stem) = path.file_stem().and_then(|s| s.to_str()) {
-                if let Some(ts_str) = file_stem.strip_prefix("pos-") {
-                    if let Ok(ts) = ts_str.parse::<i64>() {
-                        backups.push((ts, path));
-                    }
-                }
-            }
+        if path.extension().and_then(|e| e.to_str()) != Some("db") {
+            continue;
+        }
+        let stamp = path
+            .file_stem()
+            .and_then(|s| s.to_str())
+            .and_then(|stem| stem.strip_prefix("pos-"))
+            .and_then(|ts| ts.parse::<i64>().ok());
+        if let Some(ts) = stamp {
+            backups.push((ts, path));
         }
     }
-
     backups.sort_by_key(|(ts, _)| *ts);
+    Ok(backups)
+}
+
+/// Cuáles respaldos se conservan (R73), con `backups` ordenados del más viejo al más nuevo:
+/// los 12 más recientes de hoy, el último de cada día de los últimos 14 y el último de cada
+/// semana de las 8 anteriores.
+fn backups_to_keep(backups: &[(i64, PathBuf)], now: i64) -> std::collections::HashSet<PathBuf> {
     let ms_day = 86_400_000i64;
     let ms_week = 7 * ms_day;
-
     let today_start = now - (now % ms_day);
     let fourteen_days_ago = now - 14 * ms_day;
     let eight_weeks_ago = now - 8 * ms_week;
 
-    let mut to_keep = std::collections::HashSet::new();
-
-    // 1. Hasta 12 del día actual (los más recientes)
-    let today_backups: Vec<_> = backups
-        .iter()
-        .filter(|(ts, _)| *ts >= today_start)
-        .collect();
-    for (_, path) in today_backups.iter().rev().take(12) {
-        to_keep.insert((*path).clone());
+    let mut keep = std::collections::HashSet::new();
+    for (ts, path) in backups.iter().rev() {
+        if *ts >= today_start && keep.len() < 12 {
+            keep.insert(path.clone());
+        }
     }
-
-    // 2. Uno por día los últimos 14 días
     let mut day_slots = std::collections::HashMap::new();
-    for (ts, path) in &backups {
-        if *ts >= fourteen_days_ago && *ts < today_start {
-            let day_key = *ts / ms_day;
-            day_slots.insert(day_key, path.clone());
-        }
-    }
-    for path in day_slots.values() {
-        to_keep.insert(path.clone());
-    }
-
-    // 3. Uno por semana las últimas 8 semanas
     let mut week_slots = std::collections::HashMap::new();
-    for (ts, path) in &backups {
+    for (ts, path) in backups {
+        if *ts >= fourteen_days_ago && *ts < today_start {
+            day_slots.insert(*ts / ms_day, path.clone());
+        }
         if *ts >= eight_weeks_ago && *ts < fourteen_days_ago {
-            let week_key = *ts / ms_week;
-            week_slots.insert(week_key, path.clone());
+            week_slots.insert(*ts / ms_week, path.clone());
         }
     }
-    for path in week_slots.values() {
-        to_keep.insert(path.clone());
-    }
+    keep.extend(day_slots.into_values());
+    keep.extend(week_slots.into_values());
+    keep
+}
 
-    // Eliminar los respaldos y manifiestos que no se conservan
+/// Aplica la retención de respaldos (R73):
+/// Últimos 12 del día actual, 1 por día los últimos 14 días y 1 por semana las últimas 8 semanas.
+pub fn apply_retention_policy(backup_dir: &Path, now: i64) -> Result<()> {
+    let backups = list_backups(backup_dir)?;
+    let keep = backups_to_keep(&backups, now);
     for (ts, path) in backups {
-        if !to_keep.contains(&path) {
+        if !keep.contains(&path) {
             let _ = fs::remove_file(&path);
             let manifest = backup_dir.join(format!("pos-{ts}.manifest.json"));
             let _ = fs::remove_file(manifest);
         }
     }
-
     Ok(())
 }
 
