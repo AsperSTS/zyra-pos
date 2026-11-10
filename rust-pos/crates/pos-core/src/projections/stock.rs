@@ -7,28 +7,17 @@ use crate::error::{Error, Result};
 use crate::model::Event;
 use crate::projections::catalog::apply_field_lww;
 
-pub fn apply_stock_move(conn: &Connection, event: &Event) -> Result<()> {
-    let p = &event.payload;
-    let product_id = p
-        .get("product_id")
-        .and_then(Value::as_str)
-        .ok_or_else(|| Error::msg("falta product_id en movimiento de stock"))?;
-
-    let delta_milli = match event.kind.as_str() {
-        "stock.received" => p
-            .get("qty_milli")
+/// Cantidad (con signo) que mueve el evento. Se conserva la lectura tolerante de eventos viejos.
+fn stock_delta(kind: &str, p: &Value) -> Result<i64> {
+    let qty = || {
+        p.get("qty_milli")
             .or_else(|| p.get("delta_milli"))
             .and_then(Value::as_i64)
             .unwrap_or(0)
-            .abs(),
-        "stock.loss" => {
-            let loss = p
-                .get("qty_milli")
-                .or_else(|| p.get("delta_milli"))
-                .and_then(Value::as_i64)
-                .unwrap_or(0);
-            -loss.abs()
-        }
+    };
+    Ok(match kind {
+        "stock.received" => qty().abs(),
+        "stock.loss" => -qty().abs(),
         "stock.counted" => {
             let counted = p.get("counted_milli").and_then(Value::as_i64).unwrap_or(0);
             let prev = p.get("previous_milli").and_then(Value::as_i64).unwrap_or(0);
@@ -38,17 +27,30 @@ pub fn apply_stock_move(conn: &Connection, event: &Event) -> Result<()> {
             .get("delta_milli")
             .and_then(Value::as_i64)
             .ok_or_else(|| Error::msg("falta delta_milli en ajuste de stock"))?,
-    };
+    })
+}
 
+/// Motivo cuando el evento no trae uno.
+fn default_reason(kind: &str) -> &'static str {
+    match kind {
+        "stock.loss" => "merma",
+        "stock.counted" => "conteo",
+        "stock.received" => "recepcion",
+        _ => "ajuste",
+    }
+}
+
+pub fn apply_stock_move(conn: &Connection, event: &Event) -> Result<()> {
+    let p = &event.payload;
+    let product_id = p
+        .get("product_id")
+        .and_then(Value::as_str)
+        .ok_or_else(|| Error::msg("falta product_id en movimiento de stock"))?;
+    let delta_milli = stock_delta(event.kind.as_str(), p)?;
     let reason = p
         .get("reason")
         .and_then(Value::as_str)
-        .unwrap_or(match event.kind.as_str() {
-            "stock.loss" => "merma",
-            "stock.counted" => "conteo",
-            "stock.received" => "recepcion",
-            _ => "ajuste",
-        });
+        .unwrap_or(default_reason(event.kind.as_str()));
 
     let ref_id = p
         .get("ref_id")
