@@ -185,6 +185,32 @@ fn query_customer_name(conn: &Connection, customer_id: Option<&str>) -> Option<S
     })
 }
 
+/// Renglones del ticket: cantidad, precio unitario, promoción y subtotal de cada artículo.
+fn receipt_items(sale: &SaleDetail) -> Vec<ReceiptItem> {
+    sale.items
+        .iter()
+        .map(|it| ReceiptItem {
+            name: it.name.clone(),
+            qty: Milli(it.qty_milli).to_string(),
+            unit_price: Some(Cents(it.unit_price_cents).to_string()),
+            promo_or_discount: it.promo_name.clone(),
+            subtotal: Cents(it.subtotal_cents).to_string(),
+        })
+        .collect()
+}
+
+/// Nombre de la forma de pago como se imprime.
+fn payment_label(method: &str) -> &str {
+    match method {
+        "efectivo" => "Efectivo",
+        "tarjeta" => "Tarjeta",
+        "transferencia" => "Transferencia",
+        "fiado" => "Crédito / Fiado",
+        "mixto" => "Pago mixto",
+        other => other,
+    }
+}
+
 /// Carga los datos de la venta y genera el comprobante térmico listo para imprimir.
 pub fn build_receipt_from_sale(
     conn: &Connection,
@@ -208,26 +234,8 @@ pub fn build_receipt_from_sale(
 
     let customer_name = query_customer_name(conn, sale.customer_id.as_deref());
 
-    let receipt_items = sale
-        .items
-        .iter()
-        .map(|it| ReceiptItem {
-            name: it.name.clone(),
-            qty: Milli(it.qty_milli).to_string(),
-            unit_price: Some(Cents(it.unit_price_cents).to_string()),
-            promo_or_discount: it.promo_name.clone(),
-            subtotal: Cents(it.subtotal_cents).to_string(),
-        })
-        .collect();
-
-    let payment_label = match sale.payment_method.as_str() {
-        "efectivo" => "Efectivo",
-        "tarjeta" => "Tarjeta",
-        "transferencia" => "Transferencia",
-        "fiado" => "Credito / Fiado",
-        "mixto" => "Pago mixto",
-        other => other,
-    };
+    let receipt_items = receipt_items(&sale);
+    let payment_label = payment_label(&sale.payment_method);
 
     let receipt = ReceiptData {
         store_name,
@@ -357,6 +365,13 @@ pub fn print_sale_ticket_job(conn: &Connection, sale_id: &str) -> Result<Printer
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn la_forma_de_pago_se_imprime_en_espanol_con_acento() {
+        assert_eq!(super::payment_label("fiado"), "Crédito / Fiado");
+        assert_eq!(super::payment_label("mixto"), "Pago mixto");
+        assert_eq!(super::payment_label("vale"), "vale");
+    }
+
     use super::*;
 
     #[test]

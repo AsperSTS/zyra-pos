@@ -80,6 +80,43 @@ fn alternate_barcodes(barcodes: Option<Vec<BarcodeInput>>) -> Vec<ProductBarcode
         .collect()
 }
 
+/// Código interno (el escrito, el que ya tenía o uno nuevo) y código de barras (el escrito o el interno).
+fn resolve_codes(
+    store: &Store,
+    internal_code: Option<String>,
+    barcode: Option<String>,
+    existing_code: Option<String>,
+) -> (Option<String>, String) {
+    let internal_code = internal_code
+        .map(|c| c.trim().to_string())
+        .filter(|c| !c.is_empty())
+        .or(existing_code)
+        .or_else(|| text::next_internal_code(&store.conn, &mut rand::rng()).ok());
+    let raw_barcode = barcode
+        .map(|b| text::normalize_barcode(&b))
+        .filter(|b| !b.is_empty())
+        .or_else(|| internal_code.clone())
+        .unwrap_or_default();
+    (internal_code, raw_barcode)
+}
+
+/// Entrada de stock inicial que acompaña al alta del producto.
+fn initial_stock_event(product_id: &str, qty_milli: i64) -> Result<NewEvent> {
+    Ok(NewEvent {
+        kind: EventKind::StockReceived.into(),
+        payload: serde_json::to_value(StockReceivedPayload {
+            move_id: None,
+            product_id: product_id.to_string(),
+            qty_milli: Milli(qty_milli),
+            unit_cost_cents: None,
+            supplier: None,
+            reference: None,
+            note: Some("Stock inicial".to_string()),
+            reason: "inicial".to_string(),
+        })?,
+    })
+}
+
 pub fn upsert_product(actor: &Actor, store: &mut Store, input: ProductInput) -> Result<Value> {
     if input.name.trim().is_empty() {
         return Err(CoreError::msg("El producto necesita un nombre."));
@@ -98,19 +135,12 @@ pub fn upsert_product(actor: &Actor, store: &mut Store, input: ProductInput) -> 
     auth::require(actor, permission, store.clock.now_ms())?;
 
     let id = input.id.unwrap_or_else(|| Uuid::now_v7().to_string());
-    let internal_code = input
-        .internal_code
-        .map(|c| c.trim().to_string())
-        .filter(|c| !c.is_empty())
-        .or(existing.flatten())
-        .or_else(|| text::next_internal_code(&store.conn, &mut rand::rng()).ok());
-
-    let raw_barcode = input
-        .barcode
-        .map(|b| text::normalize_barcode(&b))
-        .filter(|b| !b.is_empty())
-        .or_else(|| internal_code.clone())
-        .unwrap_or_default();
+    let (internal_code, raw_barcode) = resolve_codes(
+        store,
+        input.internal_code,
+        input.barcode,
+        existing.flatten(),
+    );
 
     let product_payload = ProductUpsertProductPayload {
         id: id.clone(),
@@ -137,19 +167,7 @@ pub fn upsert_product(actor: &Actor, store: &mut Store, input: ProductInput) -> 
     }];
     let initial = input.initial_stock_milli.unwrap_or(0);
     if initial > 0 {
-        events.push(NewEvent {
-            kind: EventKind::StockReceived.into(),
-            payload: serde_json::to_value(StockReceivedPayload {
-                move_id: None,
-                product_id: id.clone(),
-                qty_milli: Milli(initial),
-                unit_cost_cents: None,
-                supplier: None,
-                reference: None,
-                note: Some("Stock inicial".to_string()),
-                reason: "inicial".to_string(),
-            })?,
-        });
+        events.push(initial_stock_event(&id, initial)?);
     }
 
     store.emit_batch(Some(&actor.user_id), events)?;
