@@ -453,3 +453,118 @@ fn listar_clientes_sin_fiados_da_saldo_cero_y_no_falla() {
     assert_eq!(lista.len(), 1);
     assert_eq!(lista[0]["balance_cents"], 0);
 }
+
+// R40–R46: el estado de cuenta junta créditos, abonos, préstamos y pagos de cualquier época
+// Usa los préstamos de la época anterior a propósito: el estado de cuenta debe seguir leyéndolos.
+#[test]
+#[allow(deprecated)]
+fn el_estado_de_cuenta_suma_los_seis_tipos_de_movimiento() {
+    use pos_core::ops::loans::{add_loan_payment, add_payment, grant_loan};
+    let actor = actor_owner();
+    let mut store = Store::open_memory("Caja").unwrap();
+    open_cash(&actor, &mut store, 50_000, "Fondo").unwrap();
+    let customer_id = create_test_customer(&actor, &mut store, "Lupita");
+
+    let cred = create_flexible_credit(
+        &actor,
+        &mut store,
+        FlexibleCreditInput {
+            customer_id: customer_id.clone(),
+            amount_cents: 10_000,
+            notes: Some("Despensa".into()),
+        },
+    )
+    .unwrap();
+    let credit_id = cred["creditId"].as_str().unwrap().to_string();
+    add_credit_payment(
+        &actor,
+        &mut store,
+        CreditPaymentInput {
+            credit_id: credit_id.clone(),
+            amount_cents: 4_000,
+            method: Some("efectivo".into()),
+            note: Some("Abono 1".into()),
+        },
+    )
+    .unwrap();
+    let loan = grant_loan(
+        &actor,
+        &mut store,
+        &customer_id,
+        5_000,
+        None,
+        "Préstamo viejo",
+        false,
+    )
+    .unwrap();
+    let loan_id = loan["id"].as_str().unwrap().to_string();
+    add_loan_payment(
+        &actor,
+        &mut store,
+        &loan_id,
+        1_000,
+        "efectivo",
+        "Abono préstamo",
+        false,
+    )
+    .unwrap();
+    add_payment(
+        &actor,
+        &mut store,
+        &customer_id,
+        500,
+        "efectivo",
+        "Pago suelto",
+    )
+    .unwrap();
+
+    let st = customer_statement(&store.conn, &customer_id).unwrap();
+    assert_eq!(st["name"], "Lupita");
+    assert_eq!(st["totalCreditCents"], 15_000); // crédito 10 000 + préstamo 5 000
+    assert_eq!(st["totalPaidCents"], 5_500); // 4 000 + 1 000 + 500
+    assert_eq!(st["totalAdjustmentsCents"], 0);
+    assert_eq!(st["balanceCents"], 9_500);
+
+    let movs = st["movements"].as_array().unwrap();
+    let mut tipos: Vec<&str> = movs.iter().map(|m| m["type"].as_str().unwrap()).collect();
+    tipos.sort_unstable();
+    assert_eq!(
+        tipos,
+        [
+            "credit",
+            "loan",
+            "loan_payment",
+            "payment",
+            "payment_legacy"
+        ]
+    );
+
+    let de = |tipo: &str| movs.iter().find(|m| m["type"] == tipo).unwrap().clone();
+    assert_eq!(de("credit")["amountCents"], 10_000);
+    assert_eq!(de("credit")["termType"], "flexible");
+    assert_eq!(de("payment")["amountCents"], -4_000);
+    assert_eq!(de("payment")["creditId"], credit_id.as_str());
+    assert_eq!(de("loan")["description"], "Préstamo viejo");
+    assert_eq!(de("loan_payment")["amountCents"], -1_000);
+    assert_eq!(de("loan_payment")["loanId"], loan_id.as_str());
+    assert_eq!(de("payment_legacy")["amountCents"], -500);
+    assert_eq!(de("payment_legacy")["note"], "Pago suelto");
+
+    let times: Vec<i64> = movs
+        .iter()
+        .map(|m| m["createdAt"].as_i64().unwrap())
+        .collect();
+    assert!(
+        times.windows(2).all(|w| w[0] <= w[1]),
+        "los movimientos van en orden cronológico"
+    );
+}
+
+#[test]
+fn el_estado_de_cuenta_de_un_cliente_inexistente_da_error_claro() {
+    let store = Store::open_memory("Caja").unwrap();
+    let err = customer_statement(&store.conn, "no-existe")
+        .unwrap_err()
+        .to_string();
+    assert!(err.contains("Cliente no encontrado"), "{err}");
+}
