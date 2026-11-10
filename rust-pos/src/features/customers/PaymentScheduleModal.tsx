@@ -64,7 +64,11 @@ export function PaymentScheduleModal({
       setError("Indica un monto mayor a cero.");
       return;
     }
-    const days = parseInt(newDays, 10) || 14;
+    const days = Number.parseInt(newDays, 10);
+    if (!Number.isInteger(days) || days < 1 || days > 365) {
+      setError("El plazo debe ser de 1 a 365 días.");
+      return;
+    }
     const dueAt = Date.now() + days * 24 * 60 * 60 * 1000;
 
     setGranting(true);
@@ -150,7 +154,7 @@ export function PaymentScheduleModal({
 
         {loading ? (
           <div className="py-8 text-center"><Spinner /></div>
-        ) : loans.length === 0 ? (
+        ) : loans.length === 0 && error ? null : loans.length === 0 ? (
           <div className="rounded-xl border border-line p-6 text-center text-xs text-muted">
             Este cliente no tiene créditos ni préstamos registrados.
           </div>
@@ -163,7 +167,16 @@ export function PaymentScheduleModal({
               return (
                 <div
                   key={loan.id}
+                  role="button"
+                  tabIndex={0}
+                  aria-expanded={isSelected}
                   onClick={() => handleSelectLoan(loan.id)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" || e.key === " ") {
+                      e.preventDefault();
+                      void handleSelectLoan(loan.id);
+                    }
+                  }}
                   className={`cursor-pointer rounded-xl border p-3 transition-colors ${
                     isSelected
                       ? "border-lime/40 bg-lime/10"
