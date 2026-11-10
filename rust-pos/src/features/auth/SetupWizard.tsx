@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useId, useState } from "react";
 import { ArrowRight, Database, Sparkles, Store, Upload } from "lucide-react";
 import { api } from "../../api";
 import { validateSetup } from "../../lib/validation";
@@ -19,6 +19,7 @@ function arrayBufferToBase64(buffer: ArrayBuffer): string {
 
 export function SetupWizard() {
   const { completeSetup, enterAfterSetup } = useAuth();
+  const uid = useId();
   const [choice, setChoice] = useState<PathChoice>("zero");
   const [businessName, setBusinessName] = useState("");
   const [ownerName, setOwnerName] = useState("");
@@ -199,30 +200,39 @@ export function SetupWizard() {
           ) : null}
 
           <div>
-            <label className="text-xs font-semibold text-paper">Nombre de su negocio</label>
+            <label htmlFor={`${uid}-negocio`} className="text-xs font-semibold text-paper">Nombre de su negocio</label>
             <Input
+              id={`${uid}-negocio`}
+              aria-invalid={Boolean(errors.businessName)}
+              aria-describedby={errors.businessName ? `${uid}-negocio-error` : undefined}
               value={businessName}
               onChange={(e) => setBusinessName(e.target.value)}
               placeholder="Ej. Abarrotes La Tiendita"
               className="mt-1.5"
             />
-            {errors.businessName && <p className="mt-1 text-xs text-danger">{errors.businessName}</p>}
+            {errors.businessName && <p id={`${uid}-negocio-error`} className="mt-1 text-xs text-danger">{errors.businessName}</p>}
           </div>
 
           <div>
-            <label className="text-xs font-semibold text-paper">Nombre del dueño</label>
+            <label htmlFor={`${uid}-dueno`} className="text-xs font-semibold text-paper">Nombre del dueño</label>
             <Input
+              id={`${uid}-dueno`}
+              aria-invalid={Boolean(errors.ownerName)}
+              aria-describedby={errors.ownerName ? `${uid}-dueno-error` : undefined}
               value={ownerName}
               onChange={(e) => setOwnerName(e.target.value)}
               placeholder="Ej. María López"
               className="mt-1.5"
             />
-            {errors.ownerName && <p className="mt-1 text-xs text-danger">{errors.ownerName}</p>}
+            {errors.ownerName && <p id={`${uid}-dueno-error`} className="mt-1 text-xs text-danger">{errors.ownerName}</p>}
           </div>
 
           <div>
-            <label className="text-xs font-semibold text-paper">PIN de seguridad (4 dígitos)</label>
+            <label htmlFor={`${uid}-pin`} className="text-xs font-semibold text-paper">PIN de seguridad (4 dígitos)</label>
             <Input
+              id={`${uid}-pin`}
+              aria-invalid={Boolean(errors.pin)}
+              aria-describedby={errors.pin ? `${uid}-pin-error` : undefined}
               type="password"
               maxLength={4}
               inputMode="numeric"
@@ -232,7 +242,7 @@ export function SetupWizard() {
               placeholder="••••"
               className="mt-1.5"
             />
-            {errors.pin && <p className="mt-1 text-xs text-danger">{errors.pin}</p>}
+            {errors.pin && <p id={`${uid}-pin-error`} className="mt-1 text-xs text-danger">{errors.pin}</p>}
           </div>
 
           <div className="space-y-2 pt-2 border-t border-line">
