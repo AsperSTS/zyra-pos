@@ -95,6 +95,7 @@ export function ConflictResolutionModal({
               <button
                 key={product.id}
                 type="button"
+                aria-pressed={isSelected}
                 onClick={() => setSelectedId(product.id)}
                 className={`w-full rounded-xl border p-3 text-left transition-colors ${
                   isSelected

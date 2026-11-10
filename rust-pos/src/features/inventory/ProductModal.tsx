@@ -26,6 +26,7 @@ export function ProductModal({ open, onClose, product, onSaved }: ProductModalPr
   const [unit, setUnit] = useState("PIEZA");
   const [altCodes, setAltCodes] = useState<string[]>([]);
   const [newAltCode, setNewAltCode] = useState("");
+  const [altCodeNote, setAltCodeNote] = useState("");
   const [active, setActive] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
@@ -45,6 +46,7 @@ export function ProductModal({ open, onClose, product, onSaved }: ProductModalPr
     setUnit(product?.unit || "PIEZA");
     setAltCodes((product?.barcodes || []).map((b) => b.barcode));
     setNewAltCode("");
+    setAltCodeNote("");
     setActive(product?.active ?? true);
     setError("");
     setConfirmPriceChange(false);
@@ -67,7 +69,11 @@ export function ProductModal({ open, onClose, product, onSaved }: ProductModalPr
 
   const handleAddAltCode = () => {
     const trimmed = newAltCode.trim();
-    if (!trimmed || altCodes.includes(trimmed) || trimmed === barcode.trim()) return;
+    if (!trimmed) return;
+    // Un código rechazado se explica: antes se ignoraba sin decir nada y el campo seguía lleno.
+    if (trimmed === barcode.trim()) return setAltCodeNote("Ese es el código principal; no hace falta repetirlo.");
+    if (altCodes.includes(trimmed)) return setAltCodeNote("Ese código alterno ya está en la lista.");
+    setAltCodeNote("");
     setAltCodes([...altCodes, trimmed]);
     setNewAltCode("");
   };
@@ -230,6 +236,11 @@ export function ProductModal({ open, onClose, product, onSaved }: ProductModalPr
                 <Plus size={14} />
               </Button>
             </div>
+            {altCodeNote && (
+              <p role="status" className="mt-1.5 text-[11px] text-warn">
+                {altCodeNote}
+              </p>
+            )}
             {altCodes.length > 0 && (
               <div className="mt-2 flex flex-wrap gap-1.5">
                 {altCodes.map((code, idx) => (
@@ -238,7 +249,7 @@ export function ProductModal({ open, onClose, product, onSaved }: ProductModalPr
                     <button
                       type="button"
                       onClick={() => setAltCodes(altCodes.filter((_, i) => i !== idx))}
-                      aria-label={`Quitar el código `}
+                      aria-label={`Quitar el código ${code}`}
                       className="text-muted hover:text-danger"
                     >
                       <X size={12} />
