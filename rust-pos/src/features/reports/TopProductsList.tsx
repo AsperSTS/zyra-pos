@@ -27,7 +27,7 @@ export function TopProductsList({ products }: { products: TopProduct[] }) {
             <div className="truncate font-semibold">{p.name}</div>
             <div className="mt-1 h-1.5 w-full overflow-hidden rounded-full bg-ink">
               <div
-                className="h-full rounded-full bg-lime/60"
+                className="h-full rounded-full bg-lime/70"
                 style={{ width: `${Math.max(2, (p.total_cents / maxCents) * 100)}%` }}
               />
             </div>

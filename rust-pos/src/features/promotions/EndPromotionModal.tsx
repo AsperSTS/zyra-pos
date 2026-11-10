@@ -64,7 +64,7 @@ export function EndPromotionModal({
         </div>
 
         <div>
-          <label className="mb-1 block text-xs font-semibold text-neutral-700">
+          <label className="mb-1 block text-xs font-semibold text-muted">
             Motivo de finalización (opcional):
           </label>
           <Input

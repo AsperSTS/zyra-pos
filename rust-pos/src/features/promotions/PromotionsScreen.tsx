@@ -104,11 +104,11 @@ export function PromotionsScreen({
       {/* Encabezado */}
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-neutral-900 flex items-center gap-2">
-            <Tag size={24} className="text-neutral-700" />
+          <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-paper flex items-center gap-2">
+            <Tag size={24} className="text-muted" />
             Promociones y Descuentos
           </h1>
-          <p className="text-xs sm:text-sm text-neutral-500 mt-0.5">
+          <p className="text-xs sm:text-sm text-muted mt-0.5">
             2×1, 3×2, mayoreo por volumen y precios preferenciales para clientes
           </p>
         </div>
@@ -134,9 +134,10 @@ export function PromotionsScreen({
               onClick={() => setTab(t)}
               className={cn(
                 "rounded-full px-3.5 py-1.5 text-xs font-semibold capitalize transition-colors min-h-[40px]",
+                "border",
                 tab === t
-                  ? "bg-neutral-900 text-white"
-                  : "bg-neutral-100 text-neutral-600 hover:bg-neutral-200",
+                  ? "border-lime/40 bg-lime/10 text-lime"
+                  : "border-line bg-card text-muted hover:text-paper",
               )}
             >
               {t}
@@ -145,7 +146,7 @@ export function PromotionsScreen({
         </div>
 
         <div className="relative w-full sm:w-64">
-          <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-neutral-400" />
+          <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-muted" />
           <Input
             value={query}
             onChange={(e) => setQuery(e.target.value)}
@@ -178,7 +179,7 @@ export function PromotionsScreen({
             <Card key={p.id} className="p-4 flex flex-col justify-between space-y-3.5">
               <div className="space-y-2">
                 <div className="flex items-start justify-between gap-2">
-                  <div className="font-bold text-sm text-neutral-900 leading-snug">{p.name}</div>
+                  <div className="font-bold text-sm text-paper leading-snug">{p.name}</div>
                   {p.isActive ? (
                     <Badge tone="lime" className="shrink-0 flex items-center gap-1">
                       <CheckCircle2 size={12} /> Activa
@@ -192,17 +193,17 @@ export function PromotionsScreen({
 
                 <div className="flex items-center gap-2">
                   {formatKindBadge(p.kind)}
-                  <span className="text-xs text-neutral-500 font-mono">
+                  <span className="text-xs text-muted font-mono">
                     {p.productIds.length > 0 ? `${p.productIds.length} producto(s)` : "Catálogo general"}
                   </span>
                 </div>
 
-                <div className="rounded-lg bg-neutral-50 p-2 text-xs font-medium text-neutral-800 border border-neutral-100">
+                <div className="rounded-lg bg-ink p-2 text-xs font-medium text-paper border border-line">
                   {formatRuleSummary(p)}
                 </div>
               </div>
 
-              <div className="space-y-2 pt-2 border-t border-neutral-100 text-[11px] text-neutral-500">
+              <div className="space-y-2 pt-2 border-t border-line text-[11px] text-muted">
                 <div className="flex justify-between">
                   <span>Creada:</span>
                   <span>{dateTime(p.createdAt)}</span>

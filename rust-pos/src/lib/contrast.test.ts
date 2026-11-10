@@ -32,6 +32,8 @@ export function contrast(a: string, b: string): number {
   return (hi + 0.05) / (lo + 0.05);
 }
 
+const fuentes = import.meta.glob(["../**/*.tsx", "!../**/*.test.*"], { query: "?raw", import: "default", eager: true }) as Record<string, string>;
+
 const themeStart = css.indexOf("@theme");
 const light = tokens(css.slice(themeStart, css.indexOf("}", themeStart)));
 const darkStart = css.indexOf(':root[data-theme="dark"]');
@@ -96,6 +98,32 @@ describe("contraste de color (WCAG AA)", () => {
       expect(flojos, flojos.join(", ")).toEqual([]);
     });
 
+    it(`en el tema ${nombre}, las barras de progreso se distinguen de su pista (3:1)`, () => {
+      // Objetos gráficos: WCAG 1.4.11 pide 3:1. Se leen las opacidades que usan las barras.
+      const opacidades = new Set<number>();
+      for (const texto of Object.values(fuentes)) {
+        for (const m of texto.matchAll(/h-full rounded-full bg-lime\/(\d+)/g)) opacidades.add(Number(m[1]));
+      }
+      expect(opacidades.size).toBeGreaterThan(0);
+      const flojas = [...opacidades]
+        .map((o) => [o, contrast(mezcla(tema.lime!, tema.ink!, o / 100), tema.ink!)] as const)
+        .filter(([, r]) => r < 3);
+      expect(flojas.map(([o, r]) => `bg-lime/${o}: ${r.toFixed(2)}`)).toEqual([]);
+    });
+
+    it(`en el tema ${nombre}, los estados hover siguen legibles`, () => {
+      const casos: [string, string, string][] = [
+        ["muted sobre line-soft", tema.muted!, tema["line-soft"]!],
+        ["paper sobre line-soft", tema.paper!, tema["line-soft"]!],
+        ["ink sobre lime-dim (botón primario)", tema.ink!, tema["lime-dim"]!],
+      ];
+      for (const acento of ["danger", "warn"]) {
+        for (const base of FONDOS) casos.push([`${acento} sobre ${acento}/20 en ${base}`, tema[acento]!, mezcla(tema[acento]!, tema[base]!, 0.2)]);
+      }
+      const flojos = casos.map(([n, fg, bg]) => [n, contrast(fg, bg)] as const).filter(([, r]) => r < MINIMO);
+      expect(flojos.map(([n, r]) => `${n}: ${r.toFixed(2)}`)).toEqual([]);
+    });
+
     it(`en el tema ${nombre}, el texto de los botones de acento se lee`, () => {
       expect(contrast(tema.ink!, tema.lime!)).toBeGreaterThanOrEqual(MINIMO);
     });
@@ -104,13 +132,30 @@ describe("contraste de color (WCAG AA)", () => {
 
 describe("texto sin transparencia", () => {
   // Un texto con opacidad (`text-muted/60`) se mezcla con el fondo y deja de cumplir el contraste.
-  const fuentes = import.meta.glob(["../**/*.tsx", "!../**/*.test.*"], { query: "?raw", import: "default", eager: true }) as Record<string, string>;
 
   it("ningún texto ni placeholder usa opacidad", () => {
     const encontrados: string[] = [];
     for (const [ruta, texto] of Object.entries(fuentes)) {
       texto.split("\n").forEach((linea, i) => {
         if (/(?:^|[\s"'`:])(?:placeholder:)?text-(?:paper|muted|lime|danger|warn|info)\/\d+/.test(linea)) {
+          encontrados.push(`${ruta.replace("../", "src/")}:${i + 1}`);
+        }
+      });
+    }
+    expect(encontrados, encontrados.join(", ")).toEqual([]);
+  });
+});
+
+describe("colores del tema", () => {
+  // Estos archivos imitan papel (ticket, hoja de etiquetas) y por eso llevan colores fijos.
+  const PAPEL = /Receipt\.tsx|LabelsModal\.tsx|PairModal\.tsx/;
+
+  it("ninguna pantalla usa colores fijos de la paleta que no cambian con el tema", () => {
+    const encontrados: string[] = [];
+    for (const [ruta, texto] of Object.entries(fuentes)) {
+      if (PAPEL.test(ruta)) continue;
+      texto.split("\n").forEach((linea, i) => {
+        if (/\b(?:bg|text|border|ring|fill|stroke)-(?:neutral|gray|slate|zinc|stone)-\d+/.test(linea)) {
           encontrados.push(`${ruta.replace("../", "src/")}:${i + 1}`);
         }
       });
