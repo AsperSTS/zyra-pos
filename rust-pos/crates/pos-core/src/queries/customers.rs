@@ -296,15 +296,29 @@ pub fn customer_statement(conn: &Connection, customer_id: &str) -> Result<Value>
     }))
 }
 
-/// Antigüedad de saldos de créditos (aging) agrupado en cubos de vencimiento (TS.1, B25, R41-R46).
-pub fn credit_aging(conn: &Connection, now_ms: i64) -> Result<Value> {
-    let day_ms = 86_400_000i64;
-    let mut current_cents = 0i64;
-    let mut days_1_30_cents = 0i64;
-    let mut days_31_60_cents = 0i64;
-    let mut days_61_90_cents = 0i64;
-    let mut days_90_plus_cents = 0i64;
+const DAY_MS: i64 = 86_400_000;
 
+/// Cubo de antigüedad: 0 al corriente, 1 de 1 a 30 días, 2 de 31 a 60, 3 de 61 a 90, 4 más de 90.
+fn aging_bucket(overdue_days: i64) -> usize {
+    match overdue_days {
+        d if d <= 0 => 0,
+        1..=30 => 1,
+        31..=60 => 2,
+        61..=90 => 3,
+        _ => 4,
+    }
+}
+
+/// Un crédito con saldo pendiente, tal como sale de la base.
+struct AgingRow {
+    credit_id: String,
+    customer_id: String,
+    name: String,
+    pending: i64,
+    due_date: i64,
+}
+
+fn open_credits_with_balance(conn: &Connection) -> Result<Vec<AgingRow>> {
     let mut stmt = conn.prepare(
         "SELECT c.credit_id, c.customer_id, cust.name, c.principal_cents,
                 COALESCE((SELECT SUM(p.amount_cents) FROM credit_payments p WHERE p.credit_id = c.credit_id), 0) AS paid,
@@ -314,68 +328,76 @@ pub fn credit_aging(conn: &Connection, now_ms: i64) -> Result<Value> {
          FROM credits c
          JOIN customers cust ON cust.id = c.customer_id",
     )?;
+    let rows = stmt.query_map([], |row| {
+        let principal: i64 = row.get(3)?;
+        let paid: i64 = row.get(4)?;
+        let adj: i64 = row.get(5)?;
+        let first_due: Option<i64> = row.get(6)?;
+        let created_at: i64 = row.get(7)?;
+        Ok(AgingRow {
+            credit_id: row.get(0)?,
+            customer_id: row.get(1)?,
+            name: row.get(2)?,
+            pending: principal - paid + adj,
+            due_date: first_due.unwrap_or(created_at + 15 * DAY_MS),
+        })
+    })?;
+    let all = rows.collect::<rusqlite::Result<Vec<AgingRow>>>()?;
+    Ok(all.into_iter().filter(|r| r.pending > 0).collect())
+}
 
+/// Antigüedad de saldos de créditos (aging) agrupado en cubos de vencimiento (TS.1, B25, R41-R46).
+pub fn credit_aging(conn: &Connection, now_ms: i64) -> Result<Value> {
+    let mut buckets = [0i64; 5];
     let mut customers_breakdown: Vec<Value> = Vec::new();
 
-    let rows = stmt.query_map([], |row| {
-        Ok((
-            row.get::<_, String>(0)?,
-            row.get::<_, String>(1)?,
-            row.get::<_, String>(2)?,
-            row.get::<_, i64>(3)?,
-            row.get::<_, i64>(4)?,
-            row.get::<_, i64>(5)?,
-            row.get::<_, Option<i64>>(6)?,
-            row.get::<_, i64>(7)?,
-        ))
-    })?;
-
-    for row in rows {
-        let (credit_id, customer_id, name, principal, paid, adj, first_due, created_at) = row?;
-        let pending = principal - paid + adj;
-        if pending <= 0 {
-            continue;
-        }
-
-        let due_date = first_due.unwrap_or(created_at + 15 * day_ms);
-        let overdue_days = if now_ms > due_date {
-            (now_ms - due_date) / day_ms
+    for row in open_credits_with_balance(conn)? {
+        let overdue_days = if now_ms > row.due_date {
+            (now_ms - row.due_date) / DAY_MS
         } else {
             0
         };
-
-        if overdue_days == 0 {
-            current_cents += pending;
-        } else if overdue_days <= 30 {
-            days_1_30_cents += pending;
-        } else if overdue_days <= 60 {
-            days_31_60_cents += pending;
-        } else if overdue_days <= 90 {
-            days_61_90_cents += pending;
-        } else {
-            days_90_plus_cents += pending;
-        }
-
+        buckets[aging_bucket(overdue_days)] += row.pending;
         customers_breakdown.push(json!({
-            "creditId": credit_id,
-            "customerId": customer_id,
-            "customerName": name,
-            "pendingCents": pending,
+            "creditId": row.credit_id,
+            "customerId": row.customer_id,
+            "customerName": row.name,
+            "pendingCents": row.pending,
             "overdueDays": overdue_days,
-            "dueDate": due_date,
+            "dueDate": row.due_date,
         }));
     }
 
-    let total_pending_cents =
-        current_cents + days_1_30_cents + days_31_60_cents + days_61_90_cents + days_90_plus_cents;
-
     Ok(json!({
-        "currentCents": current_cents,
-        "days1To30Cents": days_1_30_cents,
-        "days31To60Cents": days_31_60_cents,
-        "days61To90Cents": days_61_90_cents,
-        "days90PlusCents": days_90_plus_cents,
-        "totalPendingCents": total_pending_cents,
+        "currentCents": buckets[0],
+        "days1To30Cents": buckets[1],
+        "days31To60Cents": buckets[2],
+        "days61To90Cents": buckets[3],
+        "days90PlusCents": buckets[4],
+        "totalPendingCents": buckets.iter().sum::<i64>(),
         "customers": customers_breakdown,
     }))
+}
+
+#[cfg(test)]
+mod aging_tests {
+    use super::aging_bucket;
+
+    #[test]
+    fn los_cubos_de_antiguedad_cambian_en_30_60_y_90_dias() {
+        let esperado = [
+            (0, 0),
+            (1, 1),
+            (30, 1),
+            (31, 2),
+            (60, 2),
+            (61, 3),
+            (90, 3),
+            (91, 4),
+            (400, 4),
+        ];
+        for (dias, cubo) in esperado {
+            assert_eq!(aging_bucket(dias), cubo, "{dias} días");
+        }
+    }
 }
