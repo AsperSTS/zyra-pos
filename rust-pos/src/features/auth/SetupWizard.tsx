@@ -122,6 +122,7 @@ export function SetupWizard() {
         <div className="mt-5 grid grid-cols-2 gap-3">
           <button
             type="button"
+            aria-pressed={choice === "zero"}
             onClick={() => setChoice("zero")}
             className={cn(
               "flex flex-col items-start gap-2 rounded-xl border p-3.5 text-left transition-colors",
@@ -141,6 +142,7 @@ export function SetupWizard() {
 
           <button
             type="button"
+            aria-pressed={choice === "eleventa"}
             onClick={() => setChoice("eleventa")}
             className={cn(
               "flex flex-col items-start gap-2 rounded-xl border p-3.5 text-left transition-colors",
@@ -173,14 +175,14 @@ export function SetupWizard() {
                   type="file"
                   accept=".fdb,.db"
                   id="eleventa-file"
-                  className="hidden"
+                  className="peer sr-only"
                   onChange={(e) => {
                     void handleFileChange(e);
                   }}
                 />
                 <label
                   htmlFor="eleventa-file"
-                  className="cursor-pointer rounded-lg border border-line bg-surface px-3 py-1.5 font-semibold text-paper hover:bg-line-soft"
+                  className="cursor-pointer rounded-lg border border-line bg-surface px-3 py-1.5 font-semibold text-paper hover:bg-line-soft peer-focus-visible:outline peer-focus-visible:outline-2 peer-focus-visible:outline-lime"
                 >
                   Examinar archivo…
                 </label>
@@ -194,7 +196,7 @@ export function SetupWizard() {
                 </p>
               )}
               {errors.eleventaFile && (
-                <p className="mt-2 text-xs text-danger">{errors.eleventaFile}</p>
+                <p role="alert" className="mt-2 text-xs text-danger">{errors.eleventaFile}</p>
               )}
             </div>
           ) : null}

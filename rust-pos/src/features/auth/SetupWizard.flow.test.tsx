@@ -72,3 +72,70 @@ describe("Configuración inicial", () => {
     expect((await screen.findByRole("alert")).textContent).toContain("Esta tienda ya fue configurada.");
   });
 });
+
+describe("Configuración inicial: traer datos de Eleventa", () => {
+  const archivo = () => new File([new Uint8Array([1, 2, 3, 250])], "PDVDATA.FDB", { type: "application/octet-stream" });
+  const elegirEleventa = async (user: ReturnType<typeof userEvent.setup>) => {
+    await user.click(screen.getByRole("button", { name: /Traer datos de Eleventa/ }));
+  };
+
+  it("las dos opciones indican cuál está elegida", async () => {
+    const user = userEvent.setup();
+    render(<SetupWizard />);
+    expect(screen.getByRole("button", { name: /Empezar de cero/ }).getAttribute("aria-pressed")).toBe("true");
+    await elegirEleventa(user);
+    expect(screen.getByRole("button", { name: /Traer datos de Eleventa/ }).getAttribute("aria-pressed")).toBe("true");
+    expect(screen.getByRole("button", { name: /Empezar de cero/ }).getAttribute("aria-pressed")).toBe("false");
+  });
+
+  it("sin archivo no avanza y lo dice", async () => {
+    const user = userEvent.setup();
+    render(<SetupWizard />);
+    await elegirEleventa(user);
+    await user.click(screen.getByRole("button", { name: /Completar inicio/ }));
+    expect((await screen.findByRole("alert")).textContent).toContain("Seleccione un archivo .fdb de Eleventa.");
+    expect(completeSetup).not.toHaveBeenCalled();
+  });
+
+  it("con archivo crea el negocio y, antes de entrar, importa con el contenido en base64", async () => {
+    const user = userEvent.setup();
+    completeSetup.mockImplementation(async (_datos: unknown, antes?: () => Promise<void>) => {
+      await antes?.();
+    });
+    render(<SetupWizard />);
+    await elegirEleventa(user);
+    await user.upload(screen.getByLabelText("Examinar archivo…"), archivo());
+    expect(await screen.findByText("PDVDATA.FDB")).not.toBeNull();
+    await user.type(screen.getByLabelText("PIN de seguridad (4 dígitos)"), "8306");
+    await user.click(screen.getByRole("button", { name: /Completar inicio/ }));
+
+    await waitFor(() => expect(completeSetup).toHaveBeenCalled());
+    expect(completeSetup.mock.calls[0]?.[0]).toMatchObject({ businessName: "Mi Tienda", ownerName: "Dueño", pin: "8306", seedDemoData: false });
+    const llamada = vi.mocked(invoke).mock.calls.find((c) => c[0] === "import_eleventa");
+    expect(llamada?.[1]).toEqual({ input: { fdbBase64: "AQID+g==" } });
+  });
+
+  it("si la importación falla, dice por qué y deja reintentar o entrar sin importar", async () => {
+    const user = userEvent.setup();
+    completeSetup.mockRejectedValue(new Error("El archivo no parece una base de Eleventa."));
+    render(<SetupWizard />);
+    await elegirEleventa(user);
+    await user.upload(screen.getByLabelText("Examinar archivo…"), archivo());
+    await user.type(screen.getByLabelText("PIN de seguridad (4 dígitos)"), "8306");
+    await user.click(screen.getByRole("button", { name: /Completar inicio/ }));
+    expect((await screen.findByRole("alert")).textContent).toContain("El archivo no parece una base de Eleventa.");
+    expect(screen.getByRole("button", { name: "Reintentar importación" })).not.toBeNull();
+    await user.click(screen.getByRole("button", { name: "Entrar sin importar" }));
+    expect(enterAfterSetup).toHaveBeenCalled();
+  });
+
+  it("el selector de archivo se alcanza con el teclado y no hay problemas de accesibilidad", async () => {
+    const user = userEvent.setup();
+    const { container } = render(<SetupWizard />);
+    await elegirEleventa(user);
+    const entrada = screen.getByLabelText("Examinar archivo…") as HTMLInputElement;
+    expect(entrada.className).not.toMatch(/(^|\s)hidden(\s|$)/);
+    const r = await axe.run(container, { rules: { "color-contrast": { enabled: false }, region: { enabled: false } } });
+    expect(r.violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(" ")).join(" | ")}`)).toEqual([]);
+  });
+});

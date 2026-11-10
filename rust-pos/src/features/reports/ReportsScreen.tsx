@@ -9,7 +9,7 @@ import { Receipt } from "../receipt";
 import { SalesChartSvg } from "./SalesChartSvg";
 import { PaymentMethodsChart } from "./PaymentMethodsChart";
 import { TopProductsList } from "./TopProductsList";
-import { Badge, Card, Empty, Stat, cn, useToast } from "../../components/ui";
+import { Badge, Button, Card, Empty, Stat, cn, useToast } from "../../components/ui";
 
 type Range = "hoy" | "semana" | "mes" | "todo";
 
@@ -60,8 +60,13 @@ export function ReportsScreen({
   }, [query.error, notify]);
 
   const openDetail = async (sale: SaleSummary) => {
-    const full = await api.getSale(sale.id);
-    if (full) setDetail(full);
+    try {
+      const full = await api.getSale(sale.id);
+      if (full) setDetail(full);
+    } catch (err) {
+      // Sin esto el error quedaba sin atrapar y el clic parecía no hacer nada.
+      notify(String(err), "error");
+    }
   };
 
   const marginPct = report && report.total_cents > 0
@@ -80,6 +85,7 @@ export function ReportsScreen({
             {RANGES.map((item) => (
               <button
                 key={item.id}
+                aria-pressed={range === item.id}
                 onClick={() => setRange(item.id)}
                 className={cn(
                   "rounded-lg border px-2.5 py-2 text-[12px] font-semibold transition-colors",
@@ -99,7 +105,17 @@ export function ReportsScreen({
             <StatSkeletons />
             <RowSkeletons rows={5} />
           </div>
-        ) : !report ? null : (
+        ) : !report ? (
+          query.error ? (
+            <div role="alert" className="rounded-2xl border border-danger/30 bg-danger/10 p-4 text-sm text-danger">
+              <div className="font-semibold">No se pudo calcular el reporte</div>
+              <p className="mt-1 text-xs">{String(query.error)}</p>
+              <Button size="sm" variant="secondary" className="mt-3" onClick={load}>
+                Reintentar
+              </Button>
+            </div>
+          ) : null
+        ) : (
           <div className="space-y-4">
             {/* Tarjetas de cifras clave */}
             <div className="grid grid-cols-2 gap-2.5 lg:grid-cols-4">
