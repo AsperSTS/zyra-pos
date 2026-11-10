@@ -8,6 +8,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { invoke } from "@tauri-apps/api/core";
 import type { Customer, Product } from "../bindings";
 import { ToastProvider } from "../components/ui";
+import { DashboardScreen } from "./dashboard/DashboardScreen";
+import { PromotionsScreen } from "./promotions/PromotionsScreen";
+import { ReportsScreen } from "./reports/ReportsScreen";
 import { CashScreen } from "./cash/CashScreen";
 import { CustomersScreen } from "./customers/CustomersScreen";
 import { InventoryScreen } from "./inventory/InventoryScreen";
@@ -29,6 +32,28 @@ const producto: Product = {
   cost_cents: null, unit: "PIEZA", stock_min_milli: 0, stock_milli: 10000, active: true, barcodes: [],
 };
 
+const metrica = (value: number, previous: number) => ({ value, previous, changePct: previous > 0 ? ((value - previous) / previous) * 100 : null });
+const panel = {
+  window: { start: 0, end: 1, previousStart: 0, previousEnd: 1 },
+  revenue: metrica(120000, 100000), tickets: metrica(12, 10), avgTicket: metrica(10000, 10000), itemsMilli: 30000,
+  profit: metrica(40000, 30000), marginPct: 33, costCoveragePct: 100, grossRevenueCents: 125000, refundsCents: 5000, comparable: true,
+  series: [{ label: "Lun", valueCents: 50000, isCurrent: false }, { label: "Mar", valueCents: 70000, isCurrent: true }],
+  categories: [{ name: "BEBIDAS", revenueCents: 90000, sharePct: 75 }],
+  topProducts: [{ productId: "1001", name: "REFRESCO", qtyMilli: 20000, revenueCents: 36000, profitCents: 10000 }],
+  payments: [{ method: "efectivo", totalCents: 100000, sharePct: 83 }, { method: "tarjeta", totalCents: 20000, sharePct: 17 }],
+  busiestHour: "13:00", alerts: [{ key: "low", severity: "warn", title: "Stock bajo", detail: "2 productos bajo mínimo" }],
+};
+const informe = {
+  tickets: 12, total_cents: 120000, discount_cents: 0, paid_cents: 120000, profit_cents: 40000, expenses_cents: 10000, net_cents: 30000, average_ticket_cents: 10000,
+  top_products: [{ product_id: "1001", name: "REFRESCO", qty_milli: 20000, total_cents: 36000 }],
+  by_method: [{ method: "efectivo", count: 10, total_cents: 100000 }],
+  by_day: [{ day: "2026-11-10", count: 12, total_cents: 120000 }],
+};
+const promociones = [
+  { id: "PR1", name: "2x1 Refrescos", kind: "n_por_m", rulePayload: { buy: 2, pay: 1 }, startAt: null, endAt: null, endedAt: null, isActive: true, createdAt: 1_799_928_000_000, productIds: ["1001"] },
+  { id: "PR2", name: "Mayoreo viejo", kind: "wholesale", rulePayload: { min_qty_milli: 5000, wholesale_price_cents: 1500 }, startAt: null, endAt: null, endedAt: 1_799_999_000_000, isActive: false, createdAt: 1_799_900_000_000, productIds: [] },
+];
+
 beforeEach(() => {
   vi.mocked(invoke).mockReset();
   vi.mocked(invoke).mockImplementation(async (cmd: string) => {
@@ -45,6 +70,12 @@ beforeEach(() => {
       };
     }
     if (cmd === "list_cash_closes") return [];
+    if (cmd === "dashboard") return panel;
+    if (cmd === "insights") return [{ title: "Quedan pocas piezas", detail: "REFRESCO se acaba en 2 días", action: "Reponer", severity: "warn", icon: "box", impactCents: 5000 }];
+    if (cmd === "seasons") return { months: [], completeMonths: 0, normalMonthCents: 0, notes: ["Todavía no hay un mes completo de ventas para comparar."] };
+    if (cmd === "report") return informe;
+    if (cmd === "list_sales") return [];
+    if (cmd === "list_promotions") return promociones;
     if (cmd === "list_orders" || cmd === "list_products" || cmd === "list_code_conflicts") return [];
     return null;
   });
@@ -152,6 +183,29 @@ describe("accesibilidad (axe-core sobre las pantallas)", () => {
     render(conProveedores(<CashScreen cash={abierta} reload={async () => undefined} />));
     expect(await violaciones()).toEqual([]);
     await user.click(screen.getByRole("button", { name: /Cerrar caja|Cerrar turno/ }));
+    expect(await violaciones()).toEqual([]);
+  });
+
+  it("Panel con datos, avisos y sin temporadas", async () => {
+    render(conProveedores(<DashboardScreen />));
+    await screen.findByText("Stock bajo");
+    expect(await violaciones()).toEqual([]);
+  });
+
+  it("Reportes con datos", async () => {
+    render(conProveedores(<ReportsScreen customers={[cliente]} reload={async () => undefined} />));
+    await screen.findAllByText("REFRESCO");
+    expect(await violaciones()).toEqual([]);
+  });
+
+  it("Promociones activas y finalizadas, con el asistente de finalizar", async () => {
+    const user = userEvent.setup();
+    render(conProveedores(<PromotionsScreen products={[producto]} customers={[cliente]} reloadBootstrap={async () => undefined} />));
+    await screen.findByText("2x1 Refrescos");
+    expect(await violaciones()).toEqual([]);
+    await user.click(screen.getByRole("button", { name: "finalizadas" }));
+    expect(await screen.findByText("Mayoreo viejo")).not.toBeNull();
+    expect(screen.queryByText("2x1 Refrescos")).toBeNull();
     expect(await violaciones()).toEqual([]);
   });
 });
