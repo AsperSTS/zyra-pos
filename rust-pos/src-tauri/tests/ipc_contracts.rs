@@ -180,3 +180,17 @@ fn contratos_ipc_pedidos_promociones_e_impresion_aceptan_camel_case() {
     }))
     .is_ok());
 }
+
+// R27: la UI lee el carrito guardado en `cart` (ya como JSON), no en `cart_json`
+#[test]
+fn carrito_pendiente_guardado_se_devuelve_en_cart_con_sus_articulos() {
+    let store = pos_core::Store::open_memory("Tienda").unwrap();
+    let items = r#"[{"product":{"id":"P1"},"qtyMilli":2000}]"#;
+    pos_core::ops::save_pending_cart(&store.conn, 0, "Carrito 1", items, 1).unwrap();
+    let saved = pos_core::ops::get_pending_cart(&store.conn, 0)
+        .unwrap()
+        .unwrap();
+    assert_eq!(saved["cart"][0]["qtyMilli"], 2000);
+    assert_eq!(saved["cart"][0]["product"]["id"], "P1");
+    assert!(saved.get("cart_json").is_none());
+}

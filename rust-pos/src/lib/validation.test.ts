@@ -2,9 +2,17 @@ import { describe, expect, it } from "vitest";
 import { validatePin, validateSetup } from "./validation";
 
 describe("validación de PIN (R50, R54)", () => {
-  it("acepta PIN numérico válido de 4 a 6 dígitos", () => {
+  it("acepta solo PIN numérico de exactamente 4 dígitos (R50)", () => {
     expect(validatePin("4826").valid).toBe(true);
-    expect(validatePin("839201").valid).toBe(true);
+    expect(validatePin("8306").valid).toBe(true);
+    expect(validatePin("839201").valid).toBe(false);
+    expect(validatePin("48261").valid).toBe(false);
+  });
+
+  it("rechaza los mismos PIN débiles que el núcleo", () => {
+    for (const weak of ["0000", "1234", "4321", "1212", "2580", "0123"]) {
+      expect(validatePin(weak).valid).toBe(false);
+    }
   });
 
   it("rechaza PIN demasiado corto o largo", () => {

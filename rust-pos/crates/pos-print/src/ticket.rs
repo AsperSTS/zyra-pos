@@ -70,7 +70,7 @@ impl Default for PrinterSettings {
         Self {
             enabled: false,
             connection_type: "none".to_string(),
-            ip: "192.168.1.200".to_string(),
+            ip: String::new(),
             port: 9100,
             paper_width: PaperWidth::Width58mm,
             open_drawer_on_sale: false,
@@ -141,7 +141,7 @@ fn render_metadata(b: &mut EscPosBuilder, data: &ReceiptData, width: usize) {
     b.line(&two_columns("Folio:", &data.folio, width));
     b.line(&two_columns("Fecha:", &data.date_time, width));
     if let Some(cashier) = &data.cashier {
-        b.line(&two_columns("Atendio:", cashier, width));
+        b.line(&two_columns("Atendió:", cashier, width));
     }
     if let Some(cust) = &data.customer {
         b.line(&two_columns("Cliente:", cust, width));
@@ -152,7 +152,7 @@ fn render_metadata(b: &mut EscPosBuilder, data: &ReceiptData, width: usize) {
 /// Renderiza la lista de artículos y sus promociones.
 fn render_items(b: &mut EscPosBuilder, items: &[ReceiptItem], width: usize) {
     b.align(Alignment::Left);
-    let header_lines = three_columns("Cant", "Descripcion", "Importe", width);
+    let header_lines = three_columns("Cant", "Descripción", "Importe", width);
     for hl in header_lines {
         b.line(&hl);
     }
@@ -246,7 +246,7 @@ pub fn build_open_drawer_escpos() -> Vec<u8> {
 pub fn build_test_ticket_escpos(store_name: &str, opts: &PrintOptions) -> Vec<u8> {
     let test_data = ReceiptData {
         store_name: store_name.to_string(),
-        subtitle: Some("Prueba de impresion ESC/POS".to_string()),
+        subtitle: Some("Prueba de impresión".to_string()),
         address: None,
         phone: None,
         folio: "TEST-0001".to_string(),
@@ -255,14 +255,14 @@ pub fn build_test_ticket_escpos(store_name: &str, opts: &PrintOptions) -> Vec<u8
         customer: None,
         items: vec![
             ReceiptItem {
-                name: "Articulo de prueba A".to_string(),
+                name: "Artículo de prueba A".to_string(),
                 qty: "1.0".to_string(),
                 unit_price: Some("$10.00".to_string()),
                 promo_or_discount: None,
                 subtotal: "$10.00".to_string(),
             },
             ReceiptItem {
-                name: "Articulo con nombre largo para verificar salto de linea".to_string(),
+                name: "Artículo con nombre largo para verificar salto de línea".to_string(),
                 qty: "2.0".to_string(),
                 unit_price: Some("$15.00".to_string()),
                 promo_or_discount: Some("2x1".to_string()),
@@ -278,7 +278,7 @@ pub fn build_test_ticket_escpos(store_name: &str, opts: &PrintOptions) -> Vec<u8
         change_amount: Some("$25.00".to_string()),
         footer_lines: vec![
             "Impresora configurada correctamente".to_string(),
-            "Zyra POS".to_string(),
+            "Zyra".to_string(),
         ],
         qr_payload: Some("TEST-0001".to_string()),
         is_cancelled: false,

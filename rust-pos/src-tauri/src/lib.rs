@@ -25,7 +25,6 @@ use std::time::Duration;
 
 use peers::paired_peer_ids;
 #[cfg(desktop)]
-use pos_core::seed;
 use pos_core::Store;
 pub use state::{lock, notify_data_changed, AppState, SyncTrigger};
 use tauri::Manager;
@@ -67,17 +66,12 @@ fn resolve_data_dir(app: &tauri::App) -> Result<PathBuf, String> {
     }
 }
 
-/// Abre la base local. En el teléfono no se siembra catálogo: se recibe del equipo
-/// principal en la primera sincronización (sembrar en ambos duplicaría productos).
+/// Abre la base local, vacía en el primer arranque (R54). En el teléfono el catálogo llega
+/// del equipo principal en la primera sincronización.
 fn open_store(data_dir: &std::path::Path) -> Result<Store, Box<dyn std::error::Error>> {
     std::fs::create_dir_all(data_dir)?;
-    #[cfg_attr(not(desktop), allow(unused_mut))]
-    let mut store = Store::open(data_dir.join("pos.db"), "Zyra")?;
-    #[cfg(desktop)]
-    {
-        let _ = seed::seed_demo(&mut store);
-    }
-    Ok(store)
+    // R54: una tienda real arranca vacía; los datos demo solo se cargan si el dueño lo pide al configurar.
+    Ok(Store::open(data_dir.join("pos.db"), "Zyra")?)
 }
 
 /// Arranca el anuncio mDNS; si falla, la app sigue sin descubrimiento automático.

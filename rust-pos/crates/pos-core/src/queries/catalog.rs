@@ -37,7 +37,7 @@ fn product_row(row: &Row<'_>) -> rusqlite::Result<Value> {
 const PRODUCT_COLUMNS: &str = "
     p.id, p.barcode, p.internal_code, p.name, p.category, p.price_cents, p.cost_cents,
     p.unit, p.stock_min_milli,
-    COALESCE((SELECT SUM(m.delta_milli) FROM stock_moves m WHERE m.product_id = p.id), 0),
+    COALESCE((SELECT SUM(m.delta_milli) FROM stock_moves m WHERE m.product_id = p.id), 0) AS stock_calc,
     p.active,
     COALESCE((SELECT json_group_array(json_object('barcode', pb.barcode, 'label', pb.label))
               FROM product_barcodes pb WHERE pb.product_id = p.id), '[]'),
@@ -66,6 +66,40 @@ fn active_scheduled_products(conn: &Connection) -> Result<HashSet<String>> {
     Ok(set)
 }
 
+/// Filtro de la lista de inventario. Se aplica en SQL para que cubra todo el catálogo,
+/// no solo la página cargada en pantalla.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum StockFilter {
+    /// Activos; con `include_inactive` también los dados de baja.
+    All,
+    /// Activos con stock por debajo del mínimo (incluye sobregiro).
+    Low,
+    /// Activos con stock negativo (R7).
+    Oversold,
+    /// Solo los dados de baja.
+    Inactive,
+}
+
+impl StockFilter {
+    pub fn parse(value: Option<&str>) -> Self {
+        match value.unwrap_or_default() {
+            "bajo" => Self::Low,
+            "sobregiro" => Self::Oversold,
+            "inactivos" => Self::Inactive,
+            _ => Self::All,
+        }
+    }
+
+    fn code(self) -> &'static str {
+        match self {
+            Self::All => "",
+            Self::Low => "bajo",
+            Self::Oversold => "sobregiro",
+            Self::Inactive => "inactivos",
+        }
+    }
+}
+
 pub fn list_products_cursor(
     conn: &Connection,
     query: &str,
@@ -74,19 +108,43 @@ pub fn list_products_cursor(
     cursor_name: Option<&str>,
     cursor_id: Option<&str>,
 ) -> Result<Vec<Value>> {
+    let cursor = cursor_name.zip(cursor_id);
+    list_products_filtered(
+        conn,
+        query,
+        include_inactive,
+        StockFilter::All,
+        limit,
+        cursor,
+    )
+}
+
+pub fn list_products_filtered(
+    conn: &Connection,
+    query: &str,
+    include_inactive: bool,
+    filter: StockFilter,
+    limit: i64,
+    cursor: Option<(&str, &str)>,
+) -> Result<Vec<Value>> {
     let needle = normalize(query);
     let like = format!("%{needle}%");
-    let has_cursor = cursor_name.is_some() && cursor_id.is_some();
-    let c_name = cursor_name.unwrap_or_default();
-    let c_id = cursor_id.unwrap_or_default();
+    let (c_name, c_id) = cursor.unwrap_or_default();
 
+    // SQLite permite usar el alias `stock_calc` de PRODUCT_COLUMNS en el WHERE.
     let sql = format!(
         "SELECT {PRODUCT_COLUMNS}
          FROM products p
-         WHERE (?1 = 0 OR p.active = 1)
-           AND (?2 = '' OR p.search_name LIKE ?3 OR p.barcode LIKE ?3 OR p.internal_code LIKE ?3)
-           AND (?5 = 0 OR (p.name COLLATE NOCASE > ?6 OR (p.name COLLATE NOCASE = ?6 AND p.id > ?7)))
-         ORDER BY p.name COLLATE NOCASE, p.id
+         WHERE (CASE ?8
+                  WHEN 'inactivos' THEN p.active = 0
+                  WHEN '' THEN (?1 = 1 OR p.active = 1)
+                  ELSE p.active = 1 END)
+           AND (?8 != 'bajo' OR stock_calc < p.stock_min_milli)
+           AND (?8 != 'sobregiro' OR stock_calc < 0)
+           AND (?2 = '' OR p.search_name LIKE ?3 OR p.barcode LIKE ?3 OR p.internal_code LIKE ?3
+                OR p.category LIKE ?3)
+           AND (?5 = 0 OR (p.name COLLATE ES > ?6 OR (p.name COLLATE ES = ?6 AND p.id > ?7)))
+         ORDER BY p.name COLLATE ES, p.id
          LIMIT ?4"
     );
     let mut stmt = conn.prepare(&sql)?;
@@ -96,9 +154,10 @@ pub fn list_products_cursor(
             needle,
             like,
             limit,
-            has_cursor as i64,
+            cursor.is_some() as i64,
             c_name,
-            c_id
+            c_id,
+            filter.code(),
         ],
         product_row,
     )?;
@@ -145,7 +204,7 @@ pub fn find_product(conn: &Connection, code: &str) -> Result<Option<Value>> {
            AND (p.barcode = ?1 OR p.internal_code = ?1
                 OR EXISTS (SELECT 1 FROM product_barcodes pb
                            WHERE pb.product_id = p.id AND pb.barcode = ?1))
-         ORDER BY p.name COLLATE NOCASE
+         ORDER BY p.name COLLATE ES
          LIMIT 1"
     );
     let mut stmt = conn.prepare(&sql)?;
@@ -183,7 +242,8 @@ pub fn get_product(conn: &Connection, id: &str) -> Result<Option<Value>> {
 }
 
 pub fn matches_by_code(conn: &Connection, code: &str) -> Result<Vec<Value>> {
-    let norm = code.trim();
+    // B7: los códigos se guardan sin espacios ni guiones y en mayúsculas; se busca igual.
+    let norm = crate::text::normalize_barcode(code);
     if norm.is_empty() {
         return Ok(Vec::new());
     }
@@ -194,7 +254,7 @@ pub fn matches_by_code(conn: &Connection, code: &str) -> Result<Vec<Value>> {
            AND (p.barcode = ?1 OR p.internal_code = ?1
                 OR EXISTS (SELECT 1 FROM product_barcodes pb
                            WHERE pb.product_id = p.id AND pb.barcode = ?1))
-         ORDER BY p.name COLLATE NOCASE"
+         ORDER BY p.name COLLATE ES"
     );
     let mut stmt = conn.prepare(&sql)?;
     let rows = stmt.query_map(params![norm], product_row)?;
@@ -226,4 +286,37 @@ pub fn list_code_conflicts(conn: &Connection) -> Result<Vec<Value>> {
         out.push(row?);
     }
     Ok(out)
+}
+
+/// Totales de inventario de todo el catálogo activo: número de productos, valor a costo
+/// (costo × stock, en centavos, R1/R2) y cuántos están bajo mínimo o en sobregiro.
+pub fn inventory_summary(conn: &Connection) -> Result<Value> {
+    let sql = "
+        WITH s AS (
+            SELECT p.cost_cents, p.stock_min_milli,
+                   COALESCE((SELECT SUM(m.delta_milli) FROM stock_moves m
+                             WHERE m.product_id = p.id), 0) AS stock
+            FROM products p WHERE p.active = 1
+        )
+        SELECT COUNT(*),
+               COALESCE(SUM(CASE WHEN stock > 0 THEN COALESCE(cost_cents, 0) * stock ELSE 0 END), 0),
+               COALESCE(SUM(stock < stock_min_milli), 0),
+               COALESCE(SUM(stock < 0), 0)
+        FROM s";
+    let (count, value_milli_cents, low, oversold) = conn.query_row(sql, [], |r| {
+        Ok((
+            r.get::<_, i64>(0)?,
+            r.get::<_, i64>(1)?,
+            r.get::<_, i64>(2)?,
+            r.get::<_, i64>(3)?,
+        ))
+    })?;
+    // Redondeo a la mitad hacia arriba de milésimas a centavos.
+    let value_cents = (value_milli_cents + 500) / 1000;
+    Ok(json!({
+        "count": count,
+        "value_cents": value_cents,
+        "low": low,
+        "oversold": oversold,
+    }))
 }

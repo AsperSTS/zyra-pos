@@ -14,8 +14,13 @@ export function Receipt({
   onClose,
   onNewSale,
   onCancel,
+  businessName = "Zyra",
+  footer = "¡Gracias por su compra!",
 }: {
   open: boolean;
+  /** Nombre del negocio y pie del ticket, los mismos que usa el ticket impreso. */
+  businessName?: string;
+  footer?: string;
   sale: SaleDetail | null;
   customers: Customer[];
   onClose: () => void;
@@ -31,7 +36,7 @@ export function Receipt({
 
   const text = () => {
     const lines = [
-      "ZYRA",
+      businessName,
       `Ticket ${sale.folio}`,
       dateTime(sale.created_at),
       "------------------------------",
@@ -48,7 +53,7 @@ export function Receipt({
       lines.push(`Cambio: ${money(sale.change_cents)}`);
     }
     if (customer) lines.push(`Cliente: ${customer.name}`);
-    lines.push("", "¡Gracias por su compra!");
+    lines.push("", footer);
     return lines.join("\n");
   };
 
@@ -106,7 +111,13 @@ export function Receipt({
     <Modal
       open={open}
       onClose={onClose}
-      title={sale.status === "cancelada" ? "Ticket cancelado" : "Venta cobrada"}
+      title={
+        sale.status === "cancelada"
+          ? "Ticket cancelado"
+          : sale.payment_method === "fiado"
+            ? "Venta a fiado registrada"
+            : "Venta cobrada"
+      }
       subtitle={`${sale.folio} · ${money(sale.total_cents)}`}
       footer={
         <div className="space-y-2">
@@ -151,7 +162,7 @@ export function Receipt({
     >
       <div className="receipt-print mx-auto max-w-sm rounded-2xl bg-white p-5 font-mono text-[12px] leading-relaxed text-black">
         <div className="text-center">
-          <div className="text-lg font-bold tracking-[0.2em]">ZYRA</div>
+          <div className="text-lg font-bold uppercase tracking-[0.2em]">{businessName}</div>
           <div className="text-[10px] uppercase tracking-widest text-neutral-500">
             Punto de venta
           </div>
@@ -231,7 +242,7 @@ export function Receipt({
         )}
         <div className="my-3 border-t border-dashed border-neutral-300" />
         <div className="text-center text-[10px] text-neutral-500">
-          ¡Gracias por su compra!
+          {footer}
         </div>
       </div>
 

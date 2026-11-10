@@ -1,187 +1,140 @@
+import { z } from "zod";
 import { validatePin } from "../lib/validation";
 
+/** Resultado uniforme para los formularios: el primer error y el error de cada campo. */
 export type SafeParseResult<T> =
   | { success: true; data: T }
   | { success: false; error: string; errors: Record<string, string> };
 
-function fail<T>(errors: Record<string, string>): SafeParseResult<T> {
-  const firstError = Object.values(errors)[0] ?? "Datos inválidos.";
-  return { success: false, error: firstError, errors };
+/** Envuelve un esquema de zod conservando la forma de resultado que usan las pantallas. */
+function form<S extends z.ZodType>(schema: S) {
+  return {
+    safeParse(input: z.input<S>): SafeParseResult<z.output<S>> {
+      const parsed = schema.safeParse(input);
+      if (parsed.success) return { success: true, data: parsed.data };
+      const errors: Record<string, string> = {};
+      for (const issue of parsed.error.issues) {
+        const key = String(issue.path[0] ?? "form");
+        errors[key] ??= issue.message;
+      }
+      const error = Object.values(errors)[0] ?? "Datos inválidos.";
+      return { success: false, error, errors };
+    },
+  };
 }
 
-function ok<T>(data: T): SafeParseResult<T> {
-  return { success: true, data };
-}
+/** Entero (centavos o milésimas); cualquier otro tipo recibe el mismo mensaje. */
+const whole = (message: string) => z.number({ error: message }).int(message);
+const positive = (message: string) => whole(message).positive(message);
+const notNegative = (message: string) => whole(message).min(0, message);
+const text = (message: string) => z.string().trim().min(1, message);
+const filled = (message: string) => z.string().refine((s) => s.trim() !== "", message);
 
-export interface ProductFormInput {
-  name: string;
-  priceCents: number;
-  costCents?: number | null;
-  stockMinMilli?: number;
-  initialStockMilli?: number;
-  unit?: string;
-}
+const productShape = z.object({
+  name: text("Escribe el nombre del producto."),
+  priceCents: positive("Escribe un precio mayor que cero."),
+  costCents: notNegative("El costo unitario no puede ser negativo.").nullish(),
+  stockMinMilli: notNegative("El stock mínimo no puede ser negativo.").optional(),
+  initialStockMilli: notNegative("El stock inicial no puede ser negativo.").optional(),
+  unit: z.string().optional(),
+});
+export type ProductFormInput = z.input<typeof productShape>;
+export const productSchema = form(productShape);
 
-export const productSchema = {
-  safeParse(input: ProductFormInput): SafeParseResult<ProductFormInput> {
-    const errors: Record<string, string> = {};
-    const name = input.name.trim();
-    if (!name) {
-      errors.name = "Escribe el nombre del producto.";
-    }
-    if (!Number.isInteger(input.priceCents) || input.priceCents <= 0) {
-      errors.priceCents = "Escribe un precio mayor que cero.";
-    }
-    if (input.costCents != null && (!Number.isInteger(input.costCents) || input.costCents < 0)) {
-      errors.costCents = "El costo unitario no puede ser negativo.";
-    }
-    if (input.stockMinMilli != null && (!Number.isInteger(input.stockMinMilli) || input.stockMinMilli < 0)) {
-      errors.stockMinMilli = "El stock mínimo no puede ser negativo.";
-    }
-    if (input.initialStockMilli != null && (!Number.isInteger(input.initialStockMilli) || input.initialStockMilli < 0)) {
-      errors.initialStockMilli = "El stock inicial no puede ser negativo.";
-    }
-    if (Object.keys(errors).length > 0) return fail(errors);
-    return ok({ ...input, name });
-  },
-};
+const customerShape = z.object({
+  name: text("Escribe el nombre del cliente."),
+  phone: z.string().optional(),
+  taxId: z.string().nullish(),
+  taxZip: z
+    .string()
+    .nullish()
+    .refine((z5) => !z5 || z5.trim() === "" || /^\d{5}$/.test(z5.trim()), "El código postal fiscal debe tener 5 dígitos."),
+});
+export type CustomerFormInput = z.input<typeof customerShape>;
+export const customerSchema = form(customerShape);
 
-export interface CustomerFormInput {
-  name: string;
-  phone?: string;
-  taxId?: string | null;
-  taxZip?: string | null;
-}
+const openCashShape = z.object({
+  openingCents: notNegative("El fondo inicial no puede ser negativo."),
+  note: z.string().optional(),
+});
+export type OpenCashFormInput = z.input<typeof openCashShape>;
+export const openCashSchema = form(openCashShape);
 
-export const customerSchema = {
-  safeParse(input: CustomerFormInput): SafeParseResult<CustomerFormInput> {
-    const errors: Record<string, string> = {};
-    const name = input.name.trim();
-    if (!name) {
-      errors.name = "Escribe el nombre del cliente.";
-    }
-    if (input.taxZip && input.taxZip.trim() !== "" && !/^\d{5}$/.test(input.taxZip.trim())) {
-      errors.taxZip = "El código postal fiscal debe tener 5 dígitos.";
-    }
-    if (Object.keys(errors).length > 0) return fail(errors);
-    return ok({ ...input, name });
-  },
-};
+const cashMoveShape = z.object({
+  kind: z.enum(["in", "out"]),
+  amountCents: positive("Indica un monto mayor que cero."),
+  reason: text("El motivo es obligatorio (R39)."),
+});
+export type CashMoveFormInput = z.input<typeof cashMoveShape>;
+export const cashMoveSchema = form(cashMoveShape);
 
-export interface OpenCashFormInput {
-  openingCents: number;
-  note?: string;
-}
+const stockReceiveShape = z
+  .object({
+    productId: filled("Seleccione un producto válido."),
+    qtyMilli: positive("La cantidad debe ser mayor a cero."),
+    unitCostCents: notNegative("El costo no puede ser negativo.").nullish(),
+    priceStrategy: z.enum(["KEEP", "NEW_ONLY", "ALL"]),
+    newPriceCents: z.number().nullish(),
+  })
+  .superRefine((v, ctx) => {
+    const price = v.newPriceCents;
+    if (v.priceStrategy !== "KEEP" && (price == null || !Number.isInteger(price) || price <= 0)) {
+      ctx.addIssue({ code: "custom", path: ["newPriceCents"], message: "Indica el nuevo precio de venta mayor a cero." });
+    }
+  });
+export type StockReceiveFormInput = z.input<typeof stockReceiveShape>;
+export const stockReceiveSchema = form(stockReceiveShape);
 
-export const openCashSchema = {
-  safeParse(input: OpenCashFormInput): SafeParseResult<OpenCashFormInput> {
-    const errors: Record<string, string> = {};
-    if (!Number.isInteger(input.openingCents) || input.openingCents < 0) {
-      errors.openingCents = "El fondo inicial no puede ser negativo.";
-    }
-    if (Object.keys(errors).length > 0) return fail(errors);
-    return ok(input);
-  },
-};
+const paymentShape = z.object({
+  customerId: filled("Seleccione un cliente."),
+  amountCents: positive("Escribe un monto mayor que cero."),
+  method: filled("Seleccione un método de pago."),
+});
+export type PaymentFormInput = z.input<typeof paymentShape>;
+export const paymentSchema = form(paymentShape);
 
-export interface CashMoveFormInput {
-  kind: "in" | "out";
-  amountCents: number;
-  reason: string;
-}
+const setupShape = z.object({
+  businessName: z.string().trim().min(2, "El nombre del negocio debe tener al menos 2 caracteres."),
+  ownerName: z.string().trim().min(2, "El nombre debe tener al menos 2 caracteres."),
+  pin: z
+    .string()
+    .trim()
+    .superRefine((pin, ctx) => {
+      const check = validatePin(pin);
+      if (!check.valid) ctx.addIssue({ code: "custom", message: check.error ?? "PIN no válido." });
+    }),
+});
+export type SetupFormInput = z.input<typeof setupShape>;
+export const setupSchema = form(setupShape);
 
-export const cashMoveSchema = {
-  safeParse(input: CashMoveFormInput): SafeParseResult<CashMoveFormInput> {
-    const errors: Record<string, string> = {};
-    if (!Number.isInteger(input.amountCents) || input.amountCents <= 0) {
-      errors.amountCents = "Indica un monto mayor que cero.";
-    }
-    if (!input.reason.trim()) {
-      errors.reason = "El motivo es obligatorio (R39).";
-    }
-    if (Object.keys(errors).length > 0) return fail(errors);
-    return ok({ ...input, reason: input.reason.trim() });
-  },
-};
+// ── Respaldo en Google Drive (T7.5) ─────────────────────────────────────
 
-export interface StockReceiveFormInput {
-  productId: string;
-  qtyMilli: number;
-  unitCostCents?: number | null;
-  priceStrategy: "KEEP" | "NEW_ONLY" | "ALL";
-  newPriceCents?: number | null;
-}
+const driveConfigShape = z.object({
+  clientId: z.string().trim().min(10, "Pega el ID de cliente de Google completo."),
+  clientSecret: text("Pega el secreto de cliente de Google."),
+  frequency: z.enum(["daily", "weekly", "monthly"], { error: "Elige la frecuencia del respaldo." }),
+  enabled: z.boolean(),
+});
+export type DriveConfigFormInput = z.input<typeof driveConfigShape>;
+export const driveConfigSchema = form(driveConfigShape);
 
-export const stockReceiveSchema = {
-  safeParse(input: StockReceiveFormInput): SafeParseResult<StockReceiveFormInput> {
-    const errors: Record<string, string> = {};
-    if (!input.productId.trim()) {
-      errors.productId = "Seleccione un producto válido.";
-    }
-    if (!Number.isInteger(input.qtyMilli) || input.qtyMilli <= 0) {
-      errors.qtyMilli = "La cantidad debe ser mayor a cero.";
-    }
-    if (input.unitCostCents != null && (!Number.isInteger(input.unitCostCents) || input.unitCostCents < 0)) {
-      errors.unitCostCents = "El costo no puede ser negativo.";
-    }
-    if (
-      input.priceStrategy !== "KEEP" &&
-      (input.newPriceCents == null || !Number.isInteger(input.newPriceCents) || input.newPriceCents <= 0)
-    ) {
-      errors.newPriceCents = "Indica el nuevo precio de venta mayor a cero.";
-    }
-    if (Object.keys(errors).length > 0) return fail(errors);
-    return ok(input);
-  },
-};
+// ── Importación por CSV o Excel (T7.8) ──────────────────────────────────
 
-export interface PaymentFormInput {
-  customerId: string;
-  amountCents: number;
-  method: string;
-}
+const REQUIRED_COLUMNS = { catalog: ["name", "price"], customers: ["name"] } as const;
 
-export const paymentSchema = {
-  safeParse(input: PaymentFormInput): SafeParseResult<PaymentFormInput> {
-    const errors: Record<string, string> = {};
-    if (!input.customerId.trim()) {
-      errors.customerId = "Seleccione un cliente.";
+const importTableShape = z
+  .object({
+    fileName: z.string().regex(/\.(csv|txt|tsv|xlsx)$/i, "Usa un archivo .csv o .xlsx."),
+    fileBase64: z.string().min(1, "El archivo está vacío."),
+    kind: z.enum(["catalog", "customers"]),
+    mapping: z.record(z.string(), z.number().int().min(0)).optional(),
+  })
+  .superRefine((v, ctx) => {
+    if (!v.mapping) return;
+    const missing = REQUIRED_COLUMNS[v.kind].filter((field) => v.mapping?.[field] === undefined);
+    if (missing.length > 0) {
+      ctx.addIssue({ code: "custom", path: ["mapping"], message: `Falta indicar la columna de: ${missing.join(", ")}.` });
     }
-    if (!Number.isInteger(input.amountCents) || input.amountCents <= 0) {
-      errors.amountCents = "Escribe un monto mayor que cero.";
-    }
-    if (!input.method.trim()) {
-      errors.method = "Seleccione un método de pago.";
-    }
-    if (Object.keys(errors).length > 0) return fail(errors);
-    return ok(input);
-  },
-};
-
-export interface SetupFormInput {
-  businessName: string;
-  ownerName: string;
-  pin: string;
-}
-
-export const setupSchema = {
-  safeParse(input: SetupFormInput): SafeParseResult<SetupFormInput> {
-    const errors: Record<string, string> = {};
-    const businessName = input.businessName.trim();
-    const ownerName = input.ownerName.trim();
-    const pin = input.pin.trim();
-
-    if (businessName.length < 2) {
-      errors.businessName = "El nombre del negocio debe tener al menos 2 caracteres.";
-    }
-    if (ownerName.length < 2) {
-      errors.ownerName = "El nombre debe tener al menos 2 caracteres.";
-    }
-    const pinCheck = validatePin(pin);
-    if (!pinCheck.valid && pinCheck.error) {
-      errors.pin = pinCheck.error;
-    }
-    if (Object.keys(errors).length > 0) return fail(errors);
-    return ok({ businessName, ownerName, pin });
-  },
-};
+  });
+export type ImportTableFormInput = z.input<typeof importTableShape>;
+export const importTableSchema = form(importTableShape);

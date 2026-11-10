@@ -83,6 +83,9 @@ export function Card({
   );
 }
 
+/** Ventanas abiertas, de la más vieja a la más nueva. */
+const openModals: symbol[] = [];
+
 export function Modal({
   open,
   onClose,
@@ -102,11 +105,18 @@ export function Modal({
 }) {
   useEffect(() => {
     if (!open) return;
+    const token = Symbol("modal");
+    openModals.push(token);
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") onClose();
+      // Con ventanas apiladas (ticket → devolución → PIN), Esc cierra solo la de arriba.
+      if (event.key === "Escape" && openModals[openModals.length - 1] === token) onClose();
     };
     window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      const index = openModals.indexOf(token);
+      if (index >= 0) openModals.splice(index, 1);
+    };
   }, [open, onClose]);
 
   if (!open) return null;
@@ -330,7 +340,8 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   return (
     <ToastContext.Provider value={value}>
       {children}
-      <div className="pointer-events-none fixed bottom-24 left-1/2 z-[60] flex w-[min(92vw,420px)] -translate-x-1/2 flex-col gap-2 md:bottom-6 md:left-auto md:right-6 md:translate-x-0">
+      {/* Arriba a la derecha: abajo tapaba el botón de cobrar y la barra de navegación móvil. */}
+      <div className="pointer-events-none fixed left-1/2 top-[calc(env(safe-area-inset-top)+3rem)] z-[60] flex w-[min(92vw,420px)] -translate-x-1/2 flex-col gap-2 md:left-auto md:right-6 md:translate-x-0">
         {items.map((item) => (
           <div
             key={item.id}

@@ -26,7 +26,7 @@ export function SeriesBars({ points }: { points: SeriesPoint[] }) {
               width={barWidth}
               height={Math.max(h, p.valueCents > 0 ? 0.8 : 0)}
               rx="0.8"
-              className={p.isCurrent ? "fill-lime" : "fill-lime/50"}
+              className={p.isCurrent ? "fill-paper" : "fill-muted/50"}
             />
           );
         })}

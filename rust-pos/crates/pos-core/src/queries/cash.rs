@@ -127,13 +127,22 @@ pub fn cash_status(conn: &Connection, device_id: &str) -> Result<Value> {
     })?;
     let mut moves = Vec::new();
     for row in rows {
-        moves.push(row?);
+        let mut mv = row?;
+        let shown = readable_reason(conn, mv["reason"].as_str().unwrap_or_default())?;
+        mv["reason"] = json!(shown);
+        moves.push(mv);
     }
 
     let expected = opening_cents + cash_sales + moves_in - moves_out;
 
     Ok(json!({
         "open": true,
+        // Forma de `dto::CashStatus` que lee la UI; las claves planas siguen para el corte combinado.
+        "session": {
+            "id": session_id,
+            "opened_at": opened_at,
+            "opening_cents": opening_cents,
+        },
         "session_id": session_id,
         "opened_at": opened_at,
         "opening_cents": opening_cents,
@@ -194,8 +203,11 @@ pub fn combined_cash_status(conn: &Connection) -> Result<Value> {
     let mut total_opening_cents = 0i64;
 
     for dev in &devices {
-        let status = cash_status(conn, dev)?;
+        let mut status = cash_status(conn, dev)?;
         if status.get("opening_cents").is_some() {
+            // La UI (`CashBox`) muestra de qué equipo es cada caja.
+            status["device_id"] = json!(dev);
+            status["device_name"] = json!(super::devices::device_label(conn, dev)?);
             total_expected_cents += status["expected_cents"].as_i64().unwrap_or(0);
             total_opening_cents += status["opening_cents"].as_i64().unwrap_or(0);
             sessions.push(status);
@@ -238,4 +250,36 @@ pub fn list_cash_closes(conn: &Connection, limit: i64) -> Result<Vec<Value>> {
         out.push(row?);
     }
     Ok(out)
+}
+
+/// Motivos que `ops` guarda con un identificador interno al final, y cómo mostrarlos. Los
+/// eventos conservan el id; al mostrarlos se cambia por el nombre del cliente.
+const REASONS_WITH_ID: [(&str, &str, bool); 3] = [
+    // (prefijo guardado, texto mostrado, el id es de un crédito y no de un cliente)
+    ("Abono de cliente: ", "Abono de", false),
+    ("Abono al crédito ", "Abono al crédito de", true),
+    ("Enganche del crédito ", "Enganche del crédito de", true),
+];
+
+/// Motivo de un movimiento de caja listo para mostrar: nunca enseña un id interno.
+fn readable_reason(conn: &Connection, reason: &str) -> Result<String> {
+    for (prefix, shown, is_credit) in REASONS_WITH_ID {
+        let Some(id) = reason.strip_prefix(prefix) else {
+            continue;
+        };
+        let sql = if is_credit {
+            "SELECT c.name FROM credits cr JOIN customers c ON c.id = cr.customer_id
+             WHERE cr.credit_id = ?1"
+        } else {
+            "SELECT name FROM customers WHERE id = ?1"
+        };
+        let name: Option<String> = conn
+            .query_row(sql, params![id.trim()], |row| row.get(0))
+            .optional()?;
+        return Ok(match name.filter(|n| !n.trim().is_empty()) {
+            Some(name) => format!("{shown} {name}"),
+            None => shown.trim_end_matches(" de").to_string(),
+        });
+    }
+    Ok(reason.to_string())
 }

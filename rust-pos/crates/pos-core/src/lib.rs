@@ -20,6 +20,7 @@ pub mod projections;
 pub mod queries;
 pub mod seed;
 pub mod seed_year;
+mod seed_year_catalog;
 pub mod settings_keys;
 pub mod store;
 pub mod text;

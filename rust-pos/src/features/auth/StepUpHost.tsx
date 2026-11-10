@@ -87,9 +87,14 @@ export function StepUpHost() {
             inputMode="numeric"
             autoComplete="off"
             autoFocus
-            maxLength={6}
+            maxLength={4}
             value={pin}
-            onChange={(e) => setPin(e.target.value.replace(/\D/g, ""))}
+            onChange={(e) => {
+              const next = e.target.value.replace(/\D/g, "").slice(0, 4);
+              setPin(next);
+              // R50: con el cuarto dígito se confirma solo, igual que al iniciar sesión.
+              if (next.length === 4 && !busy) void confirmWith(() => api.reauthStepUp(next));
+            }}
             onKeyDown={(e) => {
               if (e.key === "Enter" && pin.length >= 4 && !busy) {
                 void confirmWith(() => api.reauthStepUp(pin));

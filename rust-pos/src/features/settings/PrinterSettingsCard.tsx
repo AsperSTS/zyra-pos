@@ -13,7 +13,7 @@ export function PrinterSettingsCard() {
   const [settings, setSettings] = useState<PrinterSettings>({
     enabled: false,
     connectionType: "none",
-    ip: "192.168.1.200",
+    ip: "",
     port: 9100,
     paperWidth: "58mm",
     openDrawerOnSale: false,
@@ -37,7 +37,13 @@ export function PrinterSettingsCard() {
     };
   }, [notify]);
 
+  const missingIp = settings.enabled && settings.ip.trim() === "";
+
   const handleSave = async () => {
+    if (missingIp) {
+      notify("Escriba la dirección de la impresora antes de guardar.", "error");
+      return;
+    }
     setSaving(true);
     try {
       const res = await api.savePrinterSettings(settings);
@@ -50,6 +56,10 @@ export function PrinterSettingsCard() {
   };
 
   const handleTest = async () => {
+    if (missingIp) {
+      notify("Escriba la dirección de la impresora antes de probar.", "error");
+      return;
+    }
     setTesting(true);
     try {
       const res = await api.testPrinter(settings);
@@ -76,7 +86,7 @@ export function PrinterSettingsCard() {
   if (loading) {
     return (
       <Card className="p-4">
-        <div className="text-xs text-muted">Cargando configuración de impresora...</div>
+        <div className="text-xs text-muted">Cargando…</div>
       </Card>
     );
   }
@@ -86,7 +96,7 @@ export function PrinterSettingsCard() {
       <div className="flex items-center justify-between">
         <div className="flex items-center gap-2">
           <Printer size={18} className="text-lime" />
-          <span className="text-sm font-semibold">Impresora de tickets y cajón (ESC/POS)</span>
+          <span className="text-sm font-semibold">Impresora de tickets y cajón</span>
         </div>
         <span className="text-xs text-muted font-mono">
           {settings.enabled ? "Activa" : "Desactivada"}
@@ -94,7 +104,7 @@ export function PrinterSettingsCard() {
       </div>
 
       <p className="text-xs text-muted">
-        Conexión directa por red local (Ethernet o Wi-Fi en puerto 9100) para impresoras térmicas de 58 mm o 80 mm.
+        Conexión directa por red local (cable o Wi-Fi) para impresoras térmicas de 58 mm o 80 mm.
       </p>
 
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
@@ -130,30 +140,33 @@ export function PrinterSettingsCard() {
           </Select>
         </Field>
 
-        <Field label="Dirección IP de impresora">
-          <Input
-            value={settings.ip}
-            placeholder="192.168.1.200"
-            onChange={(e) =>
-              setSettings((s) => ({ ...s, ip: e.target.value.trim() }))
-            }
-            disabled={!settings.enabled}
-          />
-        </Field>
+        {settings.enabled && (
+          <>
+            <Field label="Dirección de la impresora" hint={missingIp ? "Escriba la dirección que aparece en el ticket de prueba de la impresora." : undefined}>
+              <Input
+                value={settings.ip}
+                placeholder="Ej. 192.168.1.50"
+                inputMode="decimal"
+                onChange={(e) => setSettings((s) => ({ ...s, ip: e.target.value.trim() }))}
+              />
+            </Field>
 
-        <Field label="Puerto RAW">
-          <Input
-            type="number"
-            value={settings.port}
-            onChange={(e) =>
-              setSettings((s) => ({
-                ...s,
-                port: Number(e.target.value) || 9100,
-              }))
-            }
-            disabled={!settings.enabled}
-          />
-        </Field>
+            <Field label="Puerto de la impresora">
+              <Input
+                type="number"
+                min={1}
+                max={65535}
+                value={settings.port}
+                onChange={(e) =>
+                  setSettings((s) => ({
+                    ...s,
+                    port: Math.min(65535, Math.max(1, Math.round(Number(e.target.value)) || 9100)),
+                  }))
+                }
+              />
+            </Field>
+          </>
+        )}
       </div>
 
       <div className="space-y-2 border-t border-line pt-3">

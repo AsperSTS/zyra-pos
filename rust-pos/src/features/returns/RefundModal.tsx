@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { AlertCircle } from "lucide-react";
 import { api, type SaleForReturn } from "../../api";
-import { money, qty } from "../../lib/format";
+import { money, parseQty, qty } from "../../lib/format";
 import { Button, Field, Input, Modal, Select, Spinner, useToast } from "../../components/ui";
 
 interface RefundModalProps {
@@ -170,12 +170,12 @@ export function RefundModal({ open, saleId, onClose, onSaved }: RefundModalProps
                           type="number"
                           min="0"
                           max={maxQty}
-                          step="1"
+                          step="any"
                           value={currentQty === 0 ? "" : currentQty}
                           placeholder="0"
                           onChange={(e) => {
-                            const val = Math.max(0, Math.min(maxQty, parseFloat(e.target.value) || 0));
-                            setReturnQtys({ ...returnQtys, [item.id]: Math.round(val * 1000) });
+                            const milli = Math.max(0, Math.min(item.available_qty_milli, parseQty(e.target.value)));
+                            setReturnQtys({ ...returnQtys, [item.id]: milli });
                           }}
                           className="h-8 w-20 text-center text-xs font-bold"
                         />
@@ -206,7 +206,7 @@ export function RefundModal({ open, saleId, onClose, onSaved }: RefundModalProps
               <Field label="Motivo de la devolución">
                 <Select value={reasonCode} onChange={(e) => setReasonCode(e.target.value)}>
                   <option value="arrepentimiento">Arrepentimiento del cliente</option>
-                  <option value="defecto">Producto defectuoso / roto (R33)</option>
+                  <option value="defecto">Producto defectuoso / roto</option>
                   <option value="cambio">Cambio por otro producto</option>
                   <option value="error_cobro">Error en el cobro</option>
                   <option value="otro">Otro motivo</option>

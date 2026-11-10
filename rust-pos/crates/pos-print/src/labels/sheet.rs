@@ -63,13 +63,16 @@ fn build_sheet_page(
         escape_pdf_text(business_name)
     ));
     s.push_str(&format!(
-        "BT /F2 11 Tf 1 0 0 1 {:.2} {:.2} Tm (Hoja de codigos) Tj ET\n",
+        "BT /F2 11 Tf 1 0 0 1 {:.2} {:.2} Tm ({}) Tj ET\n",
         left_pt + width_pt - mm_to_pt(35.0),
-        top_y_pt - 14.0
+        top_y_pt - 14.0,
+        escape_pdf_text("Hoja de códigos")
     ));
     s.push_str(&format!(
-        "BT /F1 9 Tf 1 0 0 1 {:.2} {:.2} Tm (Escanee desde aqui los productos que no traen codigo de barras.) Tj ET\n",
-        left_pt, top_y_pt - 28.0
+        "BT /F1 9 Tf 1 0 0 1 {:.2} {:.2} Tm ({}) Tj ET\n",
+        left_pt,
+        top_y_pt - 28.0,
+        escape_pdf_text("Escanee desde aquí los productos que no traen código de barras.")
     ));
 
     // Renglones
@@ -98,7 +101,7 @@ fn build_sheet_page(
         ));
 
         let price_str = format!("${:.2}", (item.price_cents as f64) / 100.0);
-        let code_str = format!("Codigo {}", item.code);
+        let code_str = format!("Código {}", item.code);
         s.push_str(&format!(
             "BT /F2 10 Tf 1 0 0 1 {:.2} {:.2} Tm ({}  |  {}) Tj ET\n",
             left_pt,

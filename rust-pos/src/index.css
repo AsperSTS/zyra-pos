@@ -136,6 +136,39 @@ input[type="number"]::-webkit-outer-spin-button {
   animation: slide-up 180ms ease-out;
 }
 
+/* Foco visible solo con teclado, con el color de la marca; con ratón o dedo no queda anillo. */
+:focus:not(:focus-visible) {
+  outline: none;
+}
+:focus-visible {
+  outline: 2px solid var(--color-lime, currentColor);
+  outline-offset: 2px;
+}
+
+/* Entrada de pantalla: solo opacidad, 140 ms (el i5-2400 no tiene GPU dedicada). */
+@keyframes screen-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+.animate-screen-in {
+  animation: screen-in 140ms ease-out both;
+}
+
+/* Quien pide menos movimiento en el sistema no ve animaciones. */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 1ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 1ms !important;
+  }
+}
+
 @media print {
   body * {
     visibility: hidden;

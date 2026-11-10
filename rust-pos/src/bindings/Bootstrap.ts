@@ -6,4 +6,4 @@ import type { Product } from "./Product";
 import type { SaleSummary } from "./SaleSummary";
 import type { SyncInfo } from "./SyncInfo";
 
-export type Bootstrap = { products: Array<Product>, customers: Array<Customer>, cash: CashStatus, recent_sales: Array<SaleSummary>, device: Device, sync: SyncInfo, };
+export type Bootstrap = { business_name: string, receipt_footer: string, products: Array<Product>, customers: Array<Customer>, cash: CashStatus, recent_sales: Array<SaleSummary>, device: Device, sync: SyncInfo, };

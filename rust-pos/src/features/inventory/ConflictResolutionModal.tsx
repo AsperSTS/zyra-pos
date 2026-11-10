@@ -64,7 +64,7 @@ export function ConflictResolutionModal({
     <Modal
       open={open}
       onClose={onClose}
-      title="Resolver conflicto de código (R57)"
+      title="Resolver conflicto de código"
       subtitle={`Varios productos comparten el código: ${barcode}`}
       footer={
         <div className="flex gap-2">

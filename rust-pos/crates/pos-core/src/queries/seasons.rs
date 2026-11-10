@@ -210,7 +210,14 @@ pub fn profile(conn: &Connection, now_ms: i64) -> Result<SeasonProfile> {
 fn notes(complete: usize, months: &[MonthStat], flags_allowed: bool) -> Vec<String> {
     let mut out = Vec::new();
     if complete < 12 {
-        out.push(format!("Solo hay {complete} meses completos de historia: todavía no se ven todas las temporadas."));
+        let meses = if complete == 1 {
+            "1 mes completo".to_string()
+        } else {
+            format!("{complete} meses completos")
+        };
+        out.push(format!(
+            "Solo hay {meses} de historia: todavía no se ven todas las temporadas."
+        ));
     }
     if complete >= 12
         && months
@@ -264,4 +271,25 @@ fn top_categories(
         .take(3)
         .map(|(n, v)| (n, v as f64 / whole as f64 * 100.0))
         .collect())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::notes;
+
+    #[test]
+    fn la_nota_de_historia_usa_singular_y_plural() {
+        let uno = notes(1, &[], false).join(" ");
+        assert!(uno.contains("Solo hay 1 mes completo de historia"), "{uno}");
+        let tres = notes(3, &[], false).join(" ");
+        assert!(
+            tres.contains("Solo hay 3 meses completos de historia"),
+            "{tres}"
+        );
+        let cero = notes(0, &[], false).join(" ");
+        assert!(
+            cero.contains("Solo hay 0 meses completos de historia"),
+            "{cero}"
+        );
+    }
 }

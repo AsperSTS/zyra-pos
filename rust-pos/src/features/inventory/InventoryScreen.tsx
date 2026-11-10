@@ -3,13 +3,14 @@ import { useVirtualizer } from "@tanstack/react-virtual";
 import { AlertTriangle, ArrowDownUp, Barcode, Boxes, Pencil, Plus, Search } from "lucide-react";
 import { money, qty } from "../../lib/format";
 import type { Product } from "../../bindings";
-import { useProductsInfinite } from "../../hooks";
-import { api } from "../../api";
+import { useInventorySummary, useProductsInfinite } from "../../hooks";
+import { api, type InventoryFilter } from "../../api";
 import { ProductModal } from "./ProductModal";
 import { StockEntryModal } from "./StockEntryModal";
 import { ConflictResolutionModal } from "./ConflictResolutionModal";
 import { LabelsModal } from "./LabelsModal";
 import { Badge, Button, Card, Empty, Input, Spinner, Stat, cn } from "../../components/ui";
+import { RowSkeletons } from "../../components/Skeleton";
 
 type Filter = "todos" | "bajo" | "sobregiro" | "conflictos" | "inactivos";
 
@@ -31,52 +32,35 @@ export function InventoryScreen({ products: initialProducts, reload }: { product
     loadConflicts();
   }, []);
 
-  const { data, fetchNextPage, hasNextPage, isFetchingNextPage } = useProductsInfinite(query.trim(), filter === "inactivos", 50);
+  // Búsqueda, filtros y totales los resuelve el núcleo sobre todo el catálogo; aquí solo se
+  // muestran las páginas que ya llegaron.
+  const serverFilter: InventoryFilter = filter === "todos" || filter === "conflictos" ? "" : filter;
+  const { data, isLoading, fetchNextPage, hasNextPage, isFetchingNextPage } = useProductsInfinite(
+    query.trim(),
+    serverFilter,
+    50,
+  );
+  const summary = useInventorySummary();
 
   const allProducts = useMemo(() => {
-    if (data?.pages && data.pages.length > 0) {
-      const flattened = data.pages.flat();
-      if (flattened.length > 0) return flattened;
-    }
-    return initialProducts;
-  }, [data, initialProducts]);
+    if (data?.pages) return data.pages.flat();
+    return isLoading && !query.trim() && serverFilter === "" ? initialProducts : [];
+  }, [data, isLoading, initialProducts, query, serverFilter]);
 
-  const filtered = useMemo(() => {
-    const needle = query.trim().toLowerCase();
-    return allProducts.filter((product) => {
-      if (filter === "inactivos" && product.active) return false;
-      if (filter !== "inactivos" && !product.active) return false;
-      if (filter === "bajo" && product.stock_milli >= product.stock_min_milli) return false;
-      if (filter === "sobregiro" && product.stock_milli >= 0) return false;
-      if (filter === "conflictos") return false;
-      if (!needle) return true;
-      return (
-        product.name.toLowerCase().includes(needle) ||
-        product.barcode.includes(needle) ||
-        (product.internal_code || "").includes(needle) ||
-        product.category.toLowerCase().includes(needle)
-      );
-    });
-  }, [allProducts, query, filter]);
+  const filtered = filter === "conflictos" ? [] : allProducts;
 
-  const totals = useMemo(() => {
-    const active = allProducts.filter((p) => p.active);
-    let value = 0;
-    let low = 0;
-    let oversold = 0;
-    for (const p of active) {
-      value += ((p.cost_cents ?? 0) * p.stock_milli) / 1000;
-      if (p.stock_milli < p.stock_min_milli) low += 1;
-      if (p.stock_milli < 0) oversold += 1;
-    }
-    return { value, low, oversold, count: active.length };
-  }, [allProducts]);
+  const totals = {
+    count: summary.data?.count ?? 0,
+    value: summary.data?.value_cents ?? 0,
+    low: summary.data?.low ?? 0,
+    oversold: summary.data?.oversold ?? 0,
+  };
 
   const parentRef = useRef<HTMLDivElement>(null);
   const virtualizer = useVirtualizer({
     count: filtered.length,
     getScrollElement: () => parentRef.current,
-    estimateSize: () => 125,
+    estimateSize: () => 76,
     overscan: 5,
   });
 
@@ -109,7 +93,7 @@ export function InventoryScreen({ products: initialProducts, reload }: { product
         {conflicts.length > 0 && (
           <div className="mt-3 flex items-center justify-between rounded-xl border border-danger/40 bg-danger/10 px-3 py-2 text-xs text-danger">
             <span className="flex items-center gap-1.5 font-semibold">
-              <AlertTriangle size={14} /> Hay {conflicts.length} código(s) en conflicto (R57)
+              <AlertTriangle size={14} /> Hay {conflicts.length} código(s) en conflicto
             </span>
             <Button size="sm" variant="secondary" onClick={() => setFilter("conflictos")}>
               Ver conflictos
@@ -163,6 +147,8 @@ export function InventoryScreen({ products: initialProducts, reload }: { product
               ))
             )}
           </div>
+        ) : isLoading && filtered.length === 0 ? (
+          <RowSkeletons />
         ) : filtered.length === 0 ? (
           <Empty
             icon={<Boxes size={20} />}
@@ -179,8 +165,8 @@ export function InventoryScreen({ products: initialProducts, reload }: { product
               const oversold = product.stock_milli < 0;
               return (
                 <div key={product.id || vRow.key} data-index={vRow.index} ref={virtualizer.measureElement} style={{ position: "absolute", top: 0, left: 0, width: "100%", transform: `translateY(${vRow.start}px)`, paddingBottom: "8px" }}>
-                  <Card className="px-3 py-3">
-                    <div className="flex items-start gap-3">
+                  <Card className="px-3 py-2.5">
+                    <div className="flex items-center gap-3">
                       <div className="grid h-10 w-10 shrink-0 place-items-center rounded-xl border border-line bg-ink text-[11px] font-bold text-muted">
                         {product.internal_code || "—"}
                       </div>
@@ -204,14 +190,15 @@ export function InventoryScreen({ products: initialProducts, reload }: { product
                           {qty(product.stock_milli)} {product.unit}
                         </div>
                       </div>
-                    </div>
-                    <div className="mt-2.5 flex items-center justify-end gap-1.5">
-                      <Button variant="ghost" size="sm" onClick={() => setStockProduct(product)}>
-                        <ArrowDownUp size={14} /> Entrada de stock
-                      </Button>
-                      <Button variant="ghost" size="sm" onClick={() => { setEditingProduct(product); setProductModalOpen(true); }}>
-                        <Pencil size={14} /> Editar
-                      </Button>
+                      {/* Acciones en el mismo renglón: caben el doble de productos en 1366×768. */}
+                      <div className="flex shrink-0 flex-col gap-1 sm:flex-row sm:items-center">
+                        <Button variant="ghost" size="sm" onClick={() => setStockProduct(product)} title="Entrada de stock">
+                          <ArrowDownUp size={14} /> <span className="hidden lg:inline">Entrada</span>
+                        </Button>
+                        <Button variant="ghost" size="sm" onClick={() => { setEditingProduct(product); setProductModalOpen(true); }} title="Editar producto">
+                          <Pencil size={14} /> <span className="hidden lg:inline">Editar</span>
+                        </Button>
+                      </div>
                     </div>
                   </Card>
                 </div>

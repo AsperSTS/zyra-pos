@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { ArrowDownLeft, ArrowUpRight, Banknote, History, Layers, LockKeyhole, UnlockKeyhole, Wallet } from "lucide-react";
-import { dateTime, money } from "../../lib/format";
+import { countLabel, dateTime, money } from "../../lib/format";
 import type { CashStatus } from "../../bindings";
 import { api, type CashClose } from "../../api";
 import { useAuth } from "../auth";
@@ -21,7 +21,8 @@ export function CashScreen({ cash, reload }: { cash: CashStatus; reload: () => P
   const [combinedModal, setCombinedModal] = useState(false);
   const [history, setHistory] = useState<CashClose[]>([]);
 
-  const isOwner = user?.role === "dueño";
+  // `Role::as_str` del núcleo: "owner", "admin" o "cajero".
+  const isOwner = user?.role === "owner";
 
   const loadHistory = () => {
     api.listCashCloses(25).then(setHistory).catch(() => setHistory([]));
@@ -116,9 +117,10 @@ export function CashScreen({ cash, reload }: { cash: CashStatus; reload: () => P
         ) : cash.open ? (
           <div className="space-y-4">
             <div className="grid grid-cols-2 gap-2.5 lg:grid-cols-4">
-              <Stat label="Esperado en caja" value={money(cash.expected_cents)} tone="lime" hint={`abrió ${dateTime(cash.session.opened_at)}`} />
+              {/* T3.9 corte a ciegas: el cajero cuenta sin ver el esperado ni las ventas; el dueño sí los ve. */}
+              <Stat label="Esperado en caja" value={isOwner ? money(cash.expected_cents) : "Oculto"} tone="lime" hint={`abrió ${dateTime(cash.session.opened_at)}`} />
               <Stat label="Fondo inicial" value={money(cash.session.opening_cents)} />
-              <Stat label="Ventas en efectivo" value={money(cash.cash_sales_cents)} hint={`${cash.sales_count} tickets`} />
+              <Stat label="Ventas en efectivo" value={isOwner ? money(cash.cash_sales_cents) : "Oculto"} hint={countLabel(cash.sales_count, "ticket", "tickets")} />
               <Stat label="Entradas / Retiros" value={`${money(cash.moves_in_cents)} / ${money(cash.moves_out_cents)}`} />
             </div>
 

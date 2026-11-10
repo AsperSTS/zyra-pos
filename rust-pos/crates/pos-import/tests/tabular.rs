@@ -183,3 +183,13 @@ fn clientes_se_importan_y_se_actualizan_por_telefono() {
         .unwrap();
     assert_eq!(n, 2);
 }
+
+// Español: Excel en Windows guarda en Windows-1252 (ñ, acentos, comillas tipográficas y guion largo)
+#[test]
+fn csv_de_excel_en_windows_1252_conserva_enie_acentos_y_signos() {
+    // "Piñata – “grande”,Café" con ñ=F1, –=96, “=93, ”=94, é=E9
+    let bytes = b"Producto,Nota\nPi\xF1ata \x96 \x93grande\x94,Caf\xE9\n".to_vec();
+    let t = read_table(&bytes, "lista.csv").unwrap();
+    assert_eq!(t.rows[0][0], "Piñata – “grande”");
+    assert_eq!(t.rows[0][1], "Café");
+}

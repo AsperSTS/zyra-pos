@@ -523,3 +523,21 @@ fn caja_incluye_efectivo_de_pagos_mixtos_y_descuenta_cambio() {
     assert_eq!(st["cash_sales_cents"], 4000);
     assert_eq!(st["expected_cents"], 24000);
 }
+
+// R35: la caja abierta trae `session` como la lee la UI y el corte combinado dice de qué equipo es
+#[test]
+fn caja_abierta_trae_la_sesion_y_el_corte_combinado_el_equipo() {
+    let mut store = pos_core::Store::open_memory("Tienda").unwrap();
+    let now = pos_core::now_ms();
+    let owner = pos_core::auth::Actor::new("usr-owner", "Dueño", pos_core::auth::Role::Owner, now)
+        .with_step_up(now);
+    pos_core::ops::open_cash(&owner, &mut store, 50_000, "Apertura").unwrap();
+
+    let st = pos_core::queries::cash::cash_status(&store.conn, &store.device_id).unwrap();
+    assert_eq!(st["session"]["opening_cents"], 50_000);
+    assert_eq!(st["session"]["id"], st["session_id"]);
+    assert!(st["session"]["opened_at"].as_i64().is_some());
+
+    let combined = pos_core::queries::combined_cash_status(&store.conn).unwrap();
+    assert_eq!(combined["boxes"][0]["device_id"], store.device_id.as_str());
+}

@@ -68,12 +68,12 @@ export function CancelOrderModal({
             <AlertTriangle size={16} className="shrink-0 mt-0.5" />
             <span>
               Al cancelar, los artículos apartados volverán inmediatamente a estar disponibles en el
-              inventario de la tienda (R68).
+              inventario de la tienda.
             </span>
           </div>
         )}
 
-        {/* Destino del Anticipo (D11) */}
+        {/* Destino del Anticipo */}
         {dep > 0 && (
           <div className="space-y-2">
             <label className="block text-xs font-semibold text-paper">
@@ -99,7 +99,7 @@ export function CancelOrderModal({
                     Devolver anticipo en efectivo ({money(dep)})
                   </div>
                   <div className="text-muted">
-                    Opción por omisión (D11). Se descuenta el efectivo de la caja actual.
+                    Opción por omisión. Se descuenta el efectivo de la caja actual.
                   </div>
                 </div>
               </label>

@@ -96,7 +96,7 @@ export function StockEntryModal({
     <Modal
       open={open}
       onClose={onClose}
-      title={confirmPriceChange ? "Confirmar cambio de precio (R17)" : "Entrada de mercancía"}
+      title={confirmPriceChange ? "Confirmar cambio de precio" : "Entrada de mercancía"}
       subtitle={product.name}
       footer={
         <div className="flex gap-2">
@@ -116,7 +116,7 @@ export function StockEntryModal({
     >
       {confirmPriceChange ? (
         <div className="rounded-xl border border-line bg-ink p-4 text-center space-y-2">
-          <div className="text-xs uppercase tracking-wider text-muted">Precio de venta antes → después (R17)</div>
+          <div className="text-xs uppercase tracking-wider text-muted">Precio de venta antes → después</div>
           <div className="text-2xl font-bold tabular-nums">
             <span className="text-muted line-through">{money(product.price_cents)}</span> →{" "}
             <span className="text-lime">{money(parsedNewPriceCents)}</span>

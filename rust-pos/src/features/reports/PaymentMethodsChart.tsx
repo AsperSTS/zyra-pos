@@ -1,4 +1,4 @@
-import { money, paymentLabel } from "../../lib/format";
+import { countLabel, money, paymentLabel } from "../../lib/format";
 import { Badge } from "../../components/ui";
 
 interface PaymentMethodSummary {
@@ -27,7 +27,7 @@ export function PaymentMethodsChart({ methods }: { methods: PaymentMethodSummary
             <div className="flex items-center justify-between text-xs">
               <span className="font-semibold">{paymentLabel(item.method)}</span>
               <div className="flex items-center gap-2">
-                <Badge>{item.count} tickets</Badge>
+                <Badge>{countLabel(item.count, "ticket", "tickets")}</Badge>
                 <span className="font-bold tabular-nums">{money(item.total_cents)}</span>
                 <span className="w-8 text-right text-[11px] text-muted">{pct}%</span>
               </div>

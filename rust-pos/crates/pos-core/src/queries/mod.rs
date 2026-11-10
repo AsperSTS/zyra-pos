@@ -27,13 +27,13 @@ pub mod users;
 
 pub use cash::{cash_status, combined_cash_status, list_cash_closes};
 pub use catalog::{
-    find_product, get_product, list_code_conflicts, list_products, list_products_cursor,
-    matches_by_code,
+    find_product, get_product, inventory_summary, list_code_conflicts, list_products,
+    list_products_cursor, list_products_filtered, matches_by_code, StockFilter,
 };
 pub use credits::{credit_detail, credit_totals, list_credits};
 pub use customers::{credit_aging, customer_statement, list_customers};
 pub use dashboard::{dashboard, window_for, DashboardData, Period, PeriodWindow};
-pub use devices::{is_device_revoked, list_quarantine, QuarantineRow};
+pub use devices::{device_label, is_device_revoked, list_quarantine, QuarantineRow};
 pub use expenses::{list_expenses, month_summary, totals_by_category};
 pub use insights::{all_insights, Insight};
 pub use loans::{list_loans, loan_detail, loan_status, loan_totals};

@@ -19,8 +19,9 @@ pub(crate) fn list_products(
     all: Option<bool>,
     limit: Option<i64>,
     cursor: Option<String>,
+    filter: Option<String>,
 ) -> Result<Value, String> {
-    do_list_products(&state, query, all, limit, cursor)
+    do_list_products(&state, query, all, limit, cursor, filter)
 }
 
 fn do_list_products(
@@ -29,20 +30,31 @@ fn do_list_products(
     all: Option<bool>,
     limit: Option<i64>,
     cursor: Option<String>,
+    filter: Option<String>,
 ) -> Result<Value, String> {
     require_session(state).map_err(|e| e.to_string())?;
     let store = state.store.lock().map_err(|e| e.to_string())?;
     let (c_name, c_id) = parse_catalog_cursor(cursor.as_deref());
     let lim = limit.unwrap_or(50).clamp(1, 500);
     let q = query.unwrap_or_default();
-    Ok(json!(queries::list_products_cursor(
+    let stock_filter = queries::StockFilter::parse(filter.as_deref());
+    let page = queries::list_products_filtered(
         &store.conn,
         &q,
         all.unwrap_or(false),
+        stock_filter,
         lim,
-        c_name,
-        c_id
-    )?))
+        c_name.zip(c_id),
+    )?;
+    Ok(json!(page))
+}
+
+/// Totales de inventario de todo el catálogo activo.
+#[tauri::command]
+pub(crate) fn inventory_summary(state: State<'_, Arc<AppState>>) -> Result<Value, String> {
+    require_session(&state).map_err(|e| e.to_string())?;
+    let store = state.store.lock().map_err(|e| e.to_string())?;
+    Ok(queries::inventory_summary(&store.conn)?)
 }
 
 fn parse_catalog_cursor(cursor: Option<&str>) -> (Option<&str>, Option<&str>) {

@@ -12,6 +12,46 @@ const METHODS = [
   { id: "fiado", label: "Fiado", icon: HandCoins },
 ] as const;
 
+const BILLS = [5000, 10000, 20000, 50000];
+
+const toText = (cents: number) => (cents / 100).toFixed(2);
+
+export interface PaymentRow {
+  method: string;
+  /** Texto tal como lo escribe el cajero; se convierte a centavos sin flotantes. */
+  text: string;
+  reference: string;
+}
+
+/**
+ * Resumen del cobro con la misma regla que `ops::sales::parse_payments`: lo que no es efectivo
+ * no pasa del total y el efectivo cubre el resto. El renglón de efectivo no se captura: es lo
+ * que falta.
+ */
+export function summarizePayments(rows: PaymentRow[], totalCents: number, cashGivenCents: number) {
+  const nonCashCents = rows
+    .filter((r) => r.method !== "efectivo")
+    .reduce((sum, r) => sum + parseMoney(r.text), 0);
+  const hasCash = rows.some((r) => r.method === "efectivo");
+  const neededCashCents = Math.max(0, totalCents - nonCashCents);
+  const coveredCents = nonCashCents + (hasCash ? neededCashCents : 0);
+  const remainingCents = Math.max(0, totalCents - coveredCents);
+  const changeCents = hasCash ? Math.max(0, cashGivenCents - neededCashCents) : 0;
+  let problem = "";
+  if (rows.some((r) => r.method !== "efectivo" && parseMoney(r.text) <= 0)) {
+    problem = "Cada forma de pago debe tener un monto mayor que cero.";
+  } else if (nonCashCents > totalCents) {
+    problem = "Tarjeta, transferencia y fiado no pueden pasar del total.";
+  } else if (hasCash && neededCashCents === 0) {
+    problem = "El efectivo ya no hace falta: quite el renglón de efectivo.";
+  } else if (remainingCents > 0) {
+    problem = `Falta cubrir ${money(remainingCents)}.`;
+  } else if (hasCash && cashGivenCents < neededCashCents) {
+    problem = `El efectivo recibido no alcanza: faltan ${money(neededCashCents - cashGivenCents)}.`;
+  }
+  return { nonCashCents, hasCash, neededCashCents, remainingCents, changeCents, problem };
+}
+
 export function MixedPaymentModal({
   open,
   onClose,
@@ -30,79 +70,79 @@ export function MixedPaymentModal({
     note: string;
   }) => Promise<void>;
 }) {
-  const [payments, setPayments] = useState<{ method: string; amountCents: number; reference: string }[]>([]);
+  const [payments, setPayments] = useState<PaymentRow[]>([]);
   const [cashGiven, setCashGiven] = useState("");
+  const [cashTouched, setCashTouched] = useState(false);
   const [customerId, setCustomerId] = useState("");
-  const [note, setNote] = useState("");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
 
   useEffect(() => {
     if (!open) return;
-    setPayments([{ method: "efectivo", amountCents: totalCents, reference: "" }]);
-    setCashGiven((totalCents / 100).toFixed(2));
+    setPayments([{ method: "efectivo", text: "", reference: "" }]);
+    setCashGiven(toText(totalCents));
+    setCashTouched(false);
     setCustomerId("");
-    setNote("");
     setError("");
   }, [open, totalCents]);
 
-  const allocatedCents = useMemo(
-    () => payments.reduce((sum, p) => sum + p.amountCents, 0),
-    [payments],
+  const cashPaid = parseMoney(cashGiven);
+  const summary = useMemo(
+    () => summarizePayments(payments, totalCents, cashPaid),
+    [payments, totalCents, cashPaid],
   );
-
-  const remainingCents = Math.max(0, totalCents - allocatedCents);
-
-  const cashPayment = payments.find((p) => p.method === "efectivo");
-  const cashAmount = cashPayment?.amountCents ?? 0;
-  const cashPaid = cashPayment ? parseMoney(cashGiven) : 0;
-  const changeCents = cashPayment ? Math.max(0, cashPaid - cashAmount) : 0;
-
+  const { hasCash, neededCashCents, remainingCents, changeCents, problem } = summary;
   const hasFiado = payments.some((p) => p.method === "fiado");
+  const usedMethods = new Set(payments.map((p) => p.method));
+
+  // Mientras el cajero no escriba lo recibido, se propone lo exacto que falta en efectivo.
+  useEffect(() => {
+    if (open && hasCash && !cashTouched) setCashGiven(toText(neededCashCents));
+  }, [open, hasCash, cashTouched, neededCashCents]);
 
   const addPaymentPart = (method: string) => {
-    if (remainingCents <= 0) return;
-    setPayments((prev) => [...prev, { method, amountCents: remainingCents, reference: "" }]);
+    if (usedMethods.has(method)) return;
+    const amount = method === "efectivo" ? "" : toText(hasCash ? neededCashCents : remainingCents);
+    // Si la nueva forma cubre todo lo que faltaba en efectivo, el efectivo ya no hace falta:
+    // pagar todo con tarjeta o a fiado es un clic. Para dividir, se vuelve a agregar efectivo.
+    setPayments((prev) => [
+      ...prev.filter((p) => method === "efectivo" || p.method !== "efectivo"),
+      { method, text: amount, reference: "" },
+    ]);
   };
 
   const removePaymentPart = (index: number) => {
     setPayments((prev) => prev.filter((_, idx) => idx !== index));
   };
 
-  const updateAmount = (index: number, cents: number) => {
-    setPayments((prev) =>
-      prev.map((p, idx) => (idx === index ? { ...p, amountCents: Math.max(0, cents) } : p)),
-    );
+  const updateAmount = (index: number, text: string) => {
+    setPayments((prev) => prev.map((p, idx) => (idx === index ? { ...p, text } : p)));
   };
 
   const confirm = async () => {
-    if (allocatedCents < totalCents) {
-      setError(`Falta cubrir ${money(totalCents - allocatedCents)}.`);
-      return;
-    }
-    if (cashPayment && cashPaid < cashAmount) {
-      setError("El efectivo entregado es menor al monto a pagar en efectivo.");
+    if (problem) {
+      setError(problem);
       return;
     }
     if (hasFiado && !customerId) {
       setError("Seleccione un cliente para la parte a fiado.");
       return;
     }
-
     setSaving(true);
     setError("");
     try {
+      // El efectivo va como lo recibido en mano: el núcleo calcula el cambio y la caja lo
+      // descuenta del esperado (R23, B29).
       const parts: PaymentPart[] = payments.map((p) => ({
         method: p.method,
-        amountCents: p.amountCents,
+        amountCents: p.method === "efectivo" ? cashPaid : parseMoney(p.text),
         reference: p.reference.trim() || null,
       }));
-      const totalPaid = parts.reduce((sum, p) => (p.method === "efectivo" ? sum + cashPaid : sum + p.amountCents), 0);
       await onConfirm({
         payments: parts,
-        paidCents: totalPaid,
+        paidCents: parts.reduce((sum, p) => sum + p.amountCents, 0),
         customerId: hasFiado ? customerId : null,
-        note,
+        note: "",
       });
     } catch (reason) {
       setError(String(reason));
@@ -110,6 +150,8 @@ export function MixedPaymentModal({
       setSaving(false);
     }
   };
+
+  const quickCash = [neededCashCents, ...BILLS.filter((b) => b > neededCashCents)].slice(0, 5);
 
   return (
     <Modal
@@ -121,16 +163,16 @@ export function MixedPaymentModal({
         <div className="flex items-center justify-between gap-4">
           <div>
             <div className="text-[10px] font-semibold uppercase tracking-wider text-muted">
-              {cashPayment ? "Cambio a entregar" : "Estado del cobro"}
+              {hasCash ? "Cambio a entregar" : "Estado del cobro"}
             </div>
             <div className="text-2xl font-bold tracking-tight text-paper tabular-nums">
-              {cashPayment ? money(changeCents) : remainingCents === 0 ? "Completo" : `Resta ${money(remainingCents)}`}
+              {hasCash ? money(changeCents) : remainingCents === 0 ? "Completo" : `Resta ${money(remainingCents)}`}
             </div>
           </div>
           <Button
             size="lg"
-            onClick={confirm}
-            disabled={saving || allocatedCents < totalCents}
+            onClick={() => void confirm()}
+            disabled={saving || Boolean(problem)}
             className="min-w-44"
           >
             {saving ? "Registrando…" : `Cobrar ${money(totalCents)}`}
@@ -145,22 +187,29 @@ export function MixedPaymentModal({
             const methodDef = METHODS.find((m) => m.id === p.method) ?? METHODS[0];
             const Icon = methodDef.icon;
             return (
-              <div key={index} className="flex items-center gap-2 rounded-xl border border-line bg-card p-2.5">
+              <div key={p.method} className="flex items-center gap-2 rounded-xl border border-line bg-card p-2.5">
                 <div className="flex items-center gap-2 min-w-32">
                   <Icon size={16} className="text-lime" />
                   <span className="text-xs font-semibold">{methodDef.label}</span>
                 </div>
-                <Input
-                  type="number"
-                  step="0.01"
-                  value={(p.amountCents / 100).toString()}
-                  onChange={(e) => updateAmount(index, Math.round(parseFloat(e.target.value || "0") * 100))}
-                  className="h-9 text-sm tabular-nums"
-                />
+                {p.method === "efectivo" ? (
+                  <div className="flex h-9 flex-1 items-center px-3 text-sm font-semibold tabular-nums text-paper">
+                    {money(neededCashCents)}
+                  </div>
+                ) : (
+                  <Input
+                    value={p.text}
+                    onChange={(e) => updateAmount(index, e.target.value)}
+                    inputMode="decimal"
+                    aria-label={`Monto en ${methodDef.label}`}
+                    className="h-9 text-sm tabular-nums"
+                  />
+                )}
                 {payments.length > 1 && (
                   <button
                     type="button"
                     onClick={() => removePaymentPart(index)}
+                    aria-label={`Quitar ${methodDef.label}`}
                     className="grid h-9 w-9 shrink-0 place-items-center rounded-lg text-muted hover:text-danger"
                   >
                     <Trash2 size={16} />
@@ -171,44 +220,54 @@ export function MixedPaymentModal({
           })}
         </div>
 
-        {/* Botones para agregar otros métodos de pago si resta saldo */}
-        {remainingCents > 0 && (
-          <div className="flex flex-wrap gap-1.5 pt-1">
-            <span className="text-xs text-muted self-center mr-1">Completar con:</span>
-            {METHODS.map(({ id, label, icon: Icon }) => (
-              <Button key={id} variant="secondary" size="sm" onClick={() => addPaymentPart(id)}>
-                <Plus size={13} /> <Icon size={13} /> {label} ({money(remainingCents)})
-              </Button>
-            ))}
-          </div>
-        )}
+        {/* Otras formas de pago, una vez cada una */}
+        <div className="flex flex-wrap gap-1.5 pt-1">
+          <span className="text-xs text-muted self-center mr-1">Agregar:</span>
+          {METHODS.filter((m) => !usedMethods.has(m.id)).map(({ id, label, icon: Icon }) => (
+            <Button key={id} variant="secondary" size="sm" onClick={() => addPaymentPart(id)}>
+              <Plus size={13} /> <Icon size={13} /> {label}
+            </Button>
+          ))}
+        </div>
 
         {/* Efectivo recibido */}
-        {cashPayment && (
+        {hasCash && (
           <div className="space-y-2 rounded-xl border border-line bg-card/60 p-3">
             <Field label="Efectivo recibido en mano">
               <Input
                 value={cashGiven}
-                onChange={(e) => setCashGiven(e.target.value)}
+                onChange={(e) => {
+                  setCashTouched(true);
+                  setCashGiven(e.target.value);
+                }}
+                onFocus={(e) => e.currentTarget.select()}
+                onKeyDown={(e) => {
+                  // Enter cobra, como en la caja de Eleventa.
+                  if (e.key === "Enter" && !saving) {
+                    e.preventDefault();
+                    void confirm();
+                  }
+                }}
+                autoFocus
                 inputMode="decimal"
                 className="h-12 text-xl font-bold tabular-nums"
               />
             </Field>
-            <div className="flex gap-2">
-              {[cashAmount, 5000, 10000, 20000, 50000].map((amt) => {
-                if (amt < cashAmount && amt !== cashAmount) return null;
-                return (
-                  <Button
-                    key={amt}
-                    variant="secondary"
-                    size="sm"
-                    onClick={() => setCashGiven((amt / 100).toFixed(2))}
-                    className="flex-1 text-xs"
-                  >
-                    {money(amt)}
-                  </Button>
-                );
-              })}
+            <div className="grid grid-cols-3 gap-2 sm:grid-cols-5">
+              {quickCash.map((amt) => (
+                <Button
+                  key={amt}
+                  variant="secondary"
+                  size="sm"
+                  onClick={() => {
+                    setCashTouched(true);
+                    setCashGiven(toText(amt));
+                  }}
+                  className="min-w-0 px-1 text-xs tabular-nums"
+                >
+                  {money(amt)}
+                </Button>
+              ))}
             </div>
           </div>
         )}
@@ -227,9 +286,9 @@ export function MixedPaymentModal({
           </Field>
         )}
 
-        {error && (
+        {(error || (problem && !saving)) && (
           <div className="rounded-xl border border-danger/30 bg-danger/10 p-3 text-xs text-danger">
-            {error}
+            {error || problem}
           </div>
         )}
       </div>

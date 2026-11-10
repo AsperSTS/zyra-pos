@@ -30,15 +30,15 @@ export function DemoYearCard() {
       </p>
       {confirming ? (
         <div className="flex gap-2">
-          <Button disabled={busy} onClick={() => void run()}>
+          <Button className="h-12" disabled={busy} onClick={() => void run()}>
             Sí, agregar datos de ejemplo
           </Button>
-          <Button variant="secondary" disabled={busy} onClick={() => setConfirming(false)}>
+          <Button className="h-12" variant="secondary" disabled={busy} onClick={() => setConfirming(false)}>
             Cancelar
           </Button>
         </div>
       ) : (
-        <Button variant="secondary" onClick={() => setConfirming(true)}>
+        <Button className="h-12" variant="secondary" onClick={() => setConfirming(true)}>
           Agregar datos de ejemplo
         </Button>
       )}

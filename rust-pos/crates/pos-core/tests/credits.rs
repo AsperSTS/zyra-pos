@@ -430,3 +430,26 @@ fn la_fecha_iso_desde_milisegundos_es_correcta_en_fechas_limite() {
     assert_eq!(today_iso_from_ms(1_804_550_400_000), "2027-03-09");
     assert_eq!(today_iso_from_ms(4_102_444_800_000), "2100-01-01");
 }
+
+// Corrección: un cliente sin fiados ni préstamos devolvía saldo NULL y la app no abría (p. ej. clientes importados de Eleventa).
+#[test]
+fn listar_clientes_sin_fiados_da_saldo_cero_y_no_falla() {
+    use pos_core::ops::{upsert_customer, CustomerInput};
+    use pos_core::queries::list_customers;
+    let now = pos_core::now_ms();
+    let owner = Actor::new("usr-owner", "Dueño", Role::Owner, now).with_step_up(now);
+    let mut store = Store::open_memory("Tienda").unwrap();
+    upsert_customer(
+        &owner,
+        &mut store,
+        CustomerInput {
+            name: "Cliente sin deudas".into(),
+            phone: Some("5550001111".into()),
+            ..CustomerInput::default()
+        },
+    )
+    .unwrap();
+    let lista = list_customers(&store.conn, "").unwrap();
+    assert_eq!(lista.len(), 1);
+    assert_eq!(lista[0]["balance_cents"], 0);
+}

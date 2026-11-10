@@ -88,6 +88,6 @@ fn generacion_de_hoja_de_codigos_de_caja_en_pdf() {
     assert!(pdf_bytes.starts_with(b"%PDF-1.4"));
     let as_str = String::from_utf8_lossy(&pdf_bytes);
     assert!(as_str.contains("%%EOF"));
-    assert!(as_str.contains("Hoja de codigos"));
+    assert!(as_str.contains("Hoja de c\\363digos"));
     assert!(as_str.contains("TIENDA DEMO"));
 }

@@ -1,13 +1,15 @@
-import { useCallback, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
+import { keepPreviousData, useQuery } from "@tanstack/react-query";
+import { RowSkeletons, StatSkeletons } from "../../components/Skeleton";
 import { BarChart3, ReceiptText, TrendingUp } from "lucide-react";
 import { api } from "../../api";
-import { dateTime, dayEnd, dayStart, daysAgo, money, monthStart } from "../../lib/format";
+import { countLabel, dateTime, dayEnd, dayStart, daysAgo, money, monthStart } from "../../lib/format";
 import type { Customer, Report, SaleDetail, SaleSummary } from "../../bindings";
 import { Receipt } from "../receipt";
 import { SalesChartSvg } from "./SalesChartSvg";
 import { PaymentMethodsChart } from "./PaymentMethodsChart";
 import { TopProductsList } from "./TopProductsList";
-import { Badge, Card, Empty, Spinner, Stat, cn, useToast } from "../../components/ui";
+import { Badge, Card, Empty, Stat, cn, useToast } from "../../components/ui";
 
 type Range = "hoy" | "semana" | "mes" | "todo";
 
@@ -25,34 +27,37 @@ function bounds(range: Range): [number, number] {
   return [0, Date.now() + 86_400_000];
 }
 
-export function ReportsScreen({ customers, reload }: { customers: Customer[]; reload: () => Promise<void> }) {
+export function ReportsScreen({
+  customers,
+  reload,
+  ticket,
+}: {
+  customers: Customer[];
+  reload: () => Promise<void>;
+  ticket?: { businessName: string; footer: string };
+}) {
   const notify = useToast();
   const [range, setRange] = useState<Range>("hoy");
-  const [report, setReport] = useState<Report | null>(null);
-  const [sales, setSales] = useState<SaleSummary[]>([]);
-  const [loading, setLoading] = useState(true);
   const [detail, setDetail] = useState<SaleDetail | null>(null);
 
-  const load = useCallback(async () => {
-    setLoading(true);
-    const [from, to] = bounds(range);
-    try {
-      const [nextReport, nextSales] = await Promise.all([
-        api.report(from, to),
-        api.listSales(from, to, 100),
-      ]);
-      setReport(nextReport);
-      setSales(nextSales);
-    } catch (err) {
-      notify(String(err), "error");
-    } finally {
-      setLoading(false);
-    }
-  }, [range, notify]);
+  // Caché por rango: volver a Reportes se pinta al instante; las fechas se calculan al pedir.
+  const query = useQuery({
+    queryKey: ["reports", range],
+    queryFn: async () => {
+      const [from, to] = bounds(range);
+      const [report, sales] = await Promise.all([api.report(from, to), api.listSales(from, to, 100)]);
+      return { report, sales };
+    },
+    placeholderData: keepPreviousData,
+  });
+  const report: Report | null = query.data?.report ?? null;
+  const sales: SaleSummary[] = query.data?.sales ?? [];
+  const loading = query.isFetching;
+  const load = () => void query.refetch();
 
   useEffect(() => {
-    void load();
-  }, [load]);
+    if (query.error) notify(String(query.error), "error");
+  }, [query.error, notify]);
 
   const openDetail = async (sale: SaleSummary) => {
     const full = await api.getSale(sale.id);
@@ -69,7 +74,7 @@ export function ReportsScreen({ customers, reload }: { customers: Customer[]; re
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <h1 className="text-lg font-semibold tracking-tight">Reportes</h1>
-            <p className="text-xs text-muted">Ventas, utilidad con costo congelado y gastos (R19, R35).</p>
+            <p className="text-xs text-muted">Ventas, utilidad con costo congelado y gastos.</p>
           </div>
           <div className="flex gap-1.5">
             {RANGES.map((item) => (
@@ -90,14 +95,15 @@ export function ReportsScreen({ customers, reload }: { customers: Customer[]; re
 
       <div className="flex-1 overflow-y-auto px-4 py-4 md:px-6">
         {loading && !report ? (
-          <div className="flex items-center justify-center py-20 text-muted">
-            <Spinner /> <span className="ml-2 text-sm">Calculando reporte…</span>
+          <div className="space-y-4" aria-busy="true" aria-label="Calculando reporte">
+            <StatSkeletons />
+            <RowSkeletons rows={5} />
           </div>
         ) : !report ? null : (
           <div className="space-y-4">
             {/* Tarjetas de cifras clave */}
             <div className="grid grid-cols-2 gap-2.5 lg:grid-cols-4">
-              <Stat label="Total vendido" value={money(report.total_cents)} hint={`${report.tickets} tickets`} tone="lime" />
+              <Stat label="Total vendido" value={money(report.total_cents)} hint={countLabel(report.tickets, "ticket", "tickets")} tone="lime" />
               <Stat label="Ticket promedio" value={money(report.average_ticket_cents)} />
               <Stat label="Utilidad bruta" value={money(report.profit_cents)} hint={`Margen: ${marginPct}%`} />
               <Stat
@@ -153,7 +159,7 @@ export function ReportsScreen({ customers, reload }: { customers: Customer[]; re
                           {sale.status === "cancelada" && <Badge tone="danger">Cancelada</Badge>}
                         </div>
                         <div className="mt-0.5 text-[11px] text-muted">
-                          {dateTime(sale.created_at)} · {sale.items} artículos
+                          {dateTime(sale.created_at)} · {countLabel(sale.items, "artículo", "artículos")}
                         </div>
                       </div>
                       <div className="text-right">
@@ -175,7 +181,9 @@ export function ReportsScreen({ customers, reload }: { customers: Customer[]; re
         customers={customers}
         onClose={() => setDetail(null)}
         onNewSale={() => setDetail(null)}
-        onCancel={() => { setDetail(null); void load(); void reload(); }}
+        onCancel={() => { setDetail(null); load(); void reload(); }}
+        businessName={ticket?.businessName}
+        footer={ticket?.footer}
       />
     </div>
   );

@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { AlertCircle, Barcode, Download, FileText, Sparkles } from "lucide-react";
 import { api, type GenerateLabelsInput, type LabelLayout } from "../../api";
 import type { Product } from "../../bindings";
+import { includesFolded } from "../../lib/format";
 import { downloadPdfFromBase64 } from "../../lib/pdf";
 import { Badge, Button, Card, Input, Modal, Spinner, useToast } from "../../components/ui";
 import { ProductSelectorList } from "./ProductSelectorList";
@@ -69,9 +70,9 @@ export function LabelsModal({
     if (!q) return activeProducts;
     return activeProducts.filter(
       (p) =>
-        p.name.toLowerCase().includes(q) ||
-        p.barcode.toLowerCase().includes(q) ||
-        (p.internal_code || "").toLowerCase().includes(q)
+        includesFolded(p.name, q) ||
+        includesFolded(p.barcode, q) ||
+        includesFolded(p.internal_code, q)
     );
   }, [scope, activeProducts, searchQuery]);
 
@@ -170,7 +171,7 @@ export function LabelsModal({
       open={open}
       onClose={onClose}
       wide
-      title="Etiquetas y códigos de barras (R9)"
+      title="Etiquetas y códigos de barras"
       subtitle="Genera PDF vectorial nítido para hojas adhesivas o rollo térmico"
       footer={
         <div className="flex flex-wrap items-center justify-between gap-3 w-full">

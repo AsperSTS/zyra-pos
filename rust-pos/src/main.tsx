@@ -5,6 +5,11 @@ import { listen } from "@tauri-apps/api/event";
 import App from "./App";
 import { AuthProvider } from "./features/auth";
 import "./index.css";
+import { applyTheme, savedTheme } from "./lib/theme";
+
+// El tema elegido se pinta antes del primer cuadro: antes solo se aplicaba al abrir Ajustes
+// y la app cambiaba de colores de golpe.
+applyTheme(savedTheme());
 
 // En iOS el teclado tapa la parte baja de la pantalla. Se mide la altura que
 // queda visible y el campo enfocado se centra para que no quede debajo.

@@ -42,12 +42,26 @@ pub fn read_table(bytes: &[u8], file_name: &str) -> Result<Table, String> {
     Ok(Table { headers, rows })
 }
 
-/// UTF-8 (con o sin BOM); si no lo es, se asume Latin-1 / Windows-1252 básico.
+/// Los 32 caracteres de Windows-1252 en 0x80..=0x9F que Latin-1 deja como control (comillas
+/// tipográficas, guion largo, euro...). Los 5 sin asignar se leen como el carácter de control.
+const WIN1252_C1: [char; 32] = [
+    '€', '\u{81}', '‚', 'ƒ', '„', '…', '†', '‡', 'ˆ', '‰', 'Š', '‹', 'Œ', '\u{8D}', 'Ž', '\u{8F}',
+    '\u{90}', '‘', '’', '“', '”', '•', '–', '—', '˜', '™', 'š', '›', 'œ', '\u{9D}', 'ž', 'Ÿ',
+];
+
+/// UTF-8 (con o sin BOM); si no lo es, se asume Windows-1252, lo que guarda Excel en Windows
+/// ("CSV delimitado por comas"): acentos, ñ, comillas tipográficas y guion largo.
 fn decode(bytes: &[u8]) -> String {
     let bytes = bytes.strip_prefix(&[0xEF, 0xBB, 0xBF]).unwrap_or(bytes);
     match std::str::from_utf8(bytes) {
         Ok(text) => text.to_string(),
-        Err(_) => bytes.iter().map(|b| char::from(*b)).collect(),
+        Err(_) => bytes
+            .iter()
+            .map(|&b| match b {
+                0x80..=0x9F => WIN1252_C1[usize::from(b - 0x80)],
+                _ => char::from(b),
+            })
+            .collect(),
     }
 }
 

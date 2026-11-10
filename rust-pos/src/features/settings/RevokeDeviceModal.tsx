@@ -27,7 +27,7 @@ export function RevokeDeviceModal({
 
   const handleRevoke = async () => {
     if (!reason.trim()) {
-      setError("Indica el motivo de la revocación.");
+      setError("Indique el motivo de la baja.");
       return;
     }
 
@@ -35,7 +35,7 @@ export function RevokeDeviceModal({
     setError("");
     try {
       await api.revokeDevice(deviceId, reason.trim());
-      notify(`Equipo ${deviceName} revocado. Sus ventas pasarán a cuarentena (R62)`);
+      notify(`Equipo ${deviceName} dado de baja. Lo que venda sin conexión quedará en Ventas por revisar`);
       onRevoked();
       onClose();
     } catch (err) {
@@ -49,7 +49,7 @@ export function RevokeDeviceModal({
     <Modal
       open={open}
       onClose={onClose}
-      title="Revocar equipo (R62)"
+      title="Dar de baja el equipo"
       subtitle={`Equipo: ${deviceName} (${deviceId.slice(0, 8)}…)`}
       footer={
         <div className="flex gap-2">
@@ -57,7 +57,7 @@ export function RevokeDeviceModal({
             Cancelar
           </Button>
           <Button variant="danger" className="flex-1" onClick={handleRevoke} disabled={revoking}>
-            {revoking ? "Revocando…" : "Revocar equipo"}
+            {revoking ? "Dando de baja…" : "Dar de baja"}
           </Button>
         </div>
       }
@@ -74,11 +74,11 @@ export function RevokeDeviceModal({
             <AlertTriangle size={15} /> Advertencia de seguridad
           </div>
           <p className="mt-1">
-            Al revocar este equipo, dejará de sincronizar con el negocio. Si vendió sin conexión, sus eventos entrarán a la lista de cuarentena para que decidas si aceptarlos o descartarlos.
+            Al dar de baja este equipo, dejará de sincronizar con el negocio. Si vendió sin conexión, esas ventas quedarán en Ventas por revisar para que decidas si aceptarlas o descartarlas.
           </p>
         </div>
 
-        <Field label="Motivo de la revocación (R62)">
+        <Field label="Motivo de la baja">
           <Input
             value={reason}
             onChange={(e) => setReason(e.target.value)}

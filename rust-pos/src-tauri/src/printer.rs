@@ -38,7 +38,7 @@ pub fn get_printer_settings_from_db(conn: &Connection) -> PrinterSettings {
     let ip = get_setting(conn, KEY_PRINTER_IP)
         .ok()
         .flatten()
-        .unwrap_or_else(|| "192.168.1.200".to_string());
+        .unwrap_or_default();
     let port = get_setting(conn, KEY_PRINTER_PORT)
         .ok()
         .flatten()
@@ -119,6 +119,11 @@ pub fn save_printer_settings_in_db(
 
 /// Envía un bloque de bytes a una impresora térmica por TCP raw en puerto 9100.
 pub fn send_tcp_printer(ip: &str, port: u16, data: &[u8], timeout_secs: u64) -> Result<(), String> {
+    if ip.trim().is_empty() {
+        return Err(
+            "Falta la dirección de la impresora. Escríbala en Ajustes > Impresión.".to_string(),
+        );
+    }
     let addr_str = format!("{}:{}", ip.trim(), port);
     let socket_addr: SocketAddr = addr_str
         .to_socket_addrs()
@@ -348,4 +353,28 @@ pub fn send_prepared_ticket(
 pub fn print_sale_ticket_job(conn: &Connection, sale_id: &str) -> Result<PrinterResult, String> {
     let prep = prepare_sale_ticket(conn, sale_id)?;
     send_prepared_ticket(prep)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sin_direccion_de_impresora_pide_escribirla_en_vez_de_conectar() {
+        for ip in ["", "   "] {
+            let err = send_tcp_printer(ip, 9100, b"x", 1).unwrap_err();
+            assert!(
+                err.contains("Falta la dirección"),
+                "mensaje inesperado: {err}"
+            );
+        }
+    }
+
+    #[test]
+    fn la_configuracion_nueva_no_trae_una_ip_inventada() {
+        let conn = Connection::open_in_memory().unwrap();
+        conn.execute_batch("CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);")
+            .unwrap();
+        assert_eq!(get_printer_settings_from_db(&conn).ip, "");
+    }
 }

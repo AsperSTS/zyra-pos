@@ -10,6 +10,12 @@ interface QuarantineModalProps {
   onResolved: () => void;
 }
 
+const STATUS_LABEL: Record<string, string> = {
+  quarantined: "Pendiente",
+  accepted: "Aceptado",
+  rejected: "Descartado",
+};
+
 export function QuarantineModal({ open, onClose, onResolved }: QuarantineModalProps) {
   const notify = useToast();
   const [items, setItems] = useState<QuarantineItem[]>([]);
@@ -34,7 +40,7 @@ export function QuarantineModal({ open, onClose, onResolved }: QuarantineModalPr
     setBusyId(quarantineId);
     try {
       await api.resolveQuarantine(quarantineId, accept, accept ? "Aprobado por el dueño" : "Rechazado");
-      notify(accept ? "Evento de cuarentena aceptado en el log" : "Evento de cuarentena descartado");
+      notify(accept ? "Aceptado: ya cuenta en el negocio" : "Descartado");
       load();
       onResolved();
     } catch (err) {
@@ -48,8 +54,8 @@ export function QuarantineModal({ open, onClose, onResolved }: QuarantineModalPr
     <Modal
       open={open}
       onClose={onClose}
-      title="Eventos en cuarentena (R62)"
-      subtitle="Operaciones recibidas de equipos que fueron revocados"
+      title="Ventas por revisar"
+      subtitle="Lo que llegó de equipos dados de baja"
       footer={
         <Button variant="secondary" className="w-full" onClick={onClose}>
           Cerrar
@@ -67,7 +73,7 @@ export function QuarantineModal({ open, onClose, onResolved }: QuarantineModalPr
           <div className="py-8 text-center"><Spinner /></div>
         ) : items.length === 0 ? (
           <div className="rounded-xl border border-line p-6 text-center text-xs text-muted">
-            No hay eventos pendientes en cuarentena.
+            No hay nada pendiente por revisar.
           </div>
         ) : (
           <div className="space-y-2">
@@ -79,14 +85,14 @@ export function QuarantineModal({ open, onClose, onResolved }: QuarantineModalPr
                     <div>
                       <div className="flex items-center gap-1.5 font-semibold text-paper">
                         <ShieldAlert size={14} className="text-warn" />
-                        <span>Equipo: {item.device_id.slice(0, 10)}…</span>
+                        <span>Equipo: {item.device_name}</span>
                       </div>
                       <div className="mt-0.5 text-[11px] text-muted">
                         {dateTime(item.quarantined_at)} · {item.reason}
                       </div>
                     </div>
                     <Badge tone={isPending ? "warn" : item.status === "accepted" ? "lime" : "danger"}>
-                      {item.status}
+                      {STATUS_LABEL[item.status] ?? "En revisión"}
                     </Badge>
                   </div>
 
@@ -105,7 +111,7 @@ export function QuarantineModal({ open, onClose, onResolved }: QuarantineModalPr
                         onClick={() => handleResolve(item.quarantine_id, true)}
                         disabled={busyId === item.quarantine_id}
                       >
-                        <Check size={12} /> Aceptar en log
+                        <Check size={12} /> Aceptar
                       </Button>
                     </div>
                   )}

@@ -1,5 +1,5 @@
 import { describe, expect, it, vi, beforeEach } from "vitest";
-import { AppError, call, onSessionExpired, setStepUpHandler } from "./client";
+import { AppError, call, friendlyMessage, onSessionExpired, setStepUpHandler } from "./client";
 import { invoke } from "@tauri-apps/api/core";
 
 vi.mock("@tauri-apps/api/core", () => ({
@@ -66,6 +66,32 @@ describe("API client y AppError (T3.2)", () => {
     expect(err.name).toBe("AppError");
     expect(err.code).toBe("custom_code");
     expect(err.message).toBe("mensaje");
+  });
+
+  it("cambia los mensajes técnicos por uno claro y deja intactos los de negocio", () => {
+    const spy = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    for (const technical of [
+      "database error: no such table: sales",
+      "missing field `qtyMilli` at line 1 column 20",
+      "invalid args `input` for command `create_sale`: unknown field `x`",
+      "TypeError: undefined is not an object",
+      "UNIQUE constraint failed: products.barcode",
+    ]) {
+      expect(friendlyMessage(technical)).toContain("problema inesperado");
+    }
+    expect(spy).toHaveBeenCalled();
+    for (const business of [
+      "No hay una caja abierta. Abra la caja con el fondo inicial.",
+      "El pago es menor al total: el efectivo recibido no alcanza.",
+      "PIN incorrecto. Quedan 2 intentos.",
+    ]) {
+      expect(friendlyMessage(business)).toBe(business);
+    }
+    spy.mockRestore();
+  });
+
+  it("al convertirse a texto muestra solo el mensaje para el cajero", () => {
+    expect(String(new AppError("cash_closed", "No hay una caja abierta."))).toBe("No hay una caja abierta.");
   });
 
   it("avisa a quien escucha cuando la sesión venció y deja de avisar al darse de baja", async () => {

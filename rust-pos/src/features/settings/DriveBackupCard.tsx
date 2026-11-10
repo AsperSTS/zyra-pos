@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useState } from "react";
 import { Cloud } from "lucide-react";
 import { api, AppError, type DriveFrequency, type DriveStatus } from "../../api";
-import { Button, Card, Field, Input, Modal, Select, useToast } from "../../components/ui";
+import { Button, Card, Field, Input, Modal, Select, Spinner, useToast } from "../../components/ui";
+import { driveConfigSchema } from "../../schemas";
 
 const FREQUENCY_LABEL: Record<DriveFrequency, string> = {
   daily: "Diaria",
@@ -51,10 +52,9 @@ export function DriveBackupCard() {
 
   const save = (enabled: boolean) =>
     run(async () => {
-      if (!clientId.trim() || !clientSecret.trim()) {
-        throw new AppError("validation", "Captura el ID de cliente y el secreto de Google.");
-      }
-      await api.driveConfigure({ clientId: clientId.trim(), clientSecret: clientSecret.trim(), frequency, enabled });
+      const parsed = driveConfigSchema.safeParse({ clientId, clientSecret, frequency, enabled });
+      if (!parsed.success) throw new AppError("validation", parsed.error);
+      await api.driveConfigure(parsed.data);
       notify("Configuración guardada");
     });
 
@@ -88,16 +88,21 @@ export function DriveBackupCard() {
       {!status.hasClient && (
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <Field label="ID de cliente de Google">
-            <Input value={clientId} onChange={(e) => setClientId(e.target.value)} autoComplete="off" />
+            <Input className="h-12" value={clientId} onChange={(e) => setClientId(e.target.value)} autoComplete="off" />
           </Field>
           <Field label="Secreto de cliente">
-            <Input value={clientSecret} onChange={(e) => setClientSecret(e.target.value)} autoComplete="off" />
+            <Input className="h-12" value={clientSecret} onChange={(e) => setClientSecret(e.target.value)} autoComplete="off" />
           </Field>
         </div>
       )}
 
+      {busy && (
+        <p role="status" className="flex items-center gap-2 text-sm text-muted">
+          <Spinner /> Trabajando con Google Drive. Puede tardar unos minutos…
+        </p>
+      )}
       <Field label="Frecuencia">
-        <Select value={frequency} onChange={(e) => setFrequency(e.target.value as DriveFrequency)}>
+        <Select className="h-12" value={frequency} onChange={(e) => setFrequency(e.target.value as DriveFrequency)}>
           {(Object.keys(FREQUENCY_LABEL) as DriveFrequency[]).map((f) => (
             <option key={f} value={f}>
               {FREQUENCY_LABEL[f]}
@@ -108,21 +113,21 @@ export function DriveBackupCard() {
 
       <div className="flex flex-wrap gap-2">
         {!status.hasClient && (
-          <Button disabled={busy} onClick={() => void save(true)}>
+          <Button className="h-12" disabled={busy} onClick={() => void save(true)}>
             Guardar
           </Button>
         )}
         {status.hasClient && !status.connected && (
-          <Button disabled={busy} onClick={() => void connect()}>
+          <Button className="h-12" disabled={busy} onClick={() => void connect()}>
             Conectar con Google
           </Button>
         )}
         {status.connected && (
           <>
-            <Button disabled={busy} onClick={() => void backupNow()}>
+            <Button className="h-12" disabled={busy} onClick={() => void backupNow()}>
               Respaldar ahora
             </Button>
-            <Button variant="secondary" disabled={busy} onClick={() => void run(() => api.driveDisconnect())}>
+            <Button className="h-12" variant="secondary" disabled={busy} onClick={() => void run(() => api.driveDisconnect())}>
               Desconectar
             </Button>
           </>
@@ -135,7 +140,7 @@ export function DriveBackupCard() {
             Anótalo e imprímelo ahora. No se vuelve a mostrar y sin él no se puede abrir un respaldo si pierdes este equipo.
           </p>
           <p className="my-4 break-all font-mono text-lg font-semibold">{recoveryCode}</p>
-          <Button onClick={() => setRecoveryCode(null)}>Ya lo guardé</Button>
+          <Button className="h-12" onClick={() => setRecoveryCode(null)}>Ya lo guardé</Button>
         </Modal>
       )}
     </Card>

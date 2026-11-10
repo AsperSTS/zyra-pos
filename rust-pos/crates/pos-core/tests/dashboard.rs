@@ -195,3 +195,37 @@ fn un_periodo_desconocido_se_rechaza() {
     assert!(Period::parse("siempre").is_err());
     assert_eq!(Period::parse("semana").unwrap(), Period::Week);
 }
+
+// R23, B29: el efectivo recibido incluye el cambio; las formas de pago muestran lo cobrado
+#[test]
+fn formas_de_pago_descuentan_el_cambio_del_efectivo_recibido() {
+    let mut e = Escena::nueva(NOW - DAY);
+    let p = e.producto("Refresco", "Bebidas", 2_200, Some(1_500));
+    e.clock.set(NOW - HOUR);
+    create_sale(
+        &Escena::actor(&e.clock),
+        &mut e.store,
+        SaleInput {
+            items: vec![SaleItemInput {
+                product_id: Some(p),
+                qty_milli: 1000,
+                unit_price_cents: 2_200,
+                ..SaleItemInput::default()
+            }],
+            payment_method: PAYMENT_CASH.into(),
+            paid_cents: 10_000,
+            payments: Some(vec![PaymentPartInput {
+                method: PAYMENT_CASH.into(),
+                amount_cents: 10_000,
+                reference: None,
+            }]),
+            ..SaleInput::default()
+        },
+    )
+    .unwrap();
+    e.clock.set(NOW);
+
+    let d = dashboard(&e.store.conn, Period::Today, NOW, true).unwrap();
+    let efectivo = d.payments.iter().find(|p| p.method == "efectivo").unwrap();
+    assert_eq!(efectivo.total_cents, 2_200);
+}

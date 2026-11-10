@@ -205,6 +205,8 @@ pub struct SyncInfo {
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
 #[ts(export)]
 pub struct Bootstrap {
+    pub business_name: String,
+    pub receipt_footer: String,
     pub products: Vec<Product>,
     pub customers: Vec<Customer>,
     pub cash: CashStatus,

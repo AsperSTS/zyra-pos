@@ -22,17 +22,37 @@ export const unitPrice = (cents: number, milli: number) => {
   return Math.round((cents * milli) / 1000);
 };
 
-export const parseMoney = (value: string) => {
-  const cleaned = value.replace(/[^0-9.,-]/g, "").replace(",", ".");
-  const parsed = Number.parseFloat(cleaned);
-  return Number.isFinite(parsed) ? Math.round(parsed * 100) : 0;
+/**
+ * Convierte texto decimal a un entero con `scale` decimales, sin flotantes (R1, R2).
+ * Acepta "$1,234.50", "1234,5" y "12.". Con punto y coma juntos, la coma es de miles.
+ * Las cifras de más se redondean a la mitad hacia arriba. Texto inválido da 0.
+ */
+export const parseScaled = (value: string, scale: number): number => {
+  let text = value.replace(/[^0-9.,-]/g, "");
+  const negative = text.startsWith("-");
+  text = text.replace(/-/g, "");
+  // "1,234" en pesos son mil doscientos: con 2 decimales, tres cifras tras la coma son miles.
+  const thousandsOnly = scale === 2 && /^\d{1,3}(,\d{3})+$/.test(text);
+  if (thousandsOnly || (text.includes(".") && text.includes(","))) {
+    text = text.replace(/,/g, "");
+  } else {
+    text = text.replace(/,/g, ".");
+  }
+  const parts = text.split(".");
+  if (parts.length > 2) return 0;
+  const whole = parts[0] ?? "";
+  const frac = parts[1] ?? "";
+  if (whole === "" && frac === "") return 0;
+  const kept = frac.slice(0, scale).padEnd(scale, "0");
+  const roundUp = (frac.charAt(scale) || "0") >= "5";
+  const units = Number(whole || "0") * 10 ** scale + Number(kept || "0") + (roundUp ? 1 : 0);
+  if (!Number.isSafeInteger(units)) return 0;
+  return negative ? -units : units;
 };
 
-export const parseQty = (value: string) => {
-  const cleaned = value.replace(/[^0-9.,-]/g, "").replace(",", ".");
-  const parsed = Number.parseFloat(cleaned);
-  return Number.isFinite(parsed) ? Math.round(parsed * 1000) : 0;
-};
+export const parseMoney = (value: string) => parseScaled(value, 2);
+
+export const parseQty = (value: string) => parseScaled(value, 3);
 
 export const dateTime = (ms: number) =>
   new Date(ms).toLocaleString("es-MX", {
@@ -73,6 +93,14 @@ export const paymentLabel = (method: string) =>
     fiado: "Fiado",
   })[method] || method;
 
+/** Nombre en español del rol que manda el núcleo (`Role::as_str`). */
+export const roleLabel = (role: string) =>
+  ({
+    owner: "Dueño",
+    admin: "Administrador",
+    cajero: "Cajero",
+  })[role] || role;
+
 export const initials = (name: string) =>
   name
     .split(/\s+/)
@@ -80,3 +108,23 @@ export const initials = (name: string) =>
     .slice(0, 2)
     .map((part) => part[0]?.toUpperCase())
     .join("");
+
+/** "1 ticket", "3 tickets": cantidad con la palabra en singular o plural. */
+export const countLabel = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+
+const MONTHS = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"];
+
+/** "2026-11-10" → "10 nov": día primero, como se lee en México. Sin interpretar zonas horarias. */
+export const dayLabel = (iso: string) => {
+  const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(iso);
+  if (!match) return iso;
+  const month = MONTHS[Number(match[2]) - 1];
+  return month ? `${Number(match[3])} ${month}` : iso;
+};
+
+/** Texto sin acentos ni mayúsculas, para comparar búsquedas ("José" = "jose", "Piñata" = "pinata"). */
+export const foldText = (text: string) => text.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
+
+/** `true` si `haystack` contiene `needle` sin importar acentos ni mayúsculas. */
+export const includesFolded = (haystack: string | null | undefined, needle: string) =>
+  foldText(haystack ?? "").includes(foldText(needle));

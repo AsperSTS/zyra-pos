@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { initials, money, parseMoney, parseQty, paymentLabel, qty, unitPrice } from "./format";
+import { countLabel, dayLabel, foldText, includesFolded, initials, money, parseMoney, parseQty, paymentLabel, qty, roleLabel, unitPrice } from "./format";
 import { formatLastSync } from "../features/link";
 
 describe("formato de datos", () => {
@@ -13,6 +13,20 @@ describe("formato de datos", () => {
   it("convierte texto de moneda a centavos enteros", () => {
     expect(parseMoney("12.50")).toBe(1250);
     expect(parseMoney("$100.00")).toBe(10000);
+  });
+
+  // R1: sin flotantes; separador de miles y coma decimal
+  it("convierte montos con miles, coma decimal y redondeo sin perder centavos", () => {
+    expect(parseMoney("1,234.50")).toBe(123450);
+    expect(parseMoney("12,5")).toBe(1250);
+    expect(parseMoney("0.29")).toBe(29);
+    expect(parseMoney("12.")).toBe(1200);
+    expect(parseMoney("1.005")).toBe(101);
+    expect(parseMoney("abc")).toBe(0);
+    expect(parseMoney("1.2.3")).toBe(0);
+    expect(parseMoney("1,234")).toBe(123400);
+    expect(parseQty("0.3505")).toBe(351);
+    expect(parseQty("0,350")).toBe(350);
   });
 
   // R2: Cantidades en milésimas
@@ -65,5 +79,34 @@ describe("formato de datos", () => {
       text: "Última sincronización: hace 26 h",
       isWarning: true,
     });
+  });
+});
+
+describe("español", () => {
+  it("compara búsquedas sin acentos ni mayúsculas en ambos sentidos", () => {
+    expect(includesFolded("JOSÉ PÉREZ", "jose")).toBe(true);
+    expect(includesFolded("José", "JOSÉ")).toBe(true);
+    expect(includesFolded("PIÑATA", "pinata")).toBe(true);
+    expect(includesFolded("Piñata", "piñ")).toBe(true);
+    expect(includesFolded(null, "x")).toBe(false);
+    expect(includesFolded("Café", "te")).toBe(false);
+    expect(foldText("ÁÉÍÓÚÜÑ")).toBe("aeiouun");
+  });
+
+  it("muestra el día primero y el mes en español", () => {
+    expect(dayLabel("2026-11-10")).toBe("10 nov");
+    expect(dayLabel("2027-01-05")).toBe("5 ene");
+    expect(dayLabel("no es fecha")).toBe("no es fecha");
+  });
+
+  it("usa singular y plural", () => {
+    expect(countLabel(1, "artículo", "artículos")).toBe("1 artículo");
+    expect(countLabel(0, "artículo", "artículos")).toBe("0 artículos");
+    expect(countLabel(3, "ticket", "tickets")).toBe("3 tickets");
+  });
+
+  it("da el rol en español", () => {
+    expect(roleLabel("owner")).toBe("Dueño");
+    expect(roleLabel("cajero")).toBe("Cajero");
   });
 });

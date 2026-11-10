@@ -18,15 +18,18 @@ function arrayBufferToBase64(buffer: ArrayBuffer): string {
 }
 
 export function SetupWizard() {
-  const { completeSetup } = useAuth();
+  const { completeSetup, enterAfterSetup } = useAuth();
   const [choice, setChoice] = useState<PathChoice>("zero");
   const [businessName, setBusinessName] = useState("");
   const [ownerName, setOwnerName] = useState("");
   const [pin, setPin] = useState("");
   const [requireCash, setRequireCash] = useState(true);
-  const [seedDemo, setSeedDemo] = useState(true);
+  const [seedDemo, setSeedDemo] = useState(false);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [submitting, setSubmitting] = useState(false);
+  const [progress, setProgress] = useState<string | null>(null);
+  const [importFailed, setImportFailed] = useState(false);
+  const [reading, setReading] = useState(false);
   const [eleventaFile, setEleventaFile] = useState<string | null>(null);
   const [eleventaBase64, setEleventaBase64] = useState<string | null>(null);
 
@@ -38,70 +41,71 @@ export function SetupWizard() {
       return;
     }
     setEleventaFile(file.name);
-    const buf = await file.arrayBuffer();
-    setEleventaBase64(arrayBufferToBase64(buf));
+    setReading(true);
+    try {
+      const buf = await file.arrayBuffer();
+      setEleventaBase64(arrayBufferToBase64(buf));
+    } finally {
+      setReading(false);
+    }
   };
+
+  const message = (err: unknown) => (err instanceof Error ? err.message : String(err));
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (choice === "eleventa") {
-      if (!eleventaBase64) {
-        setErrors({ eleventaFile: "Seleccione un archivo .fdb de Eleventa." });
-        return;
-      }
-      // Para Eleventa, se requiere al menos nombre de negocio y PIN para el dueño
-      const val = validateSetup({
-        businessName: businessName || "Mi Tienda",
-        ownerName: ownerName || "Dueño",
-        pin,
-      });
-      if (!val.success) {
-        setErrors(val.errors);
-        return;
-      }
-      setSubmitting(true);
-      setErrors({});
-      try {
-        await completeSetup({
+    const fromEleventa = choice === "eleventa";
+    if (fromEleventa && !eleventaBase64) {
+      setErrors({ eleventaFile: "Seleccione un archivo .fdb de Eleventa." });
+      return;
+    }
+    const val = validateSetup({
+      businessName: fromEleventa ? businessName || "Mi Tienda" : businessName,
+      ownerName: fromEleventa ? ownerName || "Dueño" : ownerName,
+      pin,
+    });
+    if (!val.success) {
+      setErrors(val.errors);
+      return;
+    }
+    setSubmitting(true);
+    setErrors({});
+    setProgress(fromEleventa ? "Preparando tu negocio…" : "Creando tu negocio…");
+    try {
+      await completeSetup(
+        {
           businessName: val.data.businessName,
           ownerName: val.data.ownerName,
           ownerUsername: "dueno",
           pin: val.data.pin,
           requireOpenRegister: requireCash,
-          seedDemoData: false,
-        });
-        await api.importEleventa({ fdbBase64: eleventaBase64 });
-      } catch (err) {
-        setErrors({ eleventaFile: String(err) });
-        setSubmitting(false);
-      }
-      return;
-    }
-
-    const val = validateSetup({ businessName, ownerName, pin });
-    if (!val.success) {
-      setErrors(val.errors);
-      return;
-    }
-
-    setSubmitting(true);
-    setErrors({});
-    try {
-      await completeSetup({
-        businessName: val.data.businessName,
-        ownerName: val.data.ownerName,
-        ownerUsername: "dueno",
-        pin: val.data.pin,
-        requireOpenRegister: requireCash,
-        seedDemoData: seedDemo,
-      });
-    } catch {
+          seedDemoData: fromEleventa ? false : seedDemo,
+        },
+        fromEleventa
+          ? async () => {
+              setProgress("Importando datos de Eleventa. Puede tardar varios minutos: no cierres la app.");
+              await api.importEleventa({ fdbBase64: eleventaBase64 });
+            }
+          : undefined,
+      );
+    } catch (err) {
+      setErrors({ [fromEleventa ? "eleventaFile" : "form"]: message(err) });
+      setImportFailed(fromEleventa);
       setSubmitting(false);
+      setProgress(null);
     }
   };
 
   return (
     <div className="grid min-h-full place-items-center bg-ink p-4 text-paper">
+      {progress && (
+        <div role="status" aria-live="polite" className="fixed inset-0 z-50 grid place-items-center bg-ink/95 p-6 text-center">
+          <div className="space-y-4">
+            <Spinner className="h-8 w-8" />
+            <p className="mx-auto max-w-sm text-sm text-paper">{progress}</p>
+          </div>
+        </div>
+      )}
       <div className="w-full max-w-lg rounded-2xl border border-line bg-surface p-6 shadow-2xl">
         <div className="flex items-center gap-3">
           <div className="grid h-10 w-10 place-items-center rounded-xl bg-lime text-ink">
@@ -183,6 +187,11 @@ export function SetupWizard() {
                   {eleventaFile ?? "Ningún archivo seleccionado"}
                 </span>
               </div>
+              {reading && (
+                <p role="status" className="mt-2 flex items-center gap-2 text-xs text-muted">
+                  <Spinner /> Leyendo el archivo…
+                </p>
+              )}
               {errors.eleventaFile && (
                 <p className="mt-2 text-xs text-danger">{errors.eleventaFile}</p>
               )}
@@ -212,12 +221,14 @@ export function SetupWizard() {
           </div>
 
           <div>
-            <label className="text-xs font-semibold text-paper">PIN de seguridad (4 a 6 dígitos)</label>
+            <label className="text-xs font-semibold text-paper">PIN de seguridad (4 dígitos)</label>
             <Input
               type="password"
-              maxLength={6}
+              maxLength={4}
+              inputMode="numeric"
+              autoComplete="off"
               value={pin}
-              onChange={(e) => setPin(e.target.value)}
+              onChange={(e) => setPin(e.target.value.replace(/\D/g, ""))}
               placeholder="••••"
               className="mt-1.5"
             />
@@ -247,9 +258,20 @@ export function SetupWizard() {
             )}
           </div>
 
-          <Button type="submit" disabled={submitting} className="mt-5 w-full h-11">
-            {submitting ? <Spinner /> : <ArrowRight size={18} />} Completar inicio
+          {errors.form && (
+            <p role="alert" className="mt-4 text-sm text-danger">
+              {errors.form}
+            </p>
+          )}
+          <Button type="submit" disabled={submitting || reading} className="mt-5 h-12 w-full">
+            {submitting ? <Spinner /> : <ArrowRight size={18} />}
+            {importFailed ? "Reintentar importación" : "Completar inicio"}
           </Button>
+          {importFailed && (
+            <Button type="button" variant="secondary" className="mt-3 h-12 w-full" onClick={enterAfterSetup}>
+              Entrar sin importar
+            </Button>
+          )}
         </form>
       </div>
     </div>

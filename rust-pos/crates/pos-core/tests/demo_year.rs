@@ -51,3 +51,24 @@ fn el_reloj_del_almacen_se_restaura_al_terminar() {
     let (store, _) = tienda(10, 3);
     assert_eq!(store.clock.now_ms(), NOW);
 }
+
+#[test]
+fn el_ano_demo_incluye_fiados_con_abonos_algunos_liquidados_y_devoluciones() {
+    let (store, r) = tienda(365, 1);
+    assert!(r.credits > 20, "fiados: {}", r.credits);
+    assert!(r.credit_payments > 10, "abonos: {}", r.credit_payments);
+    assert!(r.refunds > 5, "devoluciones: {}", r.refunds);
+
+    let creditos = pos_core::queries::list_credits(&store.conn, None, NOW).unwrap();
+    let pagado = |c: &serde_json::Value| c["pendingCents"].as_i64() == Some(0);
+    assert!(creditos.iter().any(pagado), "debe haber fiados liquidados");
+    assert!(
+        creditos.iter().any(|c| !pagado(c)),
+        "debe haber clientes que aún deben"
+    );
+    let devueltas: i64 = store
+        .conn
+        .query_row("SELECT COUNT(*) FROM sale_refunds", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(devueltas as usize, r.refunds);
+}

@@ -28,7 +28,7 @@ export function CombinedCashModal({ open, onClose }: CombinedCashModalProps) {
     <Modal
       open={open}
       onClose={onClose}
-      title="Vista combinada de cajas (R35)"
+      title="Vista combinada de cajas"
       subtitle="Supervisión en tiempo real de todos los equipos del negocio (Solo dueño)"
       footer={
         <Button variant="secondary" className="w-full" onClick={onClose}>
@@ -67,7 +67,7 @@ export function CombinedCashModal({ open, onClose }: CombinedCashModalProps) {
             <div className="space-y-2">
               <div className="text-xs font-semibold text-muted">Desglose por caja / equipo</div>
               {data.boxes.map((box, idx) => {
-                const devId = box.device_id || `Caja ${idx + 1}`;
+                const devId = box.device_name || `Caja ${idx + 1}`;
                 const isMobile = devId.toLowerCase().includes("android") || devId.toLowerCase().includes("phone");
                 return (
                   <div key={idx} className="rounded-xl border border-line bg-card p-3">

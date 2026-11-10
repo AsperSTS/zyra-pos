@@ -123,9 +123,9 @@ export function ProductModal({ open, onClose, product, onSaved }: ProductModalPr
       onClose={onClose}
       title={
         confirmPriceChange
-          ? "Confirmar cambio de precio (R17)"
+          ? "Confirmar cambio de precio"
           : confirmCreate
-            ? "Confirmar alta de producto (R11)"
+            ? "Confirmar alta de producto"
             : product
               ? "Editar producto"
               : "Nuevo producto"
@@ -171,7 +171,7 @@ export function ProductModal({ open, onClose, product, onSaved }: ProductModalPr
     >
       {confirmPriceChange && product ? (
         <div className="rounded-xl border border-line bg-ink p-4 text-center">
-          <div className="text-xs uppercase tracking-wider text-muted">Precio antes → después (R17)</div>
+          <div className="text-xs uppercase tracking-wider text-muted">Precio antes → después</div>
           <div className="mt-2 text-2xl font-bold tabular-nums">
             <span className="text-muted line-through">{money(product.price_cents)}</span> → <span className="text-lime">{money(parsedPrice)}</span>
           </div>
@@ -179,7 +179,7 @@ export function ProductModal({ open, onClose, product, onSaved }: ProductModalPr
         </div>
       ) : confirmCreate && !product ? (
         <div className="rounded-xl border border-line bg-ink p-4 space-y-2 text-xs">
-          <div className="text-xs uppercase tracking-wider text-muted font-semibold">Resumen de alta de producto (R11)</div>
+          <div className="text-xs uppercase tracking-wider text-muted font-semibold">Resumen de alta de producto</div>
           <div className="flex justify-between border-b border-line pb-1.5">
             <span className="text-muted">Nombre:</span>
             <span className="font-bold text-paper">{name.trim().toUpperCase()}</span>
@@ -223,7 +223,7 @@ export function ProductModal({ open, onClose, product, onSaved }: ProductModalPr
             </Field>
           </div>
           <div className="rounded-xl border border-line bg-ink/50 p-2.5">
-            <div className="text-xs font-semibold text-muted">Códigos de barra alternos (R57)</div>
+            <div className="text-xs font-semibold text-muted">Códigos de barra alternos</div>
             <div className="mt-1.5 flex gap-1.5">
               <Input value={newAltCode} onChange={(e) => setNewAltCode(e.target.value)} placeholder="Código alterno" onKeyDown={(e) => e.key === "Enter" && (e.preventDefault(), handleAddAltCode())} />
               <Button size="sm" variant="secondary" onClick={handleAddAltCode}><Plus size={14} /></Button>
@@ -243,7 +243,7 @@ export function ProductModal({ open, onClose, product, onSaved }: ProductModalPr
             <Field label="Categoría">
               <Input value={category} onChange={(e) => setCategory(e.target.value)} placeholder="Botanas" />
             </Field>
-            <Field label="Unidad de medida (R58)">
+            <Field label="Unidad de medida">
               <Select value={unit} onChange={(e) => setUnit(e.target.value)}>
                 <option value="PIEZA">Pieza (entera)</option>
                 <option value="KG">Kilogramo (decimal)</option>

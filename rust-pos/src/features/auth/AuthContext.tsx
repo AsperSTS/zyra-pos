@@ -19,7 +19,10 @@ interface AuthContextValue {
   login: (username: string, pin: string) => Promise<AuthUser>;
   loginBiometric: (userId: string) => Promise<AuthUser>;
   logout: () => Promise<void>;
-  completeSetup: (input: SetupBusinessInput) => Promise<AuthUser>;
+  /** Crea el negocio y, si se da `beforeEnter`, lo ejecuta antes de abrir la app (p. ej. importar Eleventa). */
+  completeSetup: (input: SetupBusinessInput, beforeEnter?: () => Promise<void>) => Promise<AuthUser>;
+  /** Abre la app con el dueño ya creado cuando `beforeEnter` falló y se decide continuar. */
+  enterAfterSetup: () => void;
   refreshSession: () => Promise<void>;
 }
 
@@ -33,6 +36,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const timerRef = useRef<number | null>(null);
+  const pendingOwner = useRef<AuthUser | null>(null);
 
   const resetTimer = useCallback(() => {
     if (timerRef.current) window.clearTimeout(timerRef.current);
@@ -121,9 +125,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const completeSetup = useCallback(
-    async (input: SetupBusinessInput) => {
+    async (input: SetupBusinessInput, beforeEnter?: () => Promise<void>) => {
       setError("");
-      const owner = await api.initialSetup(input);
+      const owner = pendingOwner.current ?? (await api.initialSetup(input));
+      pendingOwner.current = owner;
+      if (beforeEnter) await beforeEnter();
+      pendingOwner.current = null;
       setNeedsSetup(false);
       setUser(owner);
       resetTimer();
@@ -131,6 +138,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     },
     [resetTimer],
   );
+
+  const enterAfterSetup = useCallback(() => {
+    const owner = pendingOwner.current;
+    if (!owner) return;
+    pendingOwner.current = null;
+    setNeedsSetup(false);
+    setUser(owner);
+    resetTimer();
+  }, [resetTimer]);
 
   return (
     <AuthContext.Provider
@@ -143,6 +159,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         loginBiometric,
         logout,
         completeSetup,
+        enterAfterSetup,
         refreshSession,
       }}
     >

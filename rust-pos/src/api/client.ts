@@ -9,6 +9,11 @@ export class AppError extends Error {
     this.code = code;
     Object.setPrototypeOf(this, AppError.prototype);
   }
+
+  /** La UI muestra `String(error)`: el cajero ve solo el mensaje, sin "AppError:". */
+  override toString(): string {
+    return this.message;
+  }
 }
 
 type SessionExpiredListener = () => void;
@@ -33,8 +38,24 @@ export function setStepUpHandler(handler: StepUpHandler | null): void {
   stepUpHandler = handler;
 }
 
+/** Huellas de mensajes de la base o del sistema que el cajero no debe ver tal cual. */
+const TECHNICAL = /sqlite|rusqlite|database|no such (table|column)|constraint|serde|missing field|unknown field|invalid type|invalid value|invalid args|for command|deserializ|panick|poison|mutex|unwrap|stack|json|syntax error|\bnull\b|undefined|typeerror|\bat \w+::/i;
+
+/** Texto para mostrar: los mensajes técnicos se cambian por uno claro y el original queda en la consola. */
+export function friendlyMessage(message: string): string {
+  if (!TECHNICAL.test(message)) return message;
+  console.error("Detalle técnico:", message);
+  return "Ocurrió un problema inesperado. Intente de nuevo; si sigue, avise al dueño.";
+}
+
 /** Convierte cualquier error de `invoke` en un `AppError` con código estable. */
 function toAppError(raw: unknown): AppError {
+  const error = rawToAppError(raw);
+  const message = friendlyMessage(error.message);
+  return message === error.message ? error : new AppError(error.code, message);
+}
+
+function rawToAppError(raw: unknown): AppError {
   if (raw instanceof AppError) {
     return raw;
   }

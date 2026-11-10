@@ -3,7 +3,7 @@
 //! Es **determinista** en lo que importa (importes, fechas, cantidades): la misma semilla produce
 //! las mismas ventas; solo los ids internos son aleatorios. Genera ventas con
 //! picos (fin de semana, diciembre, 10 de mayo) y crecimiento, resurtidos con alzas de
-//! costo, mermas, gastos y cortes de caja. Opcional: una tienda real arranca vacía (R54).
+//! costo, mermas, gastos, fiados con abonos, devoluciones y cortes de caja. Opcional: una tienda real arranca vacía (R54).
 //! Todo pasa por las operaciones normales, así que el log queda igual que uno real.
 
 use std::sync::Arc;
@@ -16,11 +16,14 @@ use crate::clock::{Clock, FixedClock};
 use crate::error::Result;
 use crate::ops::credits::today_iso_from_ms;
 use crate::ops::{
-    close_cash, create_sale, loss_stock, open_cash, receive_stock, record_expense, upsert_product,
-    ExpenseInput, LossStockInput, PaymentPartInput, ProductInput, ReceiveStockInput, SaleInput,
-    SaleItemInput, PAYMENT_CARD, PAYMENT_CASH,
+    add_credit_payment, close_cash, create_flexible_credit, create_sale, loss_stock, open_cash,
+    receive_stock, record_expense, register_refund, upsert_customer, upsert_product,
+    CreditPaymentInput, CustomerInput, ExpenseInput, FlexibleCreditInput, LossStockInput,
+    PaymentPartInput, ProductInput, ReceiveStockInput, RefundItemInput, RegisterRefundInput,
+    SaleInput, SaleItemInput, PAYMENT_CARD, PAYMENT_CASH,
 };
 use crate::queries::get_current_stock;
+use crate::seed_year_catalog::CATALOG;
 use crate::store::Store;
 
 const DAY: i64 = 86_400_000;
@@ -28,40 +31,15 @@ const HOUR: i64 = 3_600_000;
 const RESTOCK_BELOW_MILLI: i64 = 8_000;
 const RESTOCK_QTY: i64 = 40;
 
-/// (nombre, categoría, precio, costo) en centavos.
-const CATALOG: &[(&str, &str, i64, i64)] = &[
-    ("CUADERNO PROFESIONAL", "Papelería", 3500, 2200),
-    ("LÁPIZ HB", "Papelería", 600, 300),
-    ("PLUMA AZUL", "Papelería", 800, 450),
-    ("BORRADOR", "Papelería", 500, 250),
-    ("COLORES 12 PZAS", "Papelería", 4500, 2800),
-    ("PEGAMENTO BARRA", "Papelería", 1800, 1000),
-    ("TIJERAS", "Papelería", 2500, 1500),
-    ("MOCHILA ESCOLAR", "Escolar", 29900, 18000),
-    ("UNIFORME POLO", "Escolar", 19900, 12500),
-    ("LONCHERA", "Escolar", 15900, 9500),
-    ("REFRESCO 600 ML", "Bebidas", 2200, 1600),
-    ("AGUA 1 L", "Bebidas", 1500, 900),
-    ("JUGO 250 ML", "Bebidas", 1400, 900),
-    ("SABRITAS 45 G", "Botanas", 1800, 1300),
-    ("GALLETAS", "Botanas", 1600, 1100),
-    ("CHICLES", "Botanas", 500, 300),
-    ("PILAS AA", "Variedades", 4500, 3000),
-    ("LLAVERO", "Variedades", 3000, 1500),
-    ("BOLSA REGALO", "Regalos", 2500, 1200),
-    ("TARJETA FELICITACIÓN", "Regalos", 3500, 1800),
-    ("PELUCHE", "Regalos", 18900, 11000),
-    ("GLOBO METÁLICO", "Regalos", 6500, 3500),
-    ("VELA CUMPLEAÑOS", "Regalos", 1200, 600),
-    ("CINTA ADHESIVA", "Papelería", 1900, 1100),
-];
-
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct DemoYearSummary {
     pub days: u32,
     pub sales: usize,
     pub restocks: usize,
     pub expenses: usize,
+    pub credits: usize,
+    pub credit_payments: usize,
+    pub refunds: usize,
 }
 
 struct Ctx<'a> {
@@ -69,6 +47,10 @@ struct Ctx<'a> {
     clock: Arc<FixedClock>,
     rng: StdRng,
     ids: Vec<String>,
+    customers: Vec<String>,
+    /// Fiados abiertos: (id, saldo pendiente).
+    credits: Vec<(String, i64)>,
+    sale_ids: Vec<String>,
     summary: DemoYearSummary,
 }
 
@@ -136,8 +118,11 @@ fn sell_once(ctx: &mut Ctx<'_>, when: i64) {
         }]),
         ..SaleInput::default()
     };
-    if create_sale(&ctx.actor(), ctx.store, input).is_ok() {
+    if let Ok(sale) = create_sale(&ctx.actor(), ctx.store, input) {
         ctx.summary.sales += 1;
+        if let Some(id) = sale["id"].as_str() {
+            ctx.sale_ids.push(id.to_string());
+        }
     }
 }
 
@@ -202,6 +187,8 @@ fn run_day(ctx: &mut Ctx<'_>, day: u32, days: u32, base: i64, drift: i64) {
     if ctx.rng.random_bool(0.1) {
         merma(ctx, evening);
     }
+    credit_activity(ctx, evening - HOUR);
+    maybe_refund(ctx, evening - 2 * HOUR);
     restock(ctx, evening, drift);
     ctx.at(evening + 30 * 60_000);
     let _ = close_cash(&ctx.actor(), ctx.store, None, "Corte demo");
@@ -218,6 +205,116 @@ fn merma(ctx: &mut Ctx<'_>, when: i64) {
             note: None,
         };
         let _ = loss_stock(&ctx.actor(), ctx.store, input);
+    }
+}
+
+const CUSTOMER_NAMES: &[&str] = &[
+    "María López",
+    "José Hernández",
+    "Ana Martínez",
+    "Luis García",
+    "Carmen Pérez",
+    "Pedro Sánchez",
+    "Laura Ramírez",
+    "Jorge Torres",
+];
+
+fn seed_customers(ctx: &mut Ctx<'_>) -> Result<Vec<String>> {
+    let mut ids = Vec::new();
+    for (i, name) in CUSTOMER_NAMES.iter().enumerate() {
+        let input = CustomerInput {
+            name: (*name).into(),
+            phone: Some(format!("55500000{i:02}")),
+            ..CustomerInput::default()
+        };
+        let created = upsert_customer(&ctx.actor(), ctx.store, input)?;
+        ids.push(created["id"].as_str().unwrap_or_default().to_string());
+    }
+    Ok(ids)
+}
+
+/// Fiados nuevos de clientes conocidos y abonos a los abiertos: unos se liquidan y otros quedan debiendo.
+fn credit_activity(ctx: &mut Ctx<'_>, when: i64) {
+    ctx.at(when);
+    if ctx.rng.random_bool(0.3) && !ctx.customers.is_empty() {
+        let idx = ctx.rng.random_range(0..ctx.customers.len());
+        let amount: i64 = ctx.rng.random_range(5_000..40_000);
+        let input = FlexibleCreditInput {
+            customer_id: ctx.customers.get(idx).cloned().unwrap_or_default(),
+            amount_cents: amount,
+            notes: Some("Fiado demo".into()),
+        };
+        if let Ok(opened) = create_flexible_credit(&ctx.actor(), ctx.store, input) {
+            if let Some(id) = opened["creditId"].as_str() {
+                ctx.credits.push((id.to_string(), amount));
+                ctx.summary.credits += 1;
+            }
+        }
+    }
+    pay_credits(ctx);
+}
+
+fn pay_credits(ctx: &mut Ctx<'_>) {
+    for i in 0..ctx.credits.len() {
+        if !ctx.rng.random_bool(0.15) {
+            continue;
+        }
+        let Some((id, pending)) = ctx.credits.get(i).cloned() else {
+            continue;
+        };
+        // Abonos de un tercio o del saldo completo (liquida).
+        let pay = if ctx.rng.random_bool(0.4) {
+            pending
+        } else {
+            (pending / 3).max(100).min(pending)
+        };
+        let input = CreditPaymentInput {
+            credit_id: id,
+            amount_cents: pay,
+            method: None,
+            note: None,
+        };
+        if add_credit_payment(&ctx.actor(), ctx.store, input).is_ok() {
+            ctx.summary.credit_payments += 1;
+            if let Some(entry) = ctx.credits.get_mut(i) {
+                entry.1 -= pay;
+            }
+        }
+    }
+    ctx.credits.retain(|(_, pending)| *pending > 0);
+}
+
+/// Devolución de una pieza de una venta anterior; casi siempre regresa al inventario.
+fn maybe_refund(ctx: &mut Ctx<'_>, when: i64) {
+    if ctx.sale_ids.is_empty() || !ctx.rng.random_bool(0.08) {
+        return;
+    }
+    ctx.at(when);
+    let idx = ctx.rng.random_range(0..ctx.sale_ids.len());
+    let sale_id = ctx.sale_ids.swap_remove(idx);
+    let item: Option<String> = ctx
+        .store
+        .conn
+        .query_row(
+            "SELECT id FROM sale_items WHERE sale_id = ?1 LIMIT 1",
+            [&sale_id],
+            |r| r.get(0),
+        )
+        .ok();
+    let Some(sale_item_id) = item else { return };
+    let input = RegisterRefundInput {
+        sale_id,
+        items: vec![RefundItemInput {
+            sale_item_id,
+            qty_milli: 1000,
+            restock: ctx.rng.random_bool(0.85),
+        }],
+        reason: "Devolución demo".into(),
+        reason_code: None,
+        method: None,
+    };
+    if register_refund(&ctx.actor(), ctx.store, input).is_ok() {
+        ctx.summary.refunds += 1;
     }
 }
 
@@ -244,6 +341,9 @@ fn generate(
         clock,
         rng: StdRng::seed_from_u64(seed),
         ids: Vec::new(),
+        customers: Vec::new(),
+        credits: Vec::new(),
+        sale_ids: Vec::new(),
         summary: DemoYearSummary {
             days,
             ..DemoYearSummary::default()
@@ -265,6 +365,7 @@ fn generate(
         ctx.ids
             .push(created["id"].as_str().unwrap_or_default().to_string());
     }
+    ctx.customers = seed_customers(&mut ctx)?;
     for day in 0..days {
         // El costo sube 6 % cada 90 días, como pasa con los proveedores.
         let drift = i64::from(day / 90) * 6;

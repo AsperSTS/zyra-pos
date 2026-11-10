@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Camera, Minus, Plus, Search, ShoppingCart, Trash2 } from "lucide-react";
-import { api, type QuoteCartResponse, type QuoteLineResult } from "../../api";
+import { AppError, api, type QuoteCartResponse, type QuoteLineResult } from "../../api";
+import { OpenCashModal } from "../cash/OpenCashModal";
 import type { Customer, Product, SaleDetail } from "../../bindings";
 import { money, qty } from "../../lib/format";
 import { BarcodeScannerHandler } from "../../lib/scanner";
 import { Receipt } from "../receipt";
-import { Scanner } from "../../components/Scanner";
+import { Scanner } from "../../components/LazyScanner";
 import { Button, Card, Empty, Input, useToast } from "../../components/ui";
 import { CartTabs, type CartSlotSummary } from "./CartTabs";
 import { ConflictModal } from "./ConflictModal";
@@ -16,14 +17,42 @@ export interface CartItem {
   qtyMilli: number;
 }
 
+/**
+ * Cambia la copia guardada de cada producto por la vigente y quita los dados de baja.
+ * El catálogo del arranque es parcial (500 productos): si no viene, se deja como está y
+ * el núcleo valida precio y estado al cobrar (R12, R19).
+ */
+export function refreshCarts(
+  prev: Record<number, CartItem[]>,
+  byId: Map<string, Product>,
+): Record<number, CartItem[]> {
+  let changed = false;
+  const next: Record<number, CartItem[]> = {};
+  for (const [slot, items] of Object.entries(prev)) {
+    next[Number(slot)] = items.flatMap((item) => {
+      const fresh = byId.get(item.product.id);
+      if (!fresh) return [item];
+      if (!fresh.active) {
+        changed = true;
+        return [];
+      }
+      if (fresh !== item.product) changed = true;
+      return [{ ...item, product: fresh }];
+    });
+  }
+  return changed ? next : prev;
+}
+
 export function SellScreen({
-  products: _products,
+  products,
   customers,
   reload,
+  ticket,
 }: {
   products: Product[];
   customers: Customer[];
   reload: () => Promise<void>;
+  ticket?: { businessName: string; footer: string };
 }) {
   const notify = useToast();
   const [activeSlot, setActiveSlot] = useState(1);
@@ -35,7 +64,11 @@ export function SellScreen({
   const [paymentOpen, setPaymentOpen] = useState(false);
   const [scannerOpen, setScannerOpen] = useState(false);
   const [receipt, setReceipt] = useState<SaleDetail | null>(null);
+  const [openCash, setOpenCash] = useState(false);
+  const [quoting, setQuoting] = useState(false);
+  const [quoteError, setQuoteError] = useState("");
   const loadedSlotsRef = useRef(false);
+  const modalOpen = paymentOpen || scannerOpen || openCash || Boolean(receipt) || Boolean(conflictData);
 
   const cart = carts[activeSlot] ?? [];
   const activeQuote = quotes[activeSlot] ?? null;
@@ -48,8 +81,7 @@ export function SellScreen({
         const entries = await Promise.all(
           [1, 2, 3, 4].map(async (slot) => {
             const saved = await api.getPendingCart(slot - 1);
-            let parsed: unknown = [];
-            try { parsed = saved?.cart_json ? JSON.parse(saved.cart_json) : []; } catch { parsed = []; }
+            const parsed: unknown = saved?.cart ?? [];
             const rawItems = Array.isArray(parsed) ? (parsed as CartItem[]) : [];
             return [slot, rawItems] as const;
           }),
@@ -72,6 +104,14 @@ export function SellScreen({
     };
   }, []);
 
+  // Los carritos guardados llevan una copia del producto: al recargar el catálogo se usa la
+  // versión vigente (precio, nombre, unidad) y se quitan los productos dados de baja (R12).
+  useEffect(() => {
+    if (!loadedSlotsRef.current) return;
+    const byId = new Map(products.map((p) => [p.id, p]));
+    setCarts((prev) => refreshCarts(prev, byId));
+  }, [products]);
+
   // R3, R21, R22, R27, R71: Cotizar carrito en Rust (`api.quoteCart`) y persistir ranura (`api.savePendingCart`)
   useEffect(() => {
     if (!loadedSlotsRef.current) return;
@@ -83,9 +123,12 @@ export function SellScreen({
 
     if (currentItems.length === 0) {
       setQuotes((prev) => ({ ...prev, [activeSlot]: null }));
+      setQuoting(false);
+      setQuoteError("");
       return;
     }
 
+    setQuoting(true);
     void (async () => {
       try {
         const res = await api.quoteCart({
@@ -99,10 +142,14 @@ export function SellScreen({
         });
         if (!cancelled) {
           setQuotes((prev) => ({ ...prev, [activeSlot]: res }));
+          setQuoteError("");
+          setQuoting(false);
         }
-      } catch {
+      } catch (reason) {
         if (!cancelled) {
           setQuotes((prev) => ({ ...prev, [activeSlot]: null }));
+          setQuoteError(String(reason));
+          setQuoting(false);
         }
       }
     })();
@@ -113,6 +160,8 @@ export function SellScreen({
   }, [activeSlot, carts]);
 
   const subtotalCents = activeQuote?.totalCents ?? 0;
+  // Solo se cobra con una cotización vigente del núcleo: nunca con un total viejo o en cero.
+  const canCharge = cart.length > 0 && !quoting && activeQuote !== null;
 
   const lineQuoteByProductId = useMemo(() => {
     const map = new Map<string, QuoteLineResult>();
@@ -151,10 +200,14 @@ export function SellScreen({
   );
 
   const handleScanCode = useCallback(
-    async (code: string) => {
+    async (code: string, fallback?: Product) => {
+      setQuery("");
+      setSearchResults([]);
       try {
         const matches = await api.matchesByCode(code);
-        if (matches.length === 0) {
+        if (matches.length === 0 && fallback) {
+          addProduct(fallback);
+        } else if (matches.length === 0) {
           notify(`Sin producto para: ${code}`, "error");
         } else if (matches.length === 1 && matches[0]) {
           addProduct(matches[0]);
@@ -168,6 +221,13 @@ export function SellScreen({
     [addProduct, notify],
   );
 
+  // Enter en el buscador: primero el código exacto (barras o interno); si no hay, el primer resultado.
+  const submitSearch = async () => {
+    const text = query.trim();
+    if (!text) return;
+    await handleScanCode(text, searchResults[0]);
+  };
+
   // Lector de códigos de barras por teclado (T3.6)
   useEffect(() => {
     const handler = new BarcodeScannerHandler({
@@ -175,6 +235,9 @@ export function SellScreen({
       onSearchSuggest: (text) => setQuery(text),
     });
     const onKeyDown = (e: KeyboardEvent) => {
+      // Con una ventana abierta (cobro, recibo, cámara) los atajos y el lector no tocan el carrito:
+      // cambiar de ranura a mitad del cobro registraría otro carrito.
+      if (modalOpen) return;
       // Atajos de Zyra: F1 a F4 cambian ranura de carrito; F5 abre cobro
       if (e.key === "F1") { e.preventDefault(); setActiveSlot(1); }
       else if (e.key === "F2") { e.preventDefault(); setActiveSlot(2); }
@@ -182,14 +245,14 @@ export function SellScreen({
       else if (e.key === "F4") { e.preventDefault(); setActiveSlot(4); }
       else if (e.key === "F5") {
         e.preventDefault();
-        if (cart.length > 0) setPaymentOpen(true);
+        if (canCharge) setPaymentOpen(true);
       } else {
         handler.handleKeyDown(e);
       }
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [handleScanCode, cart.length]);
+  }, [handleScanCode, canCharge, modalOpen]);
 
   // Búsqueda de productos en catálogo
   useEffect(() => {
@@ -240,7 +303,17 @@ export function SellScreen({
           <Input
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="Escanear o buscar por nombre o código… (F2)"
+            onKeyDown={(e) => {
+              if (e.key !== "Enter") return;
+              // El lector también teclea aquí: este Enter se atiende una sola vez.
+              e.preventDefault();
+              e.stopPropagation();
+              void submitSearch();
+            }}
+            autoComplete="off"
+            autoCorrect="off"
+            spellCheck={false}
+            placeholder="Escanear o buscar por nombre o código…"
             className="pl-9 h-10"
           />
           {searchResults.length > 0 && (
@@ -330,12 +403,17 @@ export function SellScreen({
         <div className="flex items-center justify-between gap-4">
           <div>
             <div className="text-[11px] uppercase tracking-wider text-muted font-semibold">Total venta</div>
-            <div className="text-3xl font-extrabold tracking-tight text-paper tabular-nums">{money(subtotalCents)}</div>
+            <div className="text-3xl font-extrabold tracking-tight text-paper tabular-nums">
+              {quoting && !activeQuote ? "…" : money(subtotalCents)}
+            </div>
+            {quoteError && cart.length > 0 && (
+              <div className="mt-1 max-w-md text-xs text-danger">No se pudo calcular el total: {quoteError}</div>
+            )}
           </div>
           <Button
             size="lg"
             onClick={() => setPaymentOpen(true)}
-            disabled={cart.length === 0}
+            disabled={!canCharge}
             className="h-14 px-8 text-base font-bold min-w-48"
           >
             Cobrar (F5)
@@ -361,29 +439,56 @@ export function SellScreen({
           customers={customers}
           onClose={() => setPaymentOpen(false)}
           onConfirm={async (data) => {
-            const sale = await api.createSale({
-              items: cart.map((i) => ({
-                productId: i.product.id,
-                qtyMilli: i.qtyMilli,
-                unitPriceCents: i.product.price_cents,
-              })),
-              paymentMethod: data.payments[0]?.method ?? "efectivo",
-              paidCents: data.paidCents,
-              payments: data.payments,
-              customerId: data.customerId,
-              note: data.note,
-            });
+            let sale;
+            try {
+              sale = await api.createSale({
+                // Precio de lista vigente según la cotización del núcleo (R19): un carrito
+                // guardado no manda un precio viejo que exigiría permiso de cambio de precio.
+                items: cart.map((i) => ({
+                  productId: i.product.id,
+                  qtyMilli: i.qtyMilli,
+                  unitPriceCents: lineQuoteByProductId.get(i.product.id)?.unitPriceCents ?? i.product.price_cents,
+                })),
+                paymentMethod: data.payments[0]?.method ?? "efectivo",
+                paidCents: data.paidCents,
+                payments: data.payments,
+                customerId: data.customerId,
+                note: data.note,
+              });
+            } catch (reason) {
+              // Caja cerrada y la tienda exige abrirla: se abre aquí mismo y se vuelve al cobro.
+              if (reason instanceof AppError && reason.code === "cash_closed") {
+                setPaymentOpen(false);
+                setOpenCash(true);
+                return;
+              }
+              throw reason;
+            }
+            // La venta ya quedó registrada: desde aquí ningún error debe invitar a cobrar de nuevo.
             setCarts((prev) => ({ ...prev, [activeSlot]: [] }));
             setPaymentOpen(false);
-            if (sale.id) {
-              const detail = await api.getSale(sale.id);
-              if (detail) setReceipt(detail);
-            }
             void reload();
+            if (sale.id) {
+              try {
+                const detail = await api.getSale(sale.id);
+                if (detail) setReceipt(detail);
+              } catch {
+                notify("Venta registrada. No se pudo mostrar el ticket.", "error");
+              }
+            }
           }}
         />
       )}
 
+      <OpenCashModal
+        open={openCash}
+        onClose={() => setOpenCash(false)}
+        onSaved={() => {
+          notify("Caja abierta. Ya puede cobrar.");
+          void reload();
+          setPaymentOpen(true);
+        }}
+      />
       <Scanner open={scannerOpen} onClose={() => setScannerOpen(false)} onScan={handleScanCode} />
       <Receipt
         open={Boolean(receipt)}
@@ -391,6 +496,8 @@ export function SellScreen({
         customers={customers}
         onClose={() => setReceipt(null)}
         onNewSale={() => setReceipt(null)}
+        businessName={ticket?.businessName}
+        footer={ticket?.footer}
       />
     </div>
   );

@@ -85,7 +85,7 @@ export function CashMoveModal({ kind, onClose, onSaved }: CashMoveModalProps) {
           />
         </Field>
 
-        <Field label="Motivo del movimiento (R39)">
+        <Field label="Motivo del movimiento">
           <Select value={reason} onChange={(e) => setReason(e.target.value)}>
             {isEntry ? (
               <>

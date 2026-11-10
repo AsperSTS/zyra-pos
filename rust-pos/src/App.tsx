@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useState, useMemo } from "react";
+import { Suspense, useCallback, useEffect, useState, useMemo } from "react";
 import {
   AlertTriangle,
   BarChart3,
   ClipboardList,
+  LayoutDashboard,
   LogOut,
   Package,
   RefreshCw,
@@ -16,24 +17,32 @@ import { api } from "./api";
 import type { Bootstrap } from "./bindings";
 import { ToastProvider, Badge, Button, Spinner, cn } from "./components/ui";
 import { ActivityToasts } from "./components/Activity";
+import { moneyShort, roleLabel } from "./lib/format";
+import { rememberSection } from "./lib/settingsSection";
 import { LinkBar } from "./features/link";
 import { listen } from "@tauri-apps/api/event";
+import { useQueryClient } from "@tanstack/react-query";
 import { useAuth, LoginScreen, SetupWizard, StepUpHost } from "./features/auth";
 import { SellScreen } from "./features/sell";
-import { InventoryScreen } from "./features/inventory";
-import { CustomersScreen } from "./features/customers";
-import { OrdersScreen } from "./features/orders";
-import { PromotionsScreen } from "./features/promotions";
-import { CashScreen } from "./features/cash";
-import { ReportsScreen } from "./features/reports";
-import { DashboardScreen } from "./features/dashboard";
-import { SettingsScreen } from "./features/settings";
+import { ScreenSkeleton } from "./components/Skeleton";
+import { ScreenErrorBoundary } from "./components/ErrorBoundary";
+import {
+  CashScreen,
+  CustomersScreen,
+  DashboardScreen,
+  InventoryScreen,
+  OrdersScreen,
+  PromotionsScreen,
+  ReportsScreen,
+  SettingsScreen,
+  preloadScreens,
+} from "./screens";
 
 type Tab = "panel" | "vender" | "inventario" | "pedidos" | "promociones" | "clientes" | "caja" | "reportes" | "ajustes";
 
 /** `needs` es el permiso del rol que habilita la pantalla (solo para mostrarla; el backend valida de nuevo). */
 const NAV: { id: Tab; label: string; short: string; icon: typeof ShoppingCart; needs: string }[] = [
-  { id: "panel", label: "Panel", short: "Panel", icon: BarChart3, needs: "vender" },
+  { id: "panel", label: "Panel", short: "Panel", icon: LayoutDashboard, needs: "vender" },
   { id: "vender", label: "Vender", short: "Vender", icon: ShoppingCart, needs: "vender" },
   { id: "inventario", label: "Inventario", short: "Stock", icon: Package, needs: "alta_rapida_producto" },
   { id: "pedidos", label: "Pedidos", short: "Pedidos", icon: ClipboardList, needs: "vender" },
@@ -51,7 +60,11 @@ export default function App() {
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
 
+  const queryClient = useQueryClient();
   const load = useCallback(async () => {
+    // Cada pantalla llama a `reload` tras guardar: las listas en caché (inventario, ventas)
+    // también se vuelven a pedir.
+    void queryClient.invalidateQueries();
     try {
       const next = await api.bootstrap();
       setData(next);
@@ -61,7 +74,7 @@ export default function App() {
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [queryClient]);
 
   const userId = user?.id ?? null;
 
@@ -86,6 +99,12 @@ export default function App() {
       void unlisten.then((stop) => stop());
     };
   }, [userId, load]);
+
+  // Con sesión abierta, el código de las demás pantallas se baja cuando el equipo está libre.
+  useEffect(() => {
+    if (!userId) return;
+    return preloadScreens();
+  }, [userId]);
 
   // Solo se muestran las pantallas que el rol puede usar.
   const nav = useMemo(
@@ -147,8 +166,7 @@ export default function App() {
             No se pudo abrir la app
           </h1>
           <p className="mt-1 text-xs leading-relaxed text-muted">
-            {error ||
-              "El núcleo no respondió. Si estás en el navegador, abre la app de escritorio con pnpm tauri dev."}
+            {error || "No se pudo cargar la información de la tienda. Intente de nuevo."}
           </p>
           <Button className="mt-4" onClick={() => void load()}>
             <RefreshCw size={16} /> Reintentar
@@ -159,6 +177,7 @@ export default function App() {
   }
 
   const cashOpen = data.cash.open;
+  const ticket = { businessName: data.business_name, footer: data.receipt_footer };
   const debt = data.customers.reduce(
     (sum, customer) => sum + Math.max(0, customer.balance_cents),
     0,
@@ -206,8 +225,8 @@ export default function App() {
                   />
                 )}
                 {id === "clientes" && debt > 0 && (
-                  <span className="ml-auto text-[10px] tabular-nums text-warn">
-                    {Math.round(debt / 100)}
+                  <span className="ml-auto text-[10px] tabular-nums text-warn" title="Total fiado por cobrar">
+                    {moneyShort(debt)}
                   </span>
                 )}
               </button>
@@ -220,8 +239,8 @@ export default function App() {
                 <div className="truncate text-xs font-semibold text-paper">
                   {user.name}
                 </div>
-                <div className="text-[10px] capitalize text-muted">
-                  {user.role} · {data.device.name}
+                <div className="text-[10px] text-muted">
+                  {roleLabel(user.role)} · {data.device.name}
                 </div>
               </div>
               <button
@@ -234,7 +253,7 @@ export default function App() {
             </div>
             <div className="mt-2 flex items-center justify-between">
               <span className="text-[10px] text-muted font-mono">
-                {data.device.short_code} · {data.device.events} ev.
+                Equipo {data.device.short_code}
               </span>
               <Badge tone={cashOpen ? "lime" : "muted"}>
                 {cashOpen ? "caja abierta" : "caja cerrada"}
@@ -245,12 +264,22 @@ export default function App() {
 
         {/* Contenido */}
         <main className="safe-top flex min-w-0 flex-1 flex-col pb-[68px] md:pb-0">
-          <LinkBar onOpen={() => setTab("ajustes")} />
+          <LinkBar
+            onOpen={() => {
+              rememberSection("equipos");
+              setTab("ajustes");
+            }}
+          />
+          {/* La llave reinicia la entrada suave en cada cambio de pestaña. */}
+          <div key={tab} className="animate-screen-in flex min-h-0 flex-1 flex-col">
+          <ScreenErrorBoundary>
+          <Suspense fallback={<ScreenSkeleton />}>
           {tab === "vender" && (
             <SellScreen
               products={data.products}
               customers={data.customers}
               reload={load}
+              ticket={ticket}
             />
           )}
           {tab === "inventario" && (
@@ -278,9 +307,12 @@ export default function App() {
           )}
           {tab === "panel" && <DashboardScreen />}
           {tab === "reportes" && (
-            <ReportsScreen customers={data.customers} reload={load} />
+            <ReportsScreen customers={data.customers} reload={load} ticket={ticket} />
           )}
           {tab === "ajustes" && <SettingsScreen reload={load} />}
+          </Suspense>
+          </ScreenErrorBoundary>
+          </div>
         </main>
 
         {/* Navegación móvil */}

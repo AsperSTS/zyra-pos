@@ -1,3 +1,4 @@
+import { dayLabel } from "../../lib/format";
 import { useMemo } from "react";
 
 interface DayData {
@@ -55,9 +56,9 @@ export function SalesChartSvg({ data }: { data: DayData[] }) {
 
       {/* Etiquetas de fechas */}
       <div className="flex justify-between text-[10px] text-muted font-mono">
-        {data.length > 0 && <span>{data[0]?.day.slice(5)}</span>}
-        {data.length > 2 && <span>{data[Math.floor(data.length / 2)]?.day.slice(5)}</span>}
-        {data.length > 1 && <span>{data[data.length - 1]?.day.slice(5)}</span>}
+        {data.length > 0 && <span>{dayLabel(data[0]?.day ?? "")}</span>}
+        {data.length > 2 && <span>{dayLabel(data[Math.floor(data.length / 2)]?.day ?? "")}</span>}
+        {data.length > 1 && <span>{dayLabel(data[data.length - 1]?.day ?? "")}</span>}
       </div>
     </div>
   );

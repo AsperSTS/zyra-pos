@@ -21,7 +21,7 @@ export function ConflictModal({
       open={open}
       onClose={onClose}
       title="Código en conflicto"
-      subtitle={`El código ${code} está asignado a ${matches.length} productos diferentes (R57).`}
+      subtitle={`El código ${code} está asignado a ${matches.length} productos diferentes.`}
     >
       <div className="space-y-3">
         <div className="flex items-center gap-2 rounded-xl border border-warn/30 bg-warn/10 p-3 text-xs text-warn">

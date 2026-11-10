@@ -1,12 +1,14 @@
-import { useCallback, useEffect, useState } from "react";
+import { useState } from "react";
+import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { api } from "../../api";
 import type { DashboardData } from "../../bindings/DashboardData";
 import type { Insight } from "../../bindings/Insight";
 import type { Metric } from "../../bindings/Metric";
 import type { SeasonProfile } from "../../bindings/SeasonProfile";
 import { Badge, Card, Empty, Spinner, Stat, cn } from "../../components/ui";
-import { money } from "../../lib/format";
+import { money, paymentLabel } from "../../lib/format";
 import { SeriesBars } from "./SeriesBars";
+import { Skeleton, StatSkeletons } from "../../components/Skeleton";
 
 type Period = "hoy" | "semana" | "mes" | "anio";
 
@@ -37,57 +39,88 @@ function Section({ title, children }: { title: string; children: React.ReactNode
 
 export function DashboardScreen() {
   const [period, setPeriod] = useState<Period>("hoy");
-  const [data, setData] = useState<DashboardData | null>(null);
-  const [insights, setInsights] = useState<Insight[]>([]);
-  const [seasons, setSeasons] = useState<SeasonProfile | null>(null);
-  const [error, setError] = useState("");
-
-  const load = useCallback(async () => {
-    try {
-      setData(await api.dashboard(period));
-      setError("");
-    } catch (err) {
-      setError(String(err));
-    }
-  }, [period]);
-
-  useEffect(() => {
-    void load();
-  }, [load]);
-
+  // Caché por periodo: volver al Panel o a un periodo ya visto se pinta al instante y se
+  // actualiza en segundo plano; mientras llega otro periodo se queda el anterior a la vista.
+  const dashboard = useQuery({
+    queryKey: ["dashboard", period],
+    queryFn: () => api.dashboard(period),
+    placeholderData: keepPreviousData,
+  });
   // Insights y temporadas requieren permiso propio: si falta, simplemente no se muestran.
-  useEffect(() => {
-    void api.insights(30).then(setInsights).catch(() => setInsights([]));
-    void api.seasons().then(setSeasons).catch(() => setSeasons(null));
-  }, []);
+  const insightsQuery = useQuery({
+    queryKey: ["dashboard", "insights", 30],
+    queryFn: () => api.insights(30),
+    retry: false,
+    staleTime: 5 * 60_000,
+  });
+  const seasonsQuery = useQuery({
+    queryKey: ["dashboard", "seasons"],
+    queryFn: () => api.seasons(),
+    retry: false,
+    staleTime: 30 * 60_000,
+  });
+  const data: DashboardData | undefined = dashboard.data;
+  const error = dashboard.error ? String(dashboard.error) : "";
+  const insights: Insight[] = insightsQuery.data ?? [];
+  const seasons: SeasonProfile | null = seasonsQuery.data ?? null;
 
   const label = PERIODS.find((p) => p.id === period)?.previous ?? "";
 
   return (
-    <div className="space-y-4">
-      <div className="flex gap-2" role="tablist" aria-label="Periodo">
-        {PERIODS.map((p) => (
-          <button
-            key={p.id}
-            role="tab"
-            aria-selected={period === p.id}
-            onClick={() => setPeriod(p.id)}
-            className={cn(
-              "min-h-12 rounded-xl border px-4 text-sm font-medium",
-              period === p.id ? "border-lime bg-lime/10 text-lime" : "border-line text-muted",
-            )}
-          >
-            {p.label}
-          </button>
-        ))}
+    <div className="flex h-full min-h-0 flex-col">
+      <div className="border-b border-line px-4 pb-4 pt-5 md:px-6">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h1 className="text-lg font-semibold tracking-tight">Panel</h1>
+            <p className="flex items-center gap-1.5 text-xs text-muted">
+              Cómo va el negocio comparado con {label}.
+              {dashboard.isFetching && data && <Spinner className="h-3 w-3" />}
+            </p>
+          </div>
+          <div className="flex gap-1.5" role="group" aria-label="Periodo">
+            {PERIODS.map((p) => (
+              <button
+                key={p.id}
+                aria-pressed={period === p.id}
+                onClick={() => setPeriod(p.id)}
+                className={cn(
+                  "min-h-10 rounded-lg border px-3 text-[13px] font-semibold transition-colors",
+                  period === p.id
+                    ? "border-lime/40 bg-lime/10 text-lime"
+                    : "border-line bg-card text-muted hover:text-paper",
+                )}
+              >
+                {p.label}
+              </button>
+            ))}
+          </div>
+        </div>
       </div>
 
-      {error && <p className="text-sm text-danger">{error}</p>}
-      {!data && !error && <Spinner />}
+      <div className="flex-1 space-y-4 overflow-y-auto px-4 py-4 md:px-6">
+      {error && (
+        <p role="alert" className="text-sm text-danger">
+          No se pudo cargar el panel: {error}
+        </p>
+      )}
+      {!data && !error && (
+        <div className="space-y-4" aria-busy="true" aria-label="Cargando panel">
+          <StatSkeletons />
+          <div className="grid gap-4 lg:grid-cols-2">
+            <Skeleton className="h-56 rounded-2xl" />
+            <Skeleton className="h-56 rounded-2xl" />
+          </div>
+        </div>
+      )}
       {data && (
         <>
+          {data.alerts.map((a) => (
+            <Card key={a.key} className="p-4 text-sm">
+              <Badge tone="warn">{a.title}</Badge> <span className="text-muted">{a.detail}</span>
+            </Card>
+          ))}
           <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-            <Stat label="Ventas" value={money(data.revenue.value)} hint={trend(data.revenue, label)} tone="lime" />
+            <Stat label="Ventas" value={money(data.revenue.value)} hint={trend(data.revenue, label)} />
             <Stat label="Tickets" value={String(data.tickets.value)} hint={trend(data.tickets, label)} />
             <Stat label="Ticket promedio" value={money(data.avgTicket.value)} hint={trend(data.avgTicket, label)} />
             {data.profit && (
@@ -134,7 +167,7 @@ export function DashboardScreen() {
                 <ul className="space-y-2 text-sm">
                   {data.payments.map((p) => (
                     <li key={p.method} className="flex justify-between gap-3">
-                      <span className="capitalize">{p.method}</span>
+                      <span>{paymentLabel(p.method)}</span>
                       <span className="tabular-nums">{money(p.totalCents)}</span>
                     </li>
                   ))}
@@ -142,11 +175,6 @@ export function DashboardScreen() {
               </Section>
             </div>
           )}
-          {data.alerts.map((a) => (
-            <Card key={a.key} className="p-4 text-sm">
-              <Badge tone="warn">{a.title}</Badge> <span className="text-muted">{a.detail}</span>
-            </Card>
-          ))}
         </>
       )}
 
@@ -173,7 +201,7 @@ export function DashboardScreen() {
             {seasons.months.map((m) => (
               <li key={m.month} className="flex justify-between gap-2">
                 <span>{m.name}</span>
-                <span className={cn("tabular-nums", m.kind === "fuerte" && "text-lime", m.kind === "flojo" && "text-warn")}>
+                <span className={cn("tabular-nums", m.kind === "fuerte" && "font-semibold text-paper", m.kind === "flojo" && "text-warn")}>
                   {m.index === null ? "—" : `${m.index.toFixed(0)}${m.kind === "normal" ? "" : ` ${m.kind}`}`}
                 </span>
               </li>
@@ -186,6 +214,7 @@ export function DashboardScreen() {
           ))}
         </Section>
       )}
+      </div>
     </div>
   );
 }

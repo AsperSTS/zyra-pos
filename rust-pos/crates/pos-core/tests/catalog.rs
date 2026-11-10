@@ -290,3 +290,164 @@ fn el_cajero_no_puede_editar_un_producto_importado_sin_codigo_interno() {
     assert!(err.to_string().to_lowercase().contains("permiso"), "{err}");
     assert!(ops::upsert_product(&owner_actor(), &mut store, edicion).is_ok());
 }
+
+// B7, R5: el lector o el cajero pueden mandar guiones, espacios o minúsculas
+#[test]
+fn buscar_por_codigo_con_guiones_espacios_o_minusculas_encuentra_el_producto() {
+    let mut store = Store::open_memory("Tienda").unwrap();
+    let owner = owner_actor();
+    ops::upsert_product(
+        &owner,
+        &mut store,
+        sample_prod("Cuaderno", Some("ABC-123 45"), "Papelería"),
+    )
+    .unwrap();
+
+    for typed in ["ABC12345", "abc-123-45", " abc 12345 "] {
+        let matches = matches_by_code(&store.conn, typed).unwrap();
+        assert_eq!(matches.len(), 1, "no encontró con {typed:?}");
+    }
+}
+
+// R12: un producto dado de baja no se ofrece al vender; solo aparece si se piden los inactivos
+#[test]
+fn listar_productos_oculta_los_inactivos_salvo_que_se_pidan() {
+    let mut store = Store::open_memory("Tienda").unwrap();
+    let owner = owner_actor();
+    ops::upsert_product(
+        &owner,
+        &mut store,
+        sample_prod("Activo", Some("111222333"), "A"),
+    )
+    .unwrap();
+    let mut baja = sample_prod("Dado de baja", Some("444555666"), "A");
+    baja.active = Some(false);
+    ops::upsert_product(&owner, &mut store, baja).unwrap();
+
+    let solo_activos = pos_core::queries::list_products(&store.conn, "", false, 50).unwrap();
+    let nombres: Vec<_> = solo_activos
+        .iter()
+        .map(|p| p["name"].as_str().unwrap())
+        .collect();
+    assert_eq!(nombres, vec!["ACTIVO"]);
+
+    let todos = pos_core::queries::list_products(&store.conn, "", true, 50).unwrap();
+    assert_eq!(todos.len(), 2);
+}
+
+// R7: los filtros y totales de inventario cubren todo el catálogo, no una página
+#[test]
+fn filtros_y_totales_de_inventario_cuentan_todo_el_catalogo() {
+    use pos_core::queries::{inventory_summary, list_products_filtered, StockFilter};
+    let mut store = Store::open_memory("Tienda").unwrap();
+    let owner = owner_actor();
+    // 60 productos con stock 10 y mínimo 5 (costo 15.00)
+    for i in 0..60 {
+        let p = sample_prod(&format!("Normal {i:02}"), None, "A");
+        ops::upsert_product(&owner, &mut store, p).unwrap();
+    }
+    // Uno bajo mínimo: stock 2, mínimo 5
+    let mut bajo = sample_prod("Zzz bajo", None, "A");
+    bajo.initial_stock_milli = Some(2000);
+    ops::upsert_product(&owner, &mut store, bajo).unwrap();
+    // Uno inactivo
+    let mut baja = sample_prod("Zzz baja", None, "A");
+    baja.active = Some(false);
+    ops::upsert_product(&owner, &mut store, baja).unwrap();
+
+    let low = list_products_filtered(&store.conn, "", false, StockFilter::Low, 50, None).unwrap();
+    assert_eq!(low.len(), 1);
+    assert_eq!(low[0]["name"], "ZZZ BAJO");
+    let inactive =
+        list_products_filtered(&store.conn, "", false, StockFilter::Inactive, 50, None).unwrap();
+    assert_eq!(inactive.len(), 1);
+    let oversold =
+        list_products_filtered(&store.conn, "", false, StockFilter::Oversold, 50, None).unwrap();
+    assert!(oversold.is_empty());
+
+    let s = inventory_summary(&store.conn).unwrap();
+    assert_eq!(s["count"], 61);
+    assert_eq!(s["low"], 1);
+    assert_eq!(s["oversold"], 0);
+    // 60 × 10 × 15.00 + 2 × 15.00 = 9 030.00
+    assert_eq!(s["value_cents"], 903_000);
+}
+
+// Español: el catálogo y los clientes salen en orden de diccionario (acentos y ñ)
+#[test]
+fn el_catalogo_y_los_clientes_se_ordenan_como_diccionario_en_espanol() {
+    let mut store = Store::open_memory("Tienda").unwrap();
+    let owner = owner_actor();
+    for nombre in [
+        "Pizza", "Piñata", "Zapato", "Café", "Cafetera", "Ángel", "Pinza", "Agua",
+    ] {
+        ops::upsert_product(&owner, &mut store, sample_prod(nombre, None, "Varios")).unwrap();
+    }
+    let nombres: Vec<String> = pos_core::queries::list_products(&store.conn, "", false, 50)
+        .unwrap()
+        .iter()
+        .map(|p| p["name"].as_str().unwrap().to_string())
+        .collect();
+    assert_eq!(
+        nombres,
+        ["AGUA", "ÁNGEL", "CAFÉ", "CAFETERA", "PINZA", "PIÑATA", "PIZZA", "ZAPATO"]
+    );
+
+    // Con paginación por cursor el orden sigue igual entre páginas.
+    let p1 =
+        pos_core::queries::list_products_cursor(&store.conn, "", false, 3, None, None).unwrap();
+    let last = p1.last().unwrap();
+    let p2 = pos_core::queries::list_products_cursor(
+        &store.conn,
+        "",
+        false,
+        3,
+        last["name"].as_str(),
+        last["id"].as_str(),
+    )
+    .unwrap();
+    let paginado: Vec<&str> = p1
+        .iter()
+        .chain(p2.iter())
+        .map(|p| p["name"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        paginado,
+        ["AGUA", "ÁNGEL", "CAFÉ", "CAFETERA", "PINZA", "PIÑATA"]
+    );
+
+    for cliente in ["Zoila", "Ñandú", "Óscar", "Nora", "Álvaro"] {
+        ops::upsert_customer(
+            &owner,
+            &mut store,
+            ops::CustomerInput {
+                name: cliente.into(),
+                ..ops::CustomerInput::default()
+            },
+        )
+        .unwrap();
+    }
+    let clientes: Vec<String> = pos_core::queries::list_customers(&store.conn, "")
+        .unwrap()
+        .iter()
+        .map(|c| c["name"].as_str().unwrap().to_string())
+        .collect();
+    assert_eq!(clientes, ["Álvaro", "Nora", "Ñandú", "Óscar", "Zoila"]);
+}
+
+// Español: se busca sin importar acentos ni mayúsculas, en cualquier sentido
+#[test]
+fn la_busqueda_ignora_acentos_y_mayusculas_en_ambos_sentidos() {
+    let mut store = Store::open_memory("Tienda").unwrap();
+    let owner = owner_actor();
+    ops::upsert_product(
+        &owner,
+        &mut store,
+        sample_prod("Piñata de José", None, "Fiestas"),
+    )
+    .unwrap();
+    for q in ["pinata", "PIÑATA", "jose", "José", "piñ", "FIESTAS"] {
+        let r = pos_core::queries::list_products(&store.conn, q, false, 10).unwrap();
+        assert_eq!(r.len(), 1, "no encontró con {q:?}");
+    }
+}

@@ -15,7 +15,8 @@ pub fn list_customers(conn: &Connection, query: &str) -> Result<Vec<Value>> {
                      (SELECT SUM(total_cents) FROM sales s
                       WHERE s.customer_id = c.id AND s.payment_method = 'fiado'
                         AND s.status = 'cerrada'
-                        AND NOT EXISTS (SELECT 1 FROM sale_cancellations sc WHERE sc.sale_id = s.id)))
+                        AND NOT EXISTS (SELECT 1 FROM sale_cancellations sc WHERE sc.sale_id = s.id)),
+                     0)
             + COALESCE((SELECT SUM(amount_cents) FROM loans WHERE customer_id = c.id), 0)
             - COALESCE((SELECT SUM(p.amount_cents) FROM credit_payments p WHERE p.customer_id = c.id), 0)
             - COALESCE((SELECT SUM(amount_cents) FROM payments p WHERE p.customer_id = c.id), 0)
@@ -28,7 +29,7 @@ pub fn list_customers(conn: &Connection, query: &str) -> Result<Vec<Value>> {
             c.tax_id, c.tax_name, c.tax_zip, c.tax_regime
          FROM customers c
          WHERE (?1 = '' OR c.name LIKE ?2 OR c.phone LIKE ?2)
-         ORDER BY balance_cents DESC, c.name COLLATE NOCASE",
+         ORDER BY balance_cents DESC, c.name COLLATE ES",
     )?;
     let rows = stmt.query_map(params![needle, like], |row| {
         Ok(json!({

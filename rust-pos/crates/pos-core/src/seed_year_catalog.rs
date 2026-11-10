@@ -1,0 +1,28 @@
+//! Catálogo del año demo: (nombre, categoría, precio, costo) en centavos.
+
+pub const CATALOG: &[(&str, &str, i64, i64)] = &[
+    ("CUADERNO PROFESIONAL", "Papelería", 3500, 2200),
+    ("LÁPIZ HB", "Papelería", 600, 300),
+    ("PLUMA AZUL", "Papelería", 800, 450),
+    ("BORRADOR", "Papelería", 500, 250),
+    ("COLORES 12 PZAS", "Papelería", 4500, 2800),
+    ("PEGAMENTO BARRA", "Papelería", 1800, 1000),
+    ("TIJERAS", "Papelería", 2500, 1500),
+    ("MOCHILA ESCOLAR", "Escolar", 29900, 18000),
+    ("UNIFORME POLO", "Escolar", 19900, 12500),
+    ("LONCHERA", "Escolar", 15900, 9500),
+    ("REFRESCO 600 ML", "Bebidas", 2200, 1600),
+    ("AGUA 1 L", "Bebidas", 1500, 900),
+    ("JUGO 250 ML", "Bebidas", 1400, 900),
+    ("SABRITAS 45 G", "Botanas", 1800, 1300),
+    ("GALLETAS", "Botanas", 1600, 1100),
+    ("CHICLES", "Botanas", 500, 300),
+    ("PILAS AA", "Variedades", 4500, 3000),
+    ("LLAVERO", "Variedades", 3000, 1500),
+    ("BOLSA REGALO", "Regalos", 2500, 1200),
+    ("TARJETA FELICITACIÓN", "Regalos", 3500, 1800),
+    ("PELUCHE", "Regalos", 18900, 11000),
+    ("GLOBO METÁLICO", "Regalos", 6500, 3500),
+    ("VELA CUMPLEAÑOS", "Regalos", 1200, 600),
+    ("CINTA ADHESIVA", "Papelería", 1900, 1100),
+];

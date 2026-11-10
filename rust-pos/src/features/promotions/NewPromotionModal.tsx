@@ -3,7 +3,7 @@ import { ArrowLeft, ArrowRight, Check } from "lucide-react";
 import { api, type CreatePromotionInput } from "../../api";
 import type { Customer, Product } from "../../bindings";
 import { Button, Input, Modal, useToast } from "../../components/ui";
-import { money } from "../../lib/format";
+import { includesFolded, money, parseMoney } from "../../lib/format";
 
 type PromoType = "2x1" | "3x2" | "nxm" | "mayoreo" | "precio_cliente";
 
@@ -47,7 +47,7 @@ export function NewPromotionModal({
     const q = productQuery.trim().toLowerCase();
     if (!q) return products.slice(0, 30);
     return products
-      .filter((p) => p.name.toLowerCase().includes(q) || p.barcode.toLowerCase().includes(q))
+      .filter((p) => includesFolded(p.name, q) || includesFolded(p.barcode, q))
       .slice(0, 30);
   }, [products, productQuery]);
 
@@ -98,14 +98,12 @@ export function NewPromotionModal({
     }
     if (step === 3) {
       if (promoType === "mayoreo") {
-        const val = parseFloat(wholesalePriceStr);
-        if (isNaN(val) || val <= 0) {
+        if (parseMoney(wholesalePriceStr) <= 0) {
           toast("Ingresa un precio de mayoreo válido.", "error");
           return;
         }
       } else if (promoType === "precio_cliente") {
-        const val = parseFloat(specialPriceStr);
-        if (isNaN(val) || val <= 0) {
+        if (parseMoney(specialPriceStr) <= 0) {
           toast("Ingresa un precio especial válido.", "error");
           return;
         }
@@ -137,14 +135,14 @@ export function NewPromotionModal({
       rule_payload = { buy: buyQty, pay: payQty };
     } else if (promoType === "mayoreo") {
       kind = "wholesale";
-      const cents = Math.round(parseFloat(wholesalePriceStr) * 100);
+      const cents = parseMoney(wholesalePriceStr);
       rule_payload = {
         min_qty_milli: minWholesalePieces * 1000,
         wholesale_price_cents: cents,
       };
     } else if (promoType === "precio_cliente") {
       kind = "customer_price";
-      const cents = Math.round(parseFloat(specialPriceStr) * 100);
+      const cents = parseMoney(specialPriceStr);
       rule_payload = {
         customer_id: selectedCustomerId,
         special_price_cents: cents,

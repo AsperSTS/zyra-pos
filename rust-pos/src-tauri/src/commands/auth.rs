@@ -27,7 +27,11 @@ fn do_initial_setup(
         .store
         .lock()
         .map_err(|e| AppError::internal(e.to_string()))?;
+    let wants_demo = input.seed_demo_data == Some(true);
     let actor = ops::setup_business(&mut store, input)?;
+    if wants_demo {
+        seed::seed_demo(&mut store)?;
+    }
     *lock(&state.current_actor) = Some(actor.clone());
     Ok(dto::AuthUser::new(
         actor.user_id.clone(),

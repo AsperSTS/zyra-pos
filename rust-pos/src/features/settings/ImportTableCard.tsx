@@ -1,7 +1,8 @@
 import { useRef, useState } from "react";
 import { FileSpreadsheet } from "lucide-react";
-import { api, AppError, type ImportKind, type ImportTablePreview, type ImportTableReport } from "../../api";
-import { Badge, Button, Card, Field, Modal, Select, useToast } from "../../components/ui";
+import { api, AppError, type ImportKind, type ImportTableInput, type ImportTablePreview, type ImportTableReport } from "../../api";
+import { Badge, Button, Card, Field, Modal, Select, Spinner, useToast } from "../../components/ui";
+import { importTableSchema } from "../../schemas";
 
 const FIELD_LABELS: Record<ImportKind, Record<string, string>> = {
   catalog: {
@@ -57,12 +58,12 @@ export function ImportTableCard() {
     }
   };
 
-  const request = (f: { name: string; base64: string }, m?: Record<string, number>) => ({
-    fileBase64: f.base64,
-    fileName: f.name,
-    kind,
-    mapping: m,
-  });
+  /** Valida con zod antes de llamar a Rust. */
+  const request = (f: { name: string; base64: string }, m?: Record<string, number>): ImportTableInput => {
+    const parsed = importTableSchema.safeParse({ fileBase64: f.base64, fileName: f.name, kind, mapping: m });
+    if (!parsed.success) throw new AppError("validation", parsed.error);
+    return parsed.data;
+  };
 
   const pick = (selected: File | undefined) =>
     selected &&
@@ -99,9 +100,14 @@ export function ImportTableCard() {
           <div className="text-xs text-muted">Catálogo o clientes de otro sistema. Los que ya existen se actualizan.</div>
         </div>
       </div>
+      {busy && (
+        <p role="status" className="flex items-center gap-2 text-sm text-muted">
+          <Spinner /> Leyendo el archivo…
+        </p>
+      )}
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
         <Field label="Qué importar">
-          <Select value={kind} onChange={(e) => setKind(e.target.value as ImportKind)}>
+          <Select className="h-12" value={kind} onChange={(e) => setKind(e.target.value as ImportKind)}>
             <option value="catalog">Catálogo de productos</option>
             <option value="customers">Clientes</option>
           </Select>
@@ -113,7 +119,7 @@ export function ImportTableCard() {
             accept=".csv,.txt,.tsv,.xlsx"
             disabled={busy}
             onChange={(e) => void pick(e.target.files?.[0])}
-            className="text-sm"
+            className="w-full text-sm file:mr-3 file:h-12 file:cursor-pointer file:rounded-xl file:border file:border-line file:bg-card file:px-4 file:font-semibold file:text-paper"
           />
         </Field>
       </div>
@@ -129,7 +135,7 @@ export function ImportTableCard() {
                 Renglón {e.line}: {e.message}
               </p>
             ))}
-            <Button onClick={close}>Listo</Button>
+            <Button className="h-12" onClick={close}>Listo</Button>
           </div>
         ) : (
           data && (
@@ -137,7 +143,7 @@ export function ImportTableCard() {
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 {Object.entries(labels).map(([field, label]) => (
                   <Field key={field} label={REQUIRED[kind].includes(field) ? `${label} *` : label}>
-                    <Select
+                    <Select className="h-12"
                       value={mapping[field] ?? ""}
                       onChange={(e) => {
                         const next = { ...mapping };
@@ -170,10 +176,10 @@ export function ImportTableCard() {
               </ul>
               {missing.length > 0 && <p className="text-xs text-danger">Falta indicar: {missing.map((f) => labels[f]).join(", ")}.</p>}
               <div className="flex gap-2">
-                <Button disabled={busy || missing.length > 0 || data.preview.valid.length === 0} onClick={() => void apply()}>
+                <Button className="h-12" disabled={busy || missing.length > 0 || data.preview.valid.length === 0} onClick={() => void apply()}>
                   Importar {data.preview.valid.length} renglones
                 </Button>
-                <Button variant="secondary" disabled={busy} onClick={close}>
+                <Button className="h-12" variant="secondary" disabled={busy} onClick={close}>
                   Cancelar
                 </Button>
               </div>

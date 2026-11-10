@@ -34,6 +34,9 @@ import type { SeasonProfile } from "./bindings/SeasonProfile";
 
 export type ImportKind = "catalog" | "customers";
 
+/** Filtro de `queries::StockFilter`; "" son los activos. */
+export type InventoryFilter = "" | "bajo" | "sobregiro" | "inactivos";
+
 export interface ImportTableInput {
   fileBase64: string;
   fileName: string;
@@ -172,6 +175,8 @@ export function sensorName(kind: BiometricStatus["kind"]): string {
 /** Una caja abierta, tal como la devuelve `combined_cash_status`. */
 export interface CashBox {
   device_id: string;
+  /** Nombre legible del equipo; el id interno no se muestra. */
+  device_name: string;
   opened_at: number;
   opening_cents: number;
   expected_cents: number;
@@ -209,6 +214,53 @@ export interface SaleForReturn {
   items: SaleForReturnItem[];
 }
 
+/** Forma exacta de `queries::returns::sale_for_return` (camelCase, renglones en `lines`). */
+interface RawSaleForReturn {
+  saleId: string;
+  folio: string;
+  createdAt: number;
+  totalCents: number;
+  paymentMethod: string;
+  customerId?: string | null;
+  customerName: string;
+  refundedTotalCents: number;
+  lines: Array<{
+    saleItemId: string;
+    productId?: string | null;
+    name: string;
+    qtyMilli: number;
+    availableQtyMilli: number;
+    unitPriceCents: number;
+    paidCents: number;
+    availableAmountCents: number;
+  }>;
+}
+
+/** Convierte la venta para devolución del núcleo a la forma que usa la pantalla. */
+export function toSaleForReturn(raw: RawSaleForReturn): SaleForReturn {
+  return {
+    id: raw.saleId,
+    folio: raw.folio,
+    created_at: raw.createdAt,
+    total_cents: raw.totalCents,
+    refunded_total_cents: raw.refundedTotalCents,
+    remaining_cents: Math.max(0, raw.totalCents - raw.refundedTotalCents),
+    payment_method: raw.paymentMethod,
+    customer_id: raw.customerId ?? null,
+    customer_name: raw.customerName,
+    items: raw.lines.map((l) => ({
+      id: l.saleItemId,
+      product_id: l.productId ?? null,
+      name: l.name,
+      qty_milli: l.qtyMilli,
+      available_qty_milli: l.availableQtyMilli,
+      unit_price_cents: l.unitPriceCents,
+      paid_cents: l.paidCents,
+      available_cents: l.availableAmountCents,
+    })),
+  };
+}
+
 /** Cierre de caja del historial. */
 export interface CashClose {
   session_id: string;
@@ -226,6 +278,7 @@ export interface CashClose {
 export interface QuarantineItem {
   quarantine_id: string;
   device_id: string;
+  device_name: string;
   reason: string;
   quarantined_at: number;
   status: string;
@@ -302,13 +355,19 @@ export const api = {
     all = false,
     limit = 50,
     cursor?: string | null,
+    filter: InventoryFilter = "",
   ) =>
     call<Product[]>("list_products", {
       query,
       all,
       limit,
       cursor: cursor ?? null,
+      filter: filter || null,
     }),
+
+  /** Totales de `queries::inventory_summary` sobre todo el catálogo activo. */
+  inventorySummary: () =>
+    call<{ count: number; value_cents: number; low: number; oversold: number }>("inventory_summary"),
 
   findProduct: (code: string) => call<Product | null>("find_product", { code }),
 
@@ -357,7 +416,8 @@ export const api = {
     call<{ ok: boolean }>("save_pending_cart", { slot, name, cartJson }),
 
   getPendingCart: (slot: number) =>
-    call<{ name: string; cart_json: string } | null>("get_pending_cart", {
+    // Forma de `ops::cart::get_pending_cart`: el JSON ya viene leído en `cart`.
+    call<{ cartIndex: number; name: string; cart: unknown; updatedAt: number } | null>("get_pending_cart", {
       slot,
     }),
 
@@ -381,7 +441,12 @@ export const api = {
     reference?: string | null;
     note?: string | null;
     reason?: string | null;
-  }) => call<{ productId: string; stockBeforeMilli: number; stockAfterMilli: number }>("receive_stock", { input }),
+  }) =>
+    // Forma de `ops::stock::receive_stock`.
+    call<{ product_id: string; stock_before_milli: number; stock_after_milli: number; qty_milli: number }>(
+      "receive_stock",
+      { input },
+    ),
 
   listCodeConflicts: () =>
     call<Array<{ barcode: string; product_count: number }>>("list_code_conflicts"),
@@ -412,8 +477,8 @@ export const api = {
 
   getSale: (id: string) => call<SaleDetail | null>("get_sale", { id }),
 
-  getSaleForReturn: (id: string) =>
-    call<SaleForReturn>("get_sale_for_return", { id }),
+  getSaleForReturn: async (id: string) =>
+    toSaleForReturn(await call<RawSaleForReturn>("get_sale_for_return", { id })),
 
   registerRefund: (input: {
     saleId: string;
@@ -426,7 +491,15 @@ export const api = {
     reasonCode?: string;
     method?: string | null;
   }) =>
-    call<{ ok: boolean; refund_id: string; total_refund_cents: number }>("register_refund", { input }),
+    // Forma de `ops::returns::register_refund`.
+    call<{
+      refundId: string;
+      saleId: string;
+      totalCents: number;
+      creditCents: number;
+      cashCents: number;
+      method: string;
+    }>("register_refund", { input }),
 
   listRefunds: (limit = 20) =>
     call<RefundRow[]>("list_refunds", { limit }),

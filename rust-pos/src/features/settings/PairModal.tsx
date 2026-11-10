@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { Copy, QrCode } from "lucide-react";
 import { api } from "../../api";
-import { Scanner } from "../../components/Scanner";
+import { Scanner } from "../../components/LazyScanner";
 import { Button, Field, Input, Modal, Spinner, useToast } from "../../components/ui";
 
 export function PairModal({

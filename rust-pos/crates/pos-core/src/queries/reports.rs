@@ -244,7 +244,11 @@ fn query_by_day(conn: &Connection, from: i64, to: i64) -> Result<Vec<Value>> {
 
 pub fn bootstrap(conn: &Connection, device_id: &str) -> Result<Value> {
     let recent = list_sales(conn, 0, i64::MAX / 2, 20)?;
+    // El ticket en pantalla usa el mismo encabezado y pie que el impreso.
+    let settings = super::settings::get_all_settings(conn)?;
     Ok(json!({
+        "business_name": settings["businessName"],
+        "receipt_footer": settings["receiptFooter"],
         "products": list_products(conn, "", false, 500)?,
         "customers": list_customers(conn, "")?,
         "cash": cash_status(conn, device_id)?,

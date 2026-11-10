@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { RowSkeletons } from "../../components/Skeleton";
 import { AlertCircle, Calendar, CheckCircle2, Clock, Plus, Search } from "lucide-react";
 import { api, type OrderDetail, type OrderItem } from "../../api";
 import type { Customer, Product } from "../../bindings";
 import { Badge, Button, Card, Empty, Input, Stat, cn, useToast } from "../../components/ui";
-import { dateTime, money } from "../../lib/format";
+import { dateTime, includesFolded, money } from "../../lib/format";
 import { AddDepositModal } from "./AddDepositModal";
 import { CancelOrderModal } from "./CancelOrderModal";
 import { DeliverOrderModal } from "./DeliverOrderModal";
@@ -21,8 +23,10 @@ export function OrdersScreen({
   reloadBootstrap: () => Promise<void>;
 }) {
   const toast = useToast();
-  const [orders, setOrders] = useState<OrderDetail[]>([]);
-  const [loading, setLoading] = useState(true);
+  // En caché: volver a Pedidos se pinta al instante y se actualiza en segundo plano.
+  const ordersQuery = useQuery({ queryKey: ["orders"], queryFn: () => api.listOrders() });
+  const orders: OrderDetail[] = ordersQuery.data ?? [];
+  const loading = ordersQuery.isPending;
   const [query, setQuery] = useState("");
   const [tab, setTab] = useState<OrderTab>("todos");
 
@@ -32,20 +36,14 @@ export function OrdersScreen({
   const [deliverOrderTarget, setDeliverOrderTarget] = useState<OrderDetail | null>(null);
   const [cancelOrderTarget, setCancelOrderTarget] = useState<OrderDetail | null>(null);
 
+  const { refetch, error: loadError } = ordersQuery;
   const loadOrders = useCallback(async () => {
-    try {
-      const list = await api.listOrders();
-      setOrders(list);
-    } catch (err: unknown) {
-      toast(err instanceof Error ? err.message : String(err), "error");
-    } finally {
-      setLoading(false);
-    }
-  }, [toast]);
+    await refetch();
+  }, [refetch]);
 
   useEffect(() => {
-    void loadOrders();
-  }, [loadOrders]);
+    if (loadError) toast(String(loadError), "error");
+  }, [loadError, toast]);
 
   const handleReload = async () => {
     await loadOrders();
@@ -105,11 +103,11 @@ export function OrdersScreen({
       // Filtro de búsqueda
       if (!q) return true;
       return (
-        o.customer_name.toLowerCase().includes(q) ||
+        includesFolded(o.customer_name, q) ||
         o.customer_phone.includes(q) ||
-        o.id.toLowerCase().includes(q) ||
-        o.note.toLowerCase().includes(q) ||
-        o.items.some((i: OrderItem) => i.name.toLowerCase().includes(q))
+        includesFolded(o.id, q) ||
+        includesFolded(o.note, q) ||
+        o.items.some((i: OrderItem) => includesFolded(i.name, q))
       );
     });
   }, [orders, tab, query, startMs, endMs]);
@@ -122,7 +120,7 @@ export function OrdersScreen({
           <div>
             <h1 className="text-xl font-bold tracking-tight">Pedidos y Apartados</h1>
             <p className="text-xs text-muted">
-              Control de mercancía apartada y encargos especiales de clientes (R68–R70)
+              Control de mercancía apartada y encargos especiales de clientes
             </p>
           </div>
           <Button onClick={() => setShowNew(true)}>
@@ -222,7 +220,7 @@ export function OrdersScreen({
       {/* Lista de Pedidos */}
       <div className="flex-1 overflow-y-auto p-4 md:p-6">
         {loading ? (
-          <div className="text-center py-12 text-sm text-muted">Cargando pedidos…</div>
+          <RowSkeletons rows={5} />
         ) : filtered.length === 0 ? (
           <Empty
             icon={<Clock size={32} />}

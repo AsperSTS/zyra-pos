@@ -82,6 +82,7 @@ pub fn register() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static
         catalog::find_product,
         catalog::matches_by_code,
         catalog::list_code_conflicts,
+        catalog::inventory_summary,
         catalog::resolve_code_conflict,
         catalog::list_units,
         catalog::save_product,

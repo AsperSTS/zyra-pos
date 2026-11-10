@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import { HandCoins, History, Pencil, Phone, Plus, Search, UserRound } from "lucide-react";
-import { dateTime, money } from "../../lib/format";
+import { dateTime, includesFolded, money } from "../../lib/format";
 import type { Customer } from "../../bindings";
 import { CustomerModal } from "./CustomerModal";
 import { PaymentModal } from "./PaymentModal";
@@ -29,9 +29,9 @@ export function CustomersScreen({
       if (filter === "favor" && c.balance_cents >= 0) return false;
       if (!needle) return true;
       return (
-        c.name.toLowerCase().includes(needle) ||
+        includesFolded(c.name, needle) ||
         c.phone.includes(needle) ||
-        (c.tax_id && c.tax_id.toLowerCase().includes(needle))
+        includesFolded(c.tax_id, needle)
       );
     });
   }, [customers, query, filter]);

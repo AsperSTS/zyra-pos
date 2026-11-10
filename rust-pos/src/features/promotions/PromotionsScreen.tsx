@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { RowSkeletons } from "../../components/Skeleton";
 import { Plus, Search, Tag, CheckCircle2, Ban } from "lucide-react";
 import { api, type PromotionItem } from "../../api";
 import type { Customer, Product } from "../../bindings";
 import { Badge, Button, Card, Empty, Input, Stat, cn, useToast } from "../../components/ui";
-import { dateTime, money } from "../../lib/format";
+import { dateTime, includesFolded, money } from "../../lib/format";
 import { EndPromotionModal } from "./EndPromotionModal";
 import { NewPromotionModal } from "./NewPromotionModal";
 
@@ -19,8 +21,10 @@ export function PromotionsScreen({
   reloadBootstrap: () => Promise<void>;
 }) {
   const toast = useToast();
-  const [promotions, setPromotions] = useState<PromotionItem[]>([]);
-  const [loading, setLoading] = useState(true);
+  // En caché: volver a Promociones se pinta al instante y se actualiza en segundo plano.
+  const promosQuery = useQuery({ queryKey: ["promotions"], queryFn: () => api.listPromotions() });
+  const promotions: PromotionItem[] = promosQuery.data ?? [];
+  const loading = promosQuery.isPending;
   const [query, setQuery] = useState("");
   const [tab, setTab] = useState<TabFilter>("todas");
 
@@ -28,20 +32,14 @@ export function PromotionsScreen({
   const [showNew, setShowNew] = useState(false);
   const [endTarget, setEndTarget] = useState<PromotionItem | null>(null);
 
+  const { refetch, error: loadError } = promosQuery;
   const loadPromos = useCallback(async () => {
-    try {
-      const list = await api.listPromotions();
-      setPromotions(list);
-    } catch (err: unknown) {
-      toast(err instanceof Error ? err.message : String(err), "error");
-    } finally {
-      setLoading(false);
-    }
-  }, [toast]);
+    await refetch();
+  }, [refetch]);
 
   useEffect(() => {
-    void loadPromos();
-  }, [loadPromos]);
+    if (loadError) toast(String(loadError), "error");
+  }, [loadError, toast]);
 
   const handleReload = async () => {
     await loadPromos();
@@ -54,7 +52,7 @@ export function PromotionsScreen({
       if (tab === "activas" && !p.isActive) return false;
       if (tab === "finalizadas" && p.isActive) return false;
       if (!q) return true;
-      return p.name.toLowerCase().includes(q) || p.kind.toLowerCase().includes(q);
+      return includesFolded(p.name, q) || includesFolded(p.kind, q);
     });
   }, [promotions, tab, query]);
 
@@ -102,7 +100,7 @@ export function PromotionsScreen({
   };
 
   return (
-    <div className="space-y-5 p-4 sm:p-6 max-w-7xl mx-auto">
+    <div className="min-h-0 w-full flex-1 space-y-5 overflow-y-auto px-4 py-5 md:px-6">
       {/* Encabezado */}
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
@@ -159,7 +157,7 @@ export function PromotionsScreen({
 
       {/* Lista de Promociones */}
       {loading ? (
-        <Card className="p-8 text-center text-sm text-neutral-500">Cargando promociones...</Card>
+        <RowSkeletons rows={4} />
       ) : filteredPromos.length === 0 ? (
         <Empty
           title="No hay promociones en esta vista"

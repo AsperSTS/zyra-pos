@@ -248,7 +248,7 @@ pub fn list_pending_price_schedules(conn: &Connection) -> Result<Vec<Value>> {
               WHERE (psc.schedule_id != '' AND psc.schedule_id = ps.schedule_id)
                  OR (psc.product_id != '' AND psc.product_id = ps.product_id)
           )
-        ORDER BY p.name COLLATE NOCASE
+        ORDER BY p.name COLLATE ES
     ";
     let mut stmt = conn.prepare(sql)?;
     let rows = stmt.query_map([], |r| {

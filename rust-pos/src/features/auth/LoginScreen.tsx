@@ -3,6 +3,7 @@ import { Delete, Fingerprint, Lock, LogIn, ShieldAlert, User } from "lucide-reac
 import { api, AppError, sensorName, type BiometricStatus } from "../../api";
 import type { AuthUser } from "../../bindings";
 import { Badge, Button, Spinner, cn } from "../../components/ui";
+import { roleLabel } from "../../lib/format";
 import { useAuth } from "./AuthContext";
 
 export function LoginScreen() {
@@ -61,7 +62,7 @@ export function LoginScreen() {
   const handleDigit = useCallback(
     (digit: string) => {
       setError("");
-      setPin((prev) => (prev.length < 6 ? prev + digit : prev));
+      setPin((prev) => (prev.length < 4 ? prev + digit : prev));
     },
     [],
   );
@@ -104,6 +105,13 @@ export function LoginScreen() {
       setSubmitting(false);
     }
   }, [selectedUser, pin, login, enableBioCheckbox, bio]);
+
+  // R50: el PIN es de 4 dígitos; al completar el cuarto se entra sin buscar el botón.
+  useEffect(() => {
+    if (pin.length === 4 && selectedUser && !submitting) void handleSubmit();
+    // Solo al completar el PIN; handleSubmit cambia en cada dígito.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pin]);
 
   // Soporte directo para teclado físico
   useEffect(() => {
@@ -167,7 +175,7 @@ export function LoginScreen() {
                 >
                   <User size={18} className={active ? "text-lime" : "text-muted"} />
                   <span className="truncate max-w-[80px]">{u.name}</span>
-                  <Badge tone={active ? "lime" : "muted"}>{u.role}</Badge>
+                  <Badge tone={active ? "lime" : "muted"}>{roleLabel(u.role)}</Badge>
                 </button>
               );
             })}
@@ -176,7 +184,7 @@ export function LoginScreen() {
 
         {/* Puntos de PIN */}
         <div className="mt-5 flex justify-center gap-3">
-          {[0, 1, 2, 3, 4, 5].map((idx) => {
+          {[0, 1, 2, 3].map((idx) => {
             const filled = pin.length > idx;
             return (
               <span

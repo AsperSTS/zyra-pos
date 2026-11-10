@@ -196,10 +196,16 @@ pub(super) fn top_products(
 
 pub(super) fn payments(conn: &Connection, w: &PeriodWindow) -> Result<Vec<PaymentShare>> {
     let mut stmt = conn.prepare(&format!(
-        "SELECT p.method, SUM(p.amount_cents)
-         FROM sale_payments p JOIN sales s ON s.id = p.sale_id
-         WHERE {LIVE} AND s.created_at >= ?1 AND s.created_at < ?2
-         GROUP BY p.method ORDER BY 2 DESC"
+        // El efectivo se guarda como lo recibido en mano; lo cobrado es eso menos el cambio,
+        // igual que el esperado de caja (B29).
+        "SELECT method, SUM(amount) FROM (
+             SELECT p.method AS method,
+                    SUM(p.amount_cents)
+                      - CASE WHEN p.method = 'efectivo' THEN s.change_cents ELSE 0 END AS amount
+             FROM sale_payments p JOIN sales s ON s.id = p.sale_id
+             WHERE {LIVE} AND s.created_at >= ?1 AND s.created_at < ?2
+             GROUP BY p.sale_id, p.method
+         ) GROUP BY method ORDER BY 2 DESC"
     ))?;
     let rows: Vec<(String, i64)> = stmt
         .query_map(params![w.start, w.end], |r| Ok((r.get(0)?, r.get(1)?)))?
