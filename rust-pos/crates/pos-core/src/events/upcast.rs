@@ -38,68 +38,78 @@ pub fn upcast(kind: &str, _schema_ver: i32, payload: Value) -> Value {
             let cabecera = cabecera_de_venta_plana(&mapa);
             mapa.insert("sale".to_string(), Value::Object(cabecera));
         }
-        "cash.opened" => {
-            // Forma anterior: objeto anidado `session`.
-            if let Some(Value::Object(s)) = mapa.remove("session") {
-                mapa.insert(
-                    "session_id".into(),
-                    s.get("id").cloned().unwrap_or(Value::Null),
-                );
-                mapa.insert(
-                    "initial_cents".into(),
-                    s.get("opening_cents").cloned().unwrap_or(Value::from(0)),
-                );
-                if let Some(v) = s.get("opened_at") {
-                    mapa.insert("opened_at".into(), v.clone());
-                }
-                if let Some(v) = s.get("note") {
-                    mapa.insert("note".into(), v.clone());
-                }
-            }
-            por_defecto(&mut mapa, "cashier_id", Value::from(""));
-            por_defecto(&mut mapa, "note", Value::from(""));
-        }
-        "cash.closed" => {
-            renombrar(&mut mapa, "counted_cents", "declared_cents");
-            mapa.remove("uncounted");
-            por_defecto(&mut mapa, "note", Value::from(""));
-            mapa.entry("declared_cents").or_insert(Value::Null);
-        }
-        "credit.opened" => {
-            // Eventos viejos omitían campos; se completan con los mismos valores
-            // que la proyección usaba por omisión, así el estado no cambia.
-            por_defecto(&mut mapa, "term_type", Value::from("flexible"));
-            por_defecto(&mut mapa, "down_payment_cents", Value::from(0));
-            por_defecto(&mut mapa, "installments_count", Value::from(1));
-            por_defecto(&mut mapa, "frequency", Value::from("quincenal"));
-            por_defecto(&mut mapa, "item_description", Value::from(""));
-            por_defecto(&mut mapa, "notes", Value::from(""));
-            por_defecto(&mut mapa, "installments", Value::Array(Vec::new()));
-            mapa.entry("sale_id").or_insert(Value::Null);
-        }
+        "cash.opened" => caja_abierta(&mut mapa),
+        "cash.closed" => caja_cerrada(&mut mapa),
+        "credit.opened" => credito_abierto(&mut mapa),
         "credit.payment" => {
             por_defecto(&mut mapa, "method", Value::from("efectivo"));
             por_defecto(&mut mapa, "note", Value::from(""));
             mapa.entry("cash_session_id").or_insert(Value::Null);
         }
         "auth.session_started" => por_defecto(&mut mapa, "method", Value::from("pin")),
-        "customer.upsert" | "customer.upserted" => {
-            if let Some(Value::Object(c)) = mapa.remove("customer") {
-                for (k, v) in c {
-                    if k == "id" {
-                        mapa.insert("customer_id".into(), v);
-                    } else {
-                        mapa.insert(k, v);
-                    }
-                }
-            }
-            renombrar(&mut mapa, "id", "customer_id");
-            por_defecto(&mut mapa, "credit_limit_cents", Value::from(0));
-            por_defecto(&mut mapa, "has_credit", Value::from(false));
-        }
+        "customer.upsert" | "customer.upserted" => cliente(&mut mapa),
         _ => {}
     }
     Value::Object(mapa)
+}
+
+/// `cash.opened`: la forma anterior traía un objeto anidado `session`.
+fn caja_abierta(mapa: &mut Map<String, Value>) {
+    if let Some(Value::Object(s)) = mapa.remove("session") {
+        mapa.insert(
+            "session_id".into(),
+            s.get("id").cloned().unwrap_or(Value::Null),
+        );
+        mapa.insert(
+            "initial_cents".into(),
+            s.get("opening_cents").cloned().unwrap_or(Value::from(0)),
+        );
+        if let Some(v) = s.get("opened_at") {
+            mapa.insert("opened_at".into(), v.clone());
+        }
+        if let Some(v) = s.get("note") {
+            mapa.insert("note".into(), v.clone());
+        }
+    }
+    por_defecto(mapa, "cashier_id", Value::from(""));
+    por_defecto(mapa, "note", Value::from(""));
+}
+
+fn caja_cerrada(mapa: &mut Map<String, Value>) {
+    renombrar(mapa, "counted_cents", "declared_cents");
+    mapa.remove("uncounted");
+    por_defecto(mapa, "note", Value::from(""));
+    mapa.entry("declared_cents").or_insert(Value::Null);
+}
+
+/// `credit.opened`: los eventos viejos omitían campos; se completan con los mismos valores que la
+/// proyección usaba por omisión, así el estado no cambia.
+fn credito_abierto(mapa: &mut Map<String, Value>) {
+    por_defecto(mapa, "term_type", Value::from("flexible"));
+    por_defecto(mapa, "down_payment_cents", Value::from(0));
+    por_defecto(mapa, "installments_count", Value::from(1));
+    por_defecto(mapa, "frequency", Value::from("quincenal"));
+    por_defecto(mapa, "item_description", Value::from(""));
+    por_defecto(mapa, "notes", Value::from(""));
+    por_defecto(mapa, "installments", Value::Array(Vec::new()));
+    mapa.entry("sale_id").or_insert(Value::Null);
+}
+
+/// `customer.upsert(ed)`: el cliente venía anidado en `customer` y con `id` en vez de `customer_id`.
+fn cliente(mapa: &mut Map<String, Value>) {
+    if let Some(Value::Object(c)) = mapa.remove("customer") {
+        for (k, v) in c {
+            let clave = if k == "id" {
+                "customer_id".to_string()
+            } else {
+                k
+            };
+            mapa.insert(clave, v);
+        }
+    }
+    renombrar(mapa, "id", "customer_id");
+    por_defecto(mapa, "credit_limit_cents", Value::from(0));
+    por_defecto(mapa, "has_credit", Value::from(false));
 }
 
 /// Pone `valor` si el campo falta o es `null`.
