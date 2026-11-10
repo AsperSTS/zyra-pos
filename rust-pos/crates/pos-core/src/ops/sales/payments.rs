@@ -3,11 +3,10 @@
 use super::*;
 use crate::error::{CoreError, Result};
 
-pub(super) fn parse_payments(
-    input: &SaleInput,
-    total: i64,
-) -> Result<(Vec<PaymentPartInput>, i64, i64, i64)> {
-    let raw = match &input.payments {
+/// Pagos tal como se pidieron; si no vino ninguno, uno solo con la forma de pago de la venta
+/// (el efectivo recibido, o el total cuando no es efectivo).
+fn payment_parts(input: &SaleInput, total: i64) -> Vec<PaymentPartInput> {
+    match &input.payments {
         Some(p) if !p.is_empty() => p.clone(),
         _ => {
             let amount = if input.payment_method == PAYMENT_CASH || input.paid_cents > 0 {
@@ -21,7 +20,14 @@ pub(super) fn parse_payments(
                 reference: None,
             }]
         }
-    };
+    }
+}
+
+pub(super) fn parse_payments(
+    input: &SaleInput,
+    total: i64,
+) -> Result<(Vec<PaymentPartInput>, i64, i64, i64)> {
+    let raw = payment_parts(input, total);
 
     let (mut non_cash, mut cash, mut fiado) = (0, 0, 0);
     for p in &raw {

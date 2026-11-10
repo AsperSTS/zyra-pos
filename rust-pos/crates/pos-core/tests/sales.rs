@@ -930,3 +930,70 @@ fn venta_asigna_folio_consecutivo_de_5_digitos() {
         "Folio debe terminar en -00002: {folio2}"
     );
 }
+
+#[test]
+fn pagos_invalidos_explican_el_motivo_y_sin_pagos_se_usa_la_forma_de_pago() {
+    // R23: cada pago > 0; el efectivo debe alcanzar; la forma de pago debe existir.
+    let mut store = Store::open_memory("Tienda").unwrap();
+    let cashier = cashier_actor();
+    let p = upsert_product(
+        &owner_actor(),
+        &mut store,
+        sample_prod("Playera", "1001", 15000, 10),
+    )
+    .unwrap();
+    let prod_id = p["id"].as_str().unwrap().to_string();
+
+    let mut vender = |metodo: &str, recibido: i64, pagos: Option<Vec<PaymentPartInput>>| {
+        create_sale(
+            &cashier,
+            &mut store,
+            SaleInput {
+                items: vec![SaleItemInput {
+                    product_id: Some(prod_id.clone()),
+                    code: None,
+                    name: None,
+                    qty_milli: 1000,
+                    unit_price_cents: 15000,
+                    discount_cents: None,
+                    price_override_reason: None,
+                }],
+                payment_method: metodo.to_string(),
+                paid_cents: recibido,
+                payments: pagos,
+                customer_id: None,
+                note: String::new(),
+                discount_cents: 0,
+            },
+        )
+    };
+    let pago = |metodo: &str, centavos: i64| PaymentPartInput {
+        method: metodo.to_string(),
+        amount_cents: centavos,
+        reference: None,
+    };
+
+    let sin_alcanzar = vender(PAYMENT_CASH, 10_000, None).unwrap_err().to_string();
+    assert!(
+        sin_alcanzar.contains("el efectivo recibido no alcanza"),
+        "{sin_alcanzar}"
+    );
+    let desconocida = vender("cripto", 0, Some(vec![pago("cripto", 15_000)]))
+        .unwrap_err()
+        .to_string();
+    assert!(
+        desconocida.contains("Forma de pago desconocida: cripto"),
+        "{desconocida}"
+    );
+    let en_cero = vender(PAYMENT_CASH, 0, Some(vec![pago(PAYMENT_CASH, 0)]))
+        .unwrap_err()
+        .to_string();
+    assert!(en_cero.contains("mayor que cero"), "{en_cero}");
+
+    // Sin lista de pagos: efectivo usa lo recibido (y da cambio); tarjeta usa el total.
+    let efectivo = vender(PAYMENT_CASH, 20_000, None).unwrap();
+    assert_eq!(efectivo["change_cents"], 5_000);
+    let tarjeta = vender(PAYMENT_CARD, 0, None).unwrap();
+    assert_eq!(tarjeta["paid_cents"], 15_000);
+    assert_eq!(tarjeta["change_cents"], 0);
+}

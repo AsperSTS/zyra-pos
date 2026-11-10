@@ -42,31 +42,19 @@ pub fn apply_credit_opened(conn: &Connection, event: &Event) -> Result<()> {
         .and_then(Value::as_str)
         .ok_or_else(|| Error::msg("falta customer_id"))?;
     let sale_id = p.get("sale_id").and_then(Value::as_str);
-    let term_type = p
-        .get("term_type")
-        .and_then(Value::as_str)
-        .unwrap_or("flexible");
-    let principal = p
-        .get("principal_cents")
-        .and_then(Value::as_i64)
-        .unwrap_or(0);
-    let down_payment = p
-        .get("down_payment_cents")
-        .and_then(Value::as_i64)
-        .unwrap_or(0);
+    let text =
+        |key: &str, default: &'static str| p.get(key).and_then(Value::as_str).unwrap_or(default);
+    let cents = |key: &str| p.get(key).and_then(Value::as_i64).unwrap_or(0);
+    let term_type = text("term_type", "flexible");
+    let principal = cents("principal_cents");
+    let down_payment = cents("down_payment_cents");
     let installments_count = p
         .get("installments_count")
         .and_then(Value::as_u64)
         .unwrap_or(1) as u32;
-    let frequency = p
-        .get("frequency")
-        .and_then(Value::as_str)
-        .unwrap_or("quincenal");
-    let item_desc = p
-        .get("item_description")
-        .and_then(Value::as_str)
-        .unwrap_or("");
-    let notes = p.get("notes").and_then(Value::as_str).unwrap_or("");
+    let frequency = text("frequency", "quincenal");
+    let item_desc = text("item_description", "");
+    let notes = text("notes", "");
 
     conn.execute(
         "INSERT OR IGNORE INTO credits
