@@ -22,8 +22,8 @@ const FORBIDDEN: { pattern: RegExp; why: string }[] = [
   { pattern: /\bOwner\b|\bCashier\b/, why: "rol en inglés" },
 ];
 
-// El título de Devolución con su clave de regla lo exige una prueba existente (RefundModal.test).
-const ALLOWED = ["Devolución de mercancía (R31–R34a)"];
+// Ninguna excepción: ningún texto de la pantalla lleva claves de regla.
+const ALLOWED: string[] = [];
 
 describe("la interfaz no muestra datos internos", () => {
   const files = Object.entries(sources).filter(([path]) => !/uiHygiene|api\/client\.ts$/.test(path));

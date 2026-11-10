@@ -100,7 +100,7 @@ export function RefundModal({ open, saleId, onClose, onSaved }: RefundModalProps
     <Modal
       open={open}
       onClose={onClose}
-      title="Devolución de mercancía (R31–R34a)"
+      title="Devolución de mercancía"
       subtitle={sale ? `Ticket ${sale.folio} · Total original ${money(sale.total_cents)}` : "Cargando…"}
       footer={
         <div className="flex gap-2">
@@ -165,8 +165,10 @@ export function RefundModal({ open, saleId, onClose, onSaved }: RefundModalProps
                     <div className="mt-1 flex items-center justify-between text-muted">
                       <span>Disponible para devolver: {qty(item.available_qty_milli)}</span>
                       <div className="flex items-center gap-2">
-                        <label className="text-[11px]">Devolver:</label>
+                        <label htmlFor={`devolver-${item.id}`} className="text-[11px]">Devolver:</label>
                         <Input
+                          id={`devolver-${item.id}`}
+                          aria-label={`Devolver ${item.name}`}
                           type="number"
                           min="0"
                           max={maxQty}

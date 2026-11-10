@@ -22,7 +22,9 @@ describe("RefundModal (TS.8, R31-R34a)", () => {
         onSaved={() => undefined}
       />,
     );
-    expect(loadingHtml).toContain("Devolución de mercancía (R31–R34a)");
+    // El título ya no lleva las claves de regla (R31–R34a): eso es del diseño interno, no del cajero.
+    expect(loadingHtml).toContain("Devolución de mercancía");
+    expect(loadingHtml).not.toMatch(/R3\d/);
     expect(loadingHtml).toContain("Reembolsar $0.00");
   });
 });
