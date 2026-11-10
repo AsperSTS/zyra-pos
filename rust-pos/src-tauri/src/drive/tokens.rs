@@ -13,10 +13,12 @@ pub trait SecretStore: Send + Sync {
 
 pub const REFRESH_TOKEN: &str = "drive-refresh-token";
 pub const RECOVERY_CODE: &str = "drive-recovery-code";
+#[cfg(not(any(target_os = "ios", target_os = "android")))]
 const SERVICE: &str = "mx.zyra.zyra";
 
 pub struct KeyringStore;
 
+#[cfg(not(any(target_os = "ios", target_os = "android")))]
 impl SecretStore for KeyringStore {
     fn get(&self, name: &str) -> Result<Option<String>, String> {
         let entry = keyring::Entry::new(SERVICE, name).map_err(|e| e.to_string())?;
@@ -38,6 +40,22 @@ impl SecretStore for KeyringStore {
             Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
             Err(e) => Err(e.to_string()),
         }
+    }
+}
+
+/// En el teléfono no hay respaldo en Drive: no se guarda nada y se avisa con un mensaje claro.
+#[cfg(any(target_os = "ios", target_os = "android"))]
+impl SecretStore for KeyringStore {
+    fn get(&self, _name: &str) -> Result<Option<String>, String> {
+        Ok(None)
+    }
+
+    fn set(&self, _name: &str, _value: &str) -> Result<(), String> {
+        Err("El respaldo en Google Drive solo está disponible en la computadora.".to_string())
+    }
+
+    fn clear(&self, _name: &str) -> Result<(), String> {
+        Ok(())
     }
 }
 

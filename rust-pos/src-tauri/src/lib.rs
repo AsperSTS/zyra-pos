@@ -24,7 +24,6 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use peers::paired_peer_ids;
-#[cfg(desktop)]
 use pos_core::Store;
 pub use state::{lock, notify_data_changed, AppState, SyncTrigger};
 use tauri::Manager;

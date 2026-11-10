@@ -35,9 +35,9 @@ mdns-sd = "0.21.6"
 rand = "0.9"
 hex = "0.4"
 subtle = "2"
-keyring = "4.2.0"
 
 [target.'cfg(not(any(target_os = "ios", target_os = "android")))'.dependencies]
+keyring = "4.2.0"
 tauri-plugin-notification = "2"
 
 [target.'cfg(any(target_os = "ios", target_os = "android"))'.dependencies]

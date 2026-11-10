@@ -69,6 +69,7 @@ pub(crate) async fn drive_backup_now(state: State<'_, Arc<AppState>>) -> Result<
 }
 
 /// Cada hora revisa si toca respaldar. Solo corre con una sesión abierta que tenga permiso.
+#[cfg(desktop)]
 pub(crate) fn auto_backup_loop(state: Arc<AppState>) {
     loop {
         std::thread::sleep(Duration::from_secs(3600));
