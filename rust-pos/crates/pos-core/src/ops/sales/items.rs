@@ -26,15 +26,7 @@ pub(super) struct PreparedItem {
 /// La unidad del producto debe aceptar la cantidad: las que no admiten fracciones piden enteros.
 fn check_quantity_for_unit(store: &Store, unit: &str, qty_milli: i64) -> Result<String> {
     let u_norm = unit.trim().to_uppercase();
-    let allow_fractional: bool = store
-        .conn
-        .query_row(
-            "SELECT allow_fractional FROM units WHERE id = ?1 OR symbol = ?1",
-            params![u_norm],
-            |row| row.get::<_, i64>(0),
-        )
-        .map(|v| v != 0)
-        .unwrap_or_else(|_| u_norm != "PZA" && u_norm != "PIEZA");
+    let allow_fractional = crate::ops::cart::unit_allows_fraction(&store.conn, &u_norm)?;
     if !allow_fractional && qty_milli % 1000 != 0 {
         return Err(CoreError::msg(format!(
             "La unidad {u_norm} no acepta decimales."

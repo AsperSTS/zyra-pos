@@ -1,6 +1,6 @@
 //! Cotización de carritos, cálculo de descuentos y carritos pendientes locales (R3, R21, R22, R27, R58).
 
-use rusqlite::{params, Connection};
+use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
@@ -138,6 +138,21 @@ pub fn quote_cart(conn: &Connection, input: &QuoteCartInput, now_ms: i64) -> Res
     }))
 }
 
+/// ¿La unidad acepta cantidades con decimales? Si no está en la tabla de unidades, solo la pieza
+/// pide enteros. Un error de la base se propaga: no se adivina.
+pub(crate) fn unit_allows_fraction(conn: &Connection, unit: &str) -> Result<bool> {
+    let known: Option<i64> = conn
+        .query_row(
+            "SELECT allow_fractional FROM units WHERE id = ?1 OR symbol = ?1",
+            params![unit],
+            |row| row.get(0),
+        )
+        .optional()?;
+    Ok(known
+        .map(|v| v != 0)
+        .unwrap_or(unit != "PZA" && unit != "PIEZA"))
+}
+
 fn resolve_item_unit(conn: &Connection, item: &QuoteItemInput) -> Result<String> {
     let unit = match item.unit.as_deref() {
         Some(u) => u.trim().to_uppercase(),
@@ -148,7 +163,8 @@ fn resolve_item_unit(conn: &Connection, item: &QuoteItemInput) -> Result<String>
                     params![pid],
                     |row| row.get::<_, String>(0),
                 )
-                .unwrap_or_else(|_| "PZA".to_string())
+                .optional()?
+                .unwrap_or_else(|| "PZA".to_string())
                 .trim()
                 .to_uppercase()
             } else {
@@ -157,14 +173,7 @@ fn resolve_item_unit(conn: &Connection, item: &QuoteItemInput) -> Result<String>
         }
     };
 
-    let allow_fractional: bool = conn
-        .query_row(
-            "SELECT allow_fractional FROM units WHERE id = ?1 OR symbol = ?1",
-            params![unit],
-            |row| row.get::<_, i64>(0),
-        )
-        .map(|v| v != 0)
-        .unwrap_or_else(|_| unit != "PZA" && unit != "PIEZA");
+    let allow_fractional = unit_allows_fraction(conn, &unit)?;
 
     if !allow_fractional && item.qty_milli % 1000 != 0 {
         return Err(CoreError::msg(format!(

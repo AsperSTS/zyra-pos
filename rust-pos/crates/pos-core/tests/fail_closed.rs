@@ -95,3 +95,29 @@ fn cancelar_venta_sin_poder_revisar_si_tiene_devoluciones_se_rechaza() {
     // Sin poder saber si la venta ya tiene devoluciones, no se cancela.
     assert!(cancel_sale(&dueno(), &mut store, &id, "Cliente se arrepintió").is_err());
 }
+
+#[test]
+fn cotizar_sin_poder_leer_las_unidades_no_adivina_si_acepta_decimales() {
+    use pos_core::ops::{quote_cart, QuoteCartInput, QuoteItemInput};
+    let store = Store::open_memory("Caja").unwrap();
+    let entrada = |unidad: &str| QuoteCartInput {
+        items: vec![QuoteItemInput {
+            product_id: None,
+            code: None,
+            name: Some("Queso".into()),
+            qty_milli: 1_500,
+            price_override_cents: Some(5_000),
+            discount: None,
+            unit: Some(unidad.into()),
+        }],
+        cart_discount: None,
+        customer_id: None,
+    };
+    let ahora = store.clock.now_ms();
+    // Con la tabla sana, el kilo acepta 1.5 y la pieza no.
+    assert!(quote_cart(&store.conn, &entrada("KG"), ahora).is_ok());
+    assert!(quote_cart(&store.conn, &entrada("PZA"), ahora).is_err());
+    quitar_tabla(&store, "units");
+    // Sin poder leerla, no se supone nada: se rechaza en vez de aceptar decimales «por si acaso».
+    assert!(quote_cart(&store.conn, &entrada("KG"), ahora).is_err());
+}
