@@ -541,3 +541,64 @@ fn caja_abierta_trae_la_sesion_y_el_corte_combinado_el_equipo() {
     let combined = pos_core::queries::combined_cash_status(&store.conn).unwrap();
     assert_eq!(combined["boxes"][0]["device_id"], store.device_id.as_str());
 }
+
+// R36: lo que muestra la pantalla de Caja y lo que se congela al cerrar es lo mismo, con
+// pago mixto, cambio, abono en efectivo y retiro de por medio.
+#[test]
+fn el_esperado_que_se_ve_es_el_que_se_congela_al_cerrar() {
+    let actor = test_actor();
+    let mut store = Store::open_memory("Caja").unwrap();
+    let prod = create_test_product(&mut store, 2000);
+    ops::open_cash(&actor, &mut store, 50_000, "Fondo").unwrap();
+
+    let venta = |store: &mut Store, items: i64, payments: Vec<ops::PaymentPartInput>| {
+        ops::create_sale(
+            &actor,
+            store,
+            SaleInput {
+                items: vec![SaleItemInput {
+                    product_id: Some(prod.clone()),
+                    qty_milli: items * 1000,
+                    unit_price_cents: 2000,
+                    ..Default::default()
+                }],
+                payment_method: payments[0].method.clone(),
+                paid_cents: 0,
+                payments: Some(payments),
+                customer_id: None,
+                discount_cents: 0,
+                note: String::new(),
+            },
+        )
+        .unwrap();
+    };
+    let parte = |method: &str, amount_cents: i64| ops::PaymentPartInput {
+        method: method.into(),
+        amount_cents,
+        reference: None,
+    };
+    // $40.00 pagados con $100.00 en efectivo: entran $40.00, $60.00 de cambio.
+    venta(&mut store, 2, vec![parte("efectivo", 10_000)]);
+    // $60.00: $20.00 con tarjeta y el resto en efectivo ($40.00).
+    venta(
+        &mut store,
+        3,
+        vec![parte("tarjeta", 2_000), parte("efectivo", 4_000)],
+    );
+    // Abono de $30.00 en efectivo y retiro de $25.00.
+    ops::add_cash_move(&actor, &mut store, "in", 3_000, "Abono").unwrap();
+    ops::add_cash_move(&actor, &mut store, "out", 2_500, "Pago a proveedor").unwrap();
+
+    let visto = cash_queries::cash_status(&store.conn, &store.device_id).unwrap();
+    // 500.00 + 40.00 + 40.00 + 30.00 - 25.00
+    assert_eq!(
+        visto["expected_cents"],
+        50_000 + 4_000 + 4_000 + 3_000 - 2_500
+    );
+    assert_eq!(visto["cash_sales_cents"], 8_000);
+    assert_eq!(visto["sales_count"], 2);
+
+    let cierre = ops::close_cash(&actor, &mut store, Some(Cents(58_500)), "").unwrap();
+    assert_eq!(cierre["expected_cents"], visto["expected_cents"]);
+    assert_eq!(cierre["difference_cents"], 0);
+}

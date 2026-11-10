@@ -3,6 +3,7 @@
 //! Todas las funciones en este módulo son de solo lectura (sin mutaciones ni eventos).
 
 pub mod cash;
+pub mod cash_session;
 pub mod catalog;
 pub mod credits;
 pub mod customers;

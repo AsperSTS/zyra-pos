@@ -11,6 +11,7 @@ use crate::events::payloads::{
 };
 use crate::events::{EventKind, NewEvent};
 use crate::money::Cents;
+use crate::queries::cash_session::session_cash;
 use crate::store::Store;
 
 pub const CASH_MOVE_IN: &str = "in";
@@ -72,52 +73,8 @@ pub fn close_cash(
         return Err(CoreError::msg("No hay caja abierta."));
     };
 
-    // R36: Esperado solo con eventos vinculados a este turno (por cash_session_id), incluyendo pagos mixtos
-    let cash_from_payments: i64 = store.conn.query_row(
-        "SELECT COALESCE(SUM(sp.amount_cents), 0)
-         FROM sale_payments sp
-         JOIN sales s ON s.id = sp.sale_id
-         WHERE s.cash_session_id = ?1
-           AND sp.method = 'efectivo'
-           AND (s.order_id IS NULL OR s.order_id = '')
-           AND s.status = 'cerrada'
-           AND NOT EXISTS (SELECT 1 FROM sale_cancellations sc WHERE sc.sale_id = s.id)",
-        params![session_id],
-        |row| row.get(0),
-    )?;
-    let legacy_cash_sales: i64 = store.conn.query_row(
-        "SELECT COALESCE(SUM(s.total_cents), 0)
-         FROM sales s
-         WHERE s.cash_session_id = ?1
-           AND s.payment_method = 'efectivo'
-           AND (s.order_id IS NULL OR s.order_id = '')
-           AND s.status = 'cerrada'
-           AND NOT EXISTS (SELECT 1 FROM sale_cancellations sc WHERE sc.sale_id = s.id)
-           AND NOT EXISTS (SELECT 1 FROM sale_payments sp WHERE sp.sale_id = s.id)",
-        params![session_id],
-        |row| row.get(0),
-    )?;
-    let total_change: i64 = store.conn.query_row(
-        "SELECT COALESCE(SUM(s.change_cents), 0)
-         FROM sales s
-         WHERE s.cash_session_id = ?1
-           AND (s.order_id IS NULL OR s.order_id = '')
-           AND s.status = 'cerrada'
-           AND NOT EXISTS (SELECT 1 FROM sale_cancellations sc WHERE sc.sale_id = s.id)",
-        params![session_id],
-        |row| row.get(0),
-    )?;
-    let cash_sales = cash_from_payments + legacy_cash_sales - total_change;
-
-    // Movimientos de entrada y salida/retiro ('in' suma; 'out' y 'drop' restan)
-    let moves: i64 = store.conn.query_row(
-        "SELECT COALESCE(SUM(CASE WHEN kind = 'in' THEN amount_cents ELSE -amount_cents END), 0)
-         FROM cash_moves WHERE session_id = ?1",
-        params![session_id],
-        |row| row.get(0),
-    )?;
-
-    let expected = opening_cents + cash_sales + moves;
+    // R36: el esperado sale de la misma consulta que muestra la pantalla de Caja.
+    let expected = session_cash(&store.conn, &session_id, opening_cents)?.expected_cents;
     let difference = counted.map(|c| c.0 - expected).unwrap_or(0);
     let closed_at = store.clock.now_ms();
     let uncounted = counted.is_none();

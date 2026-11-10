@@ -3,115 +3,51 @@
 use rusqlite::{params, Connection, OptionalExtension};
 use serde_json::{json, Value};
 
+use super::cash_session::session_cash;
 use crate::error::Result;
 
-pub fn cash_status(conn: &Connection, device_id: &str) -> Result<Value> {
-    let open = conn
+/// Turno abierto de un equipo: (id, abierto a las, fondo inicial).
+fn open_session_of(conn: &Connection, device_id: &str) -> Result<Option<(String, i64, i64)>> {
+    Ok(conn
         .query_row(
             "SELECT cs.id, cs.opened_at, cs.opening_cents FROM cash_sessions cs
              WHERE cs.device_id = ?1
                AND NOT EXISTS (SELECT 1 FROM cash_closes cc WHERE cc.session_id = cs.id)
              ORDER BY cs.opened_at DESC LIMIT 1",
             params![device_id],
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+        )
+        .optional()?)
+}
+
+/// Último turno del equipo, para mostrar el último corte cuando la caja está cerrada.
+fn last_session_of(conn: &Connection, device_id: &str) -> Result<Option<Value>> {
+    Ok(conn
+        .query_row(
+            "SELECT cs.id, cs.opened_at, cc.closed_at, cs.opening_cents, cc.declared_cents,
+                    cc.expected_cents, cc.difference_cents
+             FROM cash_sessions cs
+             LEFT JOIN cash_closes cc ON cc.session_id = cs.id
+             WHERE cs.device_id = ?1
+             ORDER BY cs.opened_at DESC LIMIT 1",
+            params![device_id],
             |row| {
-                Ok((
-                    row.get::<_, String>(0)?,
-                    row.get::<_, i64>(1)?,
-                    row.get::<_, i64>(2)?,
-                ))
+                Ok(json!({
+                    "id": row.get::<_, String>(0)?,
+                    "opened_at": row.get::<_, i64>(1)?,
+                    "closed_at": row.get::<_, Option<i64>>(2)?,
+                    "opening_cents": row.get::<_, i64>(3)?,
+                    "counted_cents": row.get::<_, Option<i64>>(4)?,
+                    "expected_cents": row.get::<_, Option<i64>>(5)?,
+                    "difference_cents": row.get::<_, Option<i64>>(6)?,
+                }))
             },
         )
-        .optional()?;
+        .optional()?)
+}
 
-    let Some((session_id, opened_at, opening_cents)) = open else {
-        let last = conn
-            .query_row(
-                "SELECT cs.id, cs.opened_at, cc.closed_at, cs.opening_cents, cc.declared_cents,
-                        cc.expected_cents, cc.difference_cents
-                 FROM cash_sessions cs
-                 LEFT JOIN cash_closes cc ON cc.session_id = cs.id
-                 WHERE cs.device_id = ?1
-                 ORDER BY cs.opened_at DESC LIMIT 1",
-                params![device_id],
-                |row| {
-                    Ok(json!({
-                        "id": row.get::<_, String>(0)?,
-                        "opened_at": row.get::<_, i64>(1)?,
-                        "closed_at": row.get::<_, Option<i64>>(2)?,
-                        "opening_cents": row.get::<_, i64>(3)?,
-                        "counted_cents": row.get::<_, Option<i64>>(4)?,
-                        "expected_cents": row.get::<_, Option<i64>>(5)?,
-                        "difference_cents": row.get::<_, Option<i64>>(6)?,
-                    }))
-                },
-            )
-            .optional()?;
-        return Ok(json!({"open": false, "last": last}));
-    };
-
-    // R36: El esperado cuenta únicamente eventos de ese turno (por session_id), incluyendo pagos mixtos
-    let cash_from_payments: i64 = conn.query_row(
-        "SELECT COALESCE(SUM(sp.amount_cents), 0)
-         FROM sale_payments sp
-         JOIN sales s ON s.id = sp.sale_id
-         WHERE s.cash_session_id = ?1
-           AND sp.method = 'efectivo'
-           AND (s.order_id IS NULL OR s.order_id = '')
-           AND s.status = 'cerrada'
-           AND NOT EXISTS (SELECT 1 FROM sale_cancellations sc WHERE sc.sale_id = s.id)",
-        params![session_id],
-        |row| row.get(0),
-    )?;
-    let legacy_cash_sales: i64 = conn.query_row(
-        "SELECT COALESCE(SUM(s.total_cents), 0)
-         FROM sales s
-         WHERE s.cash_session_id = ?1
-           AND s.payment_method = 'efectivo'
-           AND (s.order_id IS NULL OR s.order_id = '')
-           AND s.status = 'cerrada'
-           AND NOT EXISTS (SELECT 1 FROM sale_cancellations sc WHERE sc.sale_id = s.id)
-           AND NOT EXISTS (SELECT 1 FROM sale_payments sp WHERE sp.sale_id = s.id)",
-        params![session_id],
-        |row| row.get(0),
-    )?;
-    let total_change: i64 = conn.query_row(
-        "SELECT COALESCE(SUM(s.change_cents), 0)
-         FROM sales s
-         WHERE s.cash_session_id = ?1
-           AND (s.order_id IS NULL OR s.order_id = '')
-           AND s.status = 'cerrada'
-           AND NOT EXISTS (SELECT 1 FROM sale_cancellations sc WHERE sc.sale_id = s.id)",
-        params![session_id],
-        |row| row.get(0),
-    )?;
-    let cash_sales = cash_from_payments + legacy_cash_sales - total_change;
-
-    let moves_in: i64 = conn.query_row(
-        "SELECT COALESCE(SUM(amount_cents), 0) FROM cash_moves
-         WHERE session_id = ?1 AND kind = 'in'",
-        params![session_id],
-        |row| row.get(0),
-    )?;
-    let moves_out: i64 = conn.query_row(
-        "SELECT COALESCE(SUM(amount_cents), 0) FROM cash_moves
-         WHERE session_id = ?1 AND kind IN ('out', 'drop')",
-        params![session_id],
-        |row| row.get(0),
-    )?;
-    let sales_count: i64 = conn.query_row(
-        "SELECT COUNT(DISTINCT s.id) FROM sales s
-         WHERE s.cash_session_id = ?1
-           AND (s.order_id IS NULL OR s.order_id = '')
-           AND s.status = 'cerrada'
-           AND NOT EXISTS (SELECT 1 FROM sale_cancellations sc WHERE sc.sale_id = s.id)
-           AND (
-               s.payment_method = 'efectivo'
-               OR EXISTS (SELECT 1 FROM sale_payments sp WHERE sp.sale_id = s.id AND sp.method = 'efectivo')
-           )",
-        params![session_id],
-        |row| row.get(0),
-    )?;
-
+/// Movimientos manuales del turno, del más nuevo al más viejo, con el motivo listo para mostrar.
+fn session_moves(conn: &Connection, session_id: &str) -> Result<Vec<Value>> {
     let mut stmt = conn.prepare(
         "SELECT id, kind, amount_cents, reason, created_at FROM cash_moves
          WHERE session_id = ?1 ORDER BY created_at DESC",
@@ -132,9 +68,15 @@ pub fn cash_status(conn: &Connection, device_id: &str) -> Result<Value> {
         mv["reason"] = json!(shown);
         moves.push(mv);
     }
+    Ok(moves)
+}
 
-    let expected = opening_cents + cash_sales + moves_in - moves_out;
-
+/// Estado de la caja de un equipo: abierta (con el esperado de R36) o cerrada (con el último corte).
+pub fn cash_status(conn: &Connection, device_id: &str) -> Result<Value> {
+    let Some((session_id, opened_at, opening_cents)) = open_session_of(conn, device_id)? else {
+        return Ok(json!({"open": false, "last": last_session_of(conn, device_id)?}));
+    };
+    let cash = session_cash(conn, &session_id, opening_cents)?;
     Ok(json!({
         "open": true,
         // Forma de `dto::CashStatus` que lee la UI; las claves planas siguen para el corte combinado.
@@ -146,12 +88,12 @@ pub fn cash_status(conn: &Connection, device_id: &str) -> Result<Value> {
         "session_id": session_id,
         "opened_at": opened_at,
         "opening_cents": opening_cents,
-        "cash_sales_cents": cash_sales,
-        "sales_count": sales_count,
-        "moves_in_cents": moves_in,
-        "moves_out_cents": moves_out,
-        "expected_cents": expected,
-        "moves": moves,
+        "cash_sales_cents": cash.cash_sales_cents,
+        "sales_count": cash.sales_count,
+        "moves_in_cents": cash.moves_in_cents,
+        "moves_out_cents": cash.moves_out_cents,
+        "expected_cents": cash.expected_cents,
+        "moves": session_moves(conn, &session_id)?,
     }))
 }
 
