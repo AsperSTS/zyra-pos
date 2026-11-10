@@ -599,3 +599,80 @@ fn promocion_finalizada_deja_de_aplicar_en_cotizacion() {
     assert_eq!(q_inactiva["totalCents"], 6000);
     assert_eq!(q_inactiva["lineDiscountCents"], 0);
 }
+
+#[test]
+fn promocion_con_reglas_invalidas_explica_el_motivo_y_acepta_nombres_viejos() {
+    let (mut store, _) = setup_store_and_customer();
+    let owner = owner_actor();
+    let pid = add_catalog_product(&mut store, "Camisa Polo", 2000);
+    let mut intentar = |nombre: &str, tipo: &str, regla: serde_json::Value| {
+        create_promotion(
+            &owner,
+            &mut store,
+            CreatePromotionInput {
+                name: nombre.into(),
+                kind: tipo.into(),
+                rule_payload: regla,
+                start_at: None,
+                end_at: None,
+                product_ids: vec![pid.clone()],
+            },
+        )
+        .map_err(|e| e.to_string())
+    };
+
+    assert!(intentar("  ", "n_por_m", json!({"buy": 2, "pay": 1}))
+        .unwrap_err()
+        .contains("nombre"));
+    assert!(intentar("x", "n_por_m", json!({"pay": 1}))
+        .unwrap_err()
+        .contains("cantidad a comprar"));
+    assert!(intentar("x", "n_por_m", json!({"buy": 2}))
+        .unwrap_err()
+        .contains("cantidad a pagar"));
+    assert!(intentar("x", "n_por_m", json!({"buy": 2, "pay": 2}))
+        .unwrap_err()
+        .contains("mayor a la cantidad a pagar"));
+    assert!(intentar("x", "n_por_m", json!({"buy": 2, "pay": 0}))
+        .unwrap_err()
+        .contains("mayor a la cantidad a pagar"));
+    assert!(intentar("x", "mayoreo", json!({"unit_price_cents": 100}))
+        .unwrap_err()
+        .contains("cantidad mínima"));
+    assert!(intentar("x", "mayoreo", json!({"min_qty": 5000}))
+        .unwrap_err()
+        .contains("precio unitario"));
+    assert!(intentar(
+        "x",
+        "wholesale",
+        json!({"min_qty_milli": 0, "wholesale_price_cents": 100})
+    )
+    .unwrap_err()
+    .contains("mayores a cero"));
+    assert!(intentar(
+        "x",
+        "customer_price",
+        json!({"customer_id": " ", "special_price_cents": 100})
+    )
+    .unwrap_err()
+    .contains("cliente y un precio"));
+    assert!(intentar(
+        "x",
+        "customer_price",
+        json!({"customer_id": "C", "special_price_cents": 0})
+    )
+    .unwrap_err()
+    .contains("cliente y un precio"));
+    assert!(intentar("x", "descuento_loco", json!({}))
+        .unwrap_err()
+        .contains("no reconocido"));
+
+    // Los nombres de campo antiguos siguen valiendo.
+    intentar("2x1 viejo", "n_por_m", json!({"buy_qty": 2, "pay_qty": 1})).unwrap();
+    intentar(
+        "mayoreo viejo",
+        "mayoreo",
+        json!({"min_qty": 5000, "unit_price_cents": 1500}),
+    )
+    .unwrap();
+}

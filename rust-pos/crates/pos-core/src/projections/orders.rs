@@ -9,6 +9,43 @@ use serde_json::Value;
 use crate::error::{Error, Result};
 use crate::model::Event;
 
+/// Renglones del pedido; acepta los nombres de campo viejos y nuevos (`qty`/`qty_milli`, etc.).
+fn insert_order_items(conn: &Connection, order_id: &str, p: &Value) -> Result<()> {
+    let Some(items) = p.get("items").and_then(Value::as_array) else {
+        return Ok(());
+    };
+    for (idx, item) in items.iter().enumerate() {
+        let item_id = item
+            .get("item_id")
+            .and_then(Value::as_str)
+            .map(String::from)
+            .unwrap_or_else(|| format!("{}:item:{}", order_id, idx));
+        let product_id = item.get("product_id").and_then(Value::as_str);
+        let name = item.get("name").and_then(Value::as_str).unwrap_or("");
+        let int = |keys: [&str; 2]| {
+            keys.iter()
+                .find_map(|k| item.get(*k))
+                .and_then(Value::as_i64)
+                .unwrap_or(0)
+        };
+        conn.execute(
+            "INSERT OR IGNORE INTO order_items
+                (id, order_id, product_id, name, qty_milli, unit_price_cents, subtotal_cents)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+            params![
+                item_id,
+                order_id,
+                product_id,
+                name,
+                int(["qty", "qty_milli"]),
+                int(["unit_price", "unit_price_cents"]),
+                int(["subtotal", "subtotal_cents"]),
+            ],
+        )?;
+    }
+    Ok(())
+}
+
 pub fn apply_order_created(conn: &Connection, event: &Event) -> Result<()> {
     let p = &event.payload;
     let order_id = p
@@ -39,47 +76,7 @@ pub fn apply_order_created(conn: &Connection, event: &Event) -> Result<()> {
         ],
     )?;
 
-    if let Some(items) = p.get("items").and_then(Value::as_array) {
-        for (idx, item) in items.iter().enumerate() {
-            let item_id = item
-                .get("item_id")
-                .and_then(Value::as_str)
-                .map(String::from)
-                .unwrap_or_else(|| format!("{}:item:{}", order_id, idx));
-            let product_id = item.get("product_id").and_then(Value::as_str);
-            let name = item.get("name").and_then(Value::as_str).unwrap_or("");
-            let qty_milli = item
-                .get("qty")
-                .or_else(|| item.get("qty_milli"))
-                .and_then(Value::as_i64)
-                .unwrap_or(0);
-            let unit_price_cents = item
-                .get("unit_price")
-                .or_else(|| item.get("unit_price_cents"))
-                .and_then(Value::as_i64)
-                .unwrap_or(0);
-            let subtotal_cents = item
-                .get("subtotal")
-                .or_else(|| item.get("subtotal_cents"))
-                .and_then(Value::as_i64)
-                .unwrap_or(0);
-
-            conn.execute(
-                "INSERT OR IGNORE INTO order_items
-                    (id, order_id, product_id, name, qty_milli, unit_price_cents, subtotal_cents)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
-                params![
-                    item_id,
-                    order_id,
-                    product_id,
-                    name,
-                    qty_milli,
-                    unit_price_cents,
-                    subtotal_cents,
-                ],
-            )?;
-        }
-    }
+    insert_order_items(conn, order_id, p)?;
     Ok(())
 }
 

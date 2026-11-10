@@ -72,6 +72,51 @@ pub fn create_promotion(
     Ok(json!({ "id": promo_id }))
 }
 
+/// Primer entero que exista bajo alguna de las claves (los eventos viejos usan otros nombres).
+fn first_i64(rule: &Value, keys: &[&str]) -> Option<i64> {
+    keys.iter()
+        .find_map(|k| rule.get(*k))
+        .and_then(Value::as_i64)
+}
+
+fn validate_n_por_m(rule: &Value) -> Result<()> {
+    let buy = first_i64(rule, &["buy", "buy_qty"])
+        .ok_or_else(|| CoreError::msg("Indique la cantidad a comprar (n en n por m)."))?;
+    let pay = first_i64(rule, &["pay", "pay_qty"])
+        .ok_or_else(|| CoreError::msg("Indique la cantidad a pagar (m en n por m)."))?;
+    if buy <= pay || pay < 1 {
+        return Err(CoreError::msg("En n por m, la cantidad a comprar debe ser mayor a la cantidad a pagar (ej. 2x1, 3x2)."));
+    }
+    Ok(())
+}
+
+fn validate_wholesale(rule: &Value) -> Result<()> {
+    let min_qty = first_i64(rule, &["min_qty_milli", "min_qty"])
+        .ok_or_else(|| CoreError::msg("Indique la cantidad mínima para precio de mayoreo."))?;
+    let price = first_i64(rule, &["wholesale_price_cents", "unit_price_cents"])
+        .ok_or_else(|| CoreError::msg("Indique el precio unitario de mayoreo."))?;
+    if min_qty <= 0 || price <= 0 {
+        return Err(CoreError::msg(
+            "La cantidad mínima y el precio de mayoreo deben ser mayores a cero.",
+        ));
+    }
+    Ok(())
+}
+
+fn validate_customer_price(rule: &Value) -> Result<()> {
+    let cid = rule
+        .get("customer_id")
+        .and_then(Value::as_str)
+        .unwrap_or("");
+    let price = first_i64(rule, &["special_price_cents"]).unwrap_or(0);
+    if cid.trim().is_empty() || price <= 0 {
+        return Err(CoreError::msg(
+            "Indique el cliente y un precio especial mayor a cero.",
+        ));
+    }
+    Ok(())
+}
+
 fn validate_create_promo_input(input: &CreatePromotionInput) -> Result<()> {
     if input.name.trim().is_empty() {
         return Err(CoreError::msg("El nombre de la promoción es obligatorio."));
@@ -85,65 +130,11 @@ fn validate_create_promo_input(input: &CreatePromotionInput) -> Result<()> {
     }
 
     match input.kind.as_str() {
-        "n_por_m" => {
-            let buy = input
-                .rule_payload
-                .get("buy")
-                .or_else(|| input.rule_payload.get("buy_qty"))
-                .and_then(Value::as_i64)
-                .ok_or_else(|| CoreError::msg("Indique la cantidad a comprar (n en n por m)."))?;
-            let pay = input
-                .rule_payload
-                .get("pay")
-                .or_else(|| input.rule_payload.get("pay_qty"))
-                .and_then(Value::as_i64)
-                .ok_or_else(|| CoreError::msg("Indique la cantidad a pagar (m en n por m)."))?;
-            if buy <= pay || pay < 1 {
-                return Err(CoreError::msg("En n por m, la cantidad a comprar debe ser mayor a la cantidad a pagar (ej. 2x1, 3x2)."));
-            }
-        }
-        "wholesale" | "mayoreo" => {
-            let min_qty = input
-                .rule_payload
-                .get("min_qty_milli")
-                .or_else(|| input.rule_payload.get("min_qty"))
-                .and_then(Value::as_i64)
-                .ok_or_else(|| {
-                    CoreError::msg("Indique la cantidad mínima para precio de mayoreo.")
-                })?;
-            let price = input
-                .rule_payload
-                .get("wholesale_price_cents")
-                .or_else(|| input.rule_payload.get("unit_price_cents"))
-                .and_then(Value::as_i64)
-                .ok_or_else(|| CoreError::msg("Indique el precio unitario de mayoreo."))?;
-            if min_qty <= 0 || price <= 0 {
-                return Err(CoreError::msg(
-                    "La cantidad mínima y el precio de mayoreo deben ser mayores a cero.",
-                ));
-            }
-        }
-        "customer_price" | "precio_cliente" => {
-            let cid = input
-                .rule_payload
-                .get("customer_id")
-                .and_then(Value::as_str)
-                .unwrap_or("");
-            let price = input
-                .rule_payload
-                .get("special_price_cents")
-                .and_then(Value::as_i64)
-                .unwrap_or(0);
-            if cid.trim().is_empty() || price <= 0 {
-                return Err(CoreError::msg(
-                    "Indique el cliente y un precio especial mayor a cero.",
-                ));
-            }
-        }
-        _ => return Err(CoreError::msg("Tipo de promoción no reconocido.")),
+        "n_por_m" => validate_n_por_m(&input.rule_payload),
+        "wholesale" | "mayoreo" => validate_wholesale(&input.rule_payload),
+        "customer_price" | "precio_cliente" => validate_customer_price(&input.rule_payload),
+        _ => Err(CoreError::msg("Tipo de promoción no reconocido.")),
     }
-
-    Ok(())
 }
 
 pub fn end_promotion(actor: &Actor, store: &mut Store, input: EndPromotionInput) -> Result<Value> {
