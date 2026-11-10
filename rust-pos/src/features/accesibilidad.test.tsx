@@ -8,13 +8,16 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { invoke } from "@tauri-apps/api/core";
 import type { Customer, Product } from "../bindings";
 import { ToastProvider } from "../components/ui";
+import { CashScreen } from "./cash/CashScreen";
 import { CustomersScreen } from "./customers/CustomersScreen";
 import { InventoryScreen } from "./inventory/InventoryScreen";
 import { OrdersScreen } from "./orders/OrdersScreen";
 import { NewPromotionModal } from "./promotions/NewPromotionModal";
+import { SellScreen } from "./sell/SellScreen";
 import { SettingsScreen } from "./settings/SettingsScreen";
 
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
+vi.mock("@tauri-apps/plugin-opener", () => ({ openUrl: vi.fn() }));
 vi.mock("@tauri-apps/api/event", () => ({ listen: vi.fn(async () => () => undefined) }));
 vi.mock("./auth/AuthContext", () => ({
   useAuth: () => ({ user: { id: "U1", username: "dueño", displayName: "Dueño", role: "owner", permissions: ["gestionar_usuarios"] } }),
@@ -34,6 +37,14 @@ beforeEach(() => {
     if (cmd === "get_printer_settings")
       return { enabled: false, connectionType: "none", ip: "", port: 9100, paperWidth: "58mm", openDrawerOnSale: false, autoPrintOnSale: false };
     if (cmd === "inventory_summary") return { count: 1, value_cents: 0, low: 0, oversold: 0 };
+    if (cmd === "matches_by_code") return [producto];
+    if (cmd === "quote_cart") {
+      return {
+        lines: [{ productId: "1001", unit: "PIEZA", qtyMilli: 1000, unitPriceCents: 1800, grossCents: 1800, discountCents: 0, subtotalCents: 1800, promoName: null, cartDiscountAllocatedCents: 0, netCents: 1800 }],
+        grossCents: 1800, totalCents: 1800, subtotalCents: 1800,
+      };
+    }
+    if (cmd === "list_cash_closes") return [];
     if (cmd === "list_orders" || cmd === "list_products" || cmd === "list_code_conflicts") return [];
     return null;
   });
@@ -106,5 +117,41 @@ describe("accesibilidad (axe-core sobre las pantallas)", () => {
       await user.click(screen.getByRole("tab", { name: nombre }));
       expect(await violaciones(), nombre).toEqual([]);
     }
+  });
+
+  it("Vender con un producto en el carrito y con el cobro abierto", async () => {
+    const user = userEvent.setup();
+    render(
+      conProveedores(
+        <SellScreen products={[producto]} customers={[cliente]} reload={async () => undefined} ticket={{ businessName: "Tienda", footer: "Gracias" }} />,
+      ),
+    );
+    expect(await violaciones()).toEqual([]);
+    await user.type(await screen.findByLabelText("Buscar producto"), "1001{Enter}");
+    await screen.findAllByText("REFRESCO");
+    expect(await violaciones()).toEqual([]);
+    await user.click(screen.getByRole("button", { name: /Cobrar \(F5\)/ }));
+    await screen.findByLabelText("Efectivo recibido en mano");
+    expect(await violaciones()).toEqual([]);
+  });
+
+  it("Caja abierta y cerrada, con sus ventanas", async () => {
+    const user = userEvent.setup();
+    const cerrada = { open: false as const, last: null };
+    render(conProveedores(<CashScreen cash={cerrada} reload={async () => undefined} />));
+    expect(await violaciones()).toEqual([]);
+    await user.click(screen.getAllByRole("button", { name: /Abrir caja/ })[0]!);
+    expect(await violaciones()).toEqual([]);
+    cleanup();
+
+    const abierta = {
+      open: true as const,
+      session: { id: "S1", opened_at: 1_799_928_000_000, opening_cents: 50000 },
+      cash_sales_cents: 0, moves_in_cents: 0, moves_out_cents: 0, expected_cents: 50000, sales_count: 0, moves: [],
+    };
+    render(conProveedores(<CashScreen cash={abierta} reload={async () => undefined} />));
+    expect(await violaciones()).toEqual([]);
+    await user.click(screen.getByRole("button", { name: /Cerrar caja|Cerrar turno/ }));
+    expect(await violaciones()).toEqual([]);
   });
 });
