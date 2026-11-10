@@ -93,7 +93,7 @@ export function CashScreen({ cash, reload }: { cash: CashStatus; reload: () => P
                           <span>Fondo: {money(c.opening_cents)}</span>
                           <span>Esperado: {money(c.expected_cents ?? 0)}</span>
                         </div>
-                        {c.note && <div className="mt-1 text-[11px] italic text-muted/80">{c.note}</div>}
+                        {c.note && <div className="mt-1 text-[11px] italic text-muted">{c.note}</div>}
                       </div>
                       <div className="text-right">
                         {wasBlindOrSkipped ? (

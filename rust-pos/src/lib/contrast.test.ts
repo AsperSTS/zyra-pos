@@ -31,7 +31,9 @@ const light = tokens(css.slice(themeStart, css.indexOf("}", themeStart)));
 const darkStart = css.indexOf(':root[data-theme="dark"]');
 const dark = tokens(css.slice(darkStart, css.indexOf("}", darkStart)));
 
+// `hot-*` se usa como texto de la barra de conexión, que va sobre `surface`.
 const TEXTOS = ["paper", "muted", "lime", "danger", "warn", "info"];
+const ESTADOS = ["hot-lime", "hot-cyan", "hot-amber", "hot-red"];
 const FONDOS = ["ink", "surface", "card"];
 // AA para texto normal. El teléfono se usa en exterior, así que no se baja de aquí.
 const MINIMO = 4.5;
@@ -58,8 +60,30 @@ describe("contraste de color (WCAG AA)", () => {
       expect(flojos, flojos.join(", ")).toEqual([]);
     });
 
+    it(`en el tema ${nombre}, los colores de estado de la barra de conexión llegan a ${MINIMO}:1`, () => {
+      const flojos = ESTADOS.map((c) => [c, contrast(tema[c]!, tema.surface!)] as const).filter(([, r]) => r < MINIMO);
+      expect(flojos.map(([c, r]) => `${c}: ${r.toFixed(2)}`)).toEqual([]);
+    });
+
     it(`en el tema ${nombre}, el texto de los botones de acento se lee`, () => {
       expect(contrast(tema.ink!, tema.lime!)).toBeGreaterThanOrEqual(MINIMO);
     });
   }
+});
+
+describe("texto sin transparencia", () => {
+  // Un texto con opacidad (`text-muted/60`) se mezcla con el fondo y deja de cumplir el contraste.
+  const fuentes = import.meta.glob(["../**/*.tsx", "!../**/*.test.*"], { query: "?raw", import: "default", eager: true }) as Record<string, string>;
+
+  it("ningún texto ni placeholder usa opacidad", () => {
+    const encontrados: string[] = [];
+    for (const [ruta, texto] of Object.entries(fuentes)) {
+      texto.split("\n").forEach((linea, i) => {
+        if (/(?:^|[\s"'`:])(?:placeholder:)?text-(?:paper|muted|lime|danger|warn|info)\/\d+/.test(linea)) {
+          encontrados.push(`${ruta.replace("../", "src/")}:${i + 1}`);
+        }
+      });
+    }
+    expect(encontrados, encontrados.join(", ")).toEqual([]);
+  });
 });

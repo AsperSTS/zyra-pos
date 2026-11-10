@@ -188,7 +188,7 @@ export function Input({
   return (
     <input
       className={cn(
-        "h-11 w-full rounded-xl border border-line bg-ink px-3.5 text-sm text-paper outline-none transition-colors placeholder:text-muted/60 focus:border-lime/60",
+        "h-11 w-full rounded-xl border border-line bg-ink px-3.5 text-sm text-paper outline-none transition-colors placeholder:text-muted focus:border-lime/60",
         className,
       )}
       {...props}
