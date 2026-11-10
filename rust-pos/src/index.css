@@ -158,6 +158,29 @@ input[type="number"]::-webkit-outer-spin-button {
   animation: screen-in 140ms ease-out both;
 }
 
+/* El teléfono se usa en exterior y con el dedo: todo lo que se toca mide al menos 48 px (AGENTS.md 9).
+   Solo con puntero táctil; con ratón la interfaz conserva su tamaño compacto. */
+@media (pointer: coarse) {
+  button,
+  [role="button"],
+  [role="tab"],
+  select,
+  input:not([type="checkbox"]):not([type="radio"]):not([type="file"]) {
+    min-height: 48px;
+  }
+  button,
+  [role="button"],
+  [role="tab"] {
+    min-width: 48px;
+  }
+  label:has(> input[type="checkbox"]),
+  label:has(> input[type="radio"]) {
+    min-height: 48px;
+    display: flex;
+    align-items: center;
+  }
+}
+
 /* Quien pide menos movimiento en el sistema no ve animaciones. */
 @media (prefers-reduced-motion: reduce) {
   *,
