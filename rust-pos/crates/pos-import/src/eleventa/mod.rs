@@ -268,6 +268,13 @@ fn finalize_target(
     Ok(())
 }
 
+/// Borra los archivos temporales de una importación que falló (si ya no existen, no pasa nada).
+fn discard(paths: &[&Path]) {
+    for path in paths {
+        let _ = fs::remove_file(path);
+    }
+}
+
 /// Importa con seguimiento de progreso con un callback `progress(fraccion, mensaje)`.
 pub fn import_eleventa_progress(
     fdb_path: impl AsRef<Path>,
@@ -279,35 +286,17 @@ pub fn import_eleventa_progress(
     validate_paths(fdb_p, target_p)?;
 
     let (sha256, size, temp_copy, ods, db) = open_source_fdb(fdb_p, target_p, &progress)?;
-    let src = match load_sources(&db) {
-        Ok(res) => res,
-        Err(e) => {
-            let _ = fs::remove_file(&temp_copy);
-            return Err(e);
-        }
-    };
+    let src = load_sources(&db).inspect_err(|_| discard(&[&temp_copy]))?;
 
     let partial_p = target_p.with_file_name(format!("partial-{}.sqlite", std::process::id()));
     let _ = fs::remove_file(&partial_p);
 
-    let (store, changes) = match execute_conversion(&db, &src, &partial_p, &progress) {
-        Ok(res) => res,
-        Err(e) => {
-            let _ = fs::remove_file(&temp_copy);
-            let _ = fs::remove_file(&partial_p);
-            return Err(e);
-        }
-    };
+    let (store, changes) = execute_conversion(&db, &src, &partial_p, &progress)
+        .inspect_err(|_| discard(&[&temp_copy, &partial_p]))?;
 
     progress(0.95, "Calculando controles de conciliación");
-    let rec = match reconcile_import(&store.conn, &db, &src) {
-        Ok(res) => res,
-        Err(e) => {
-            let _ = fs::remove_file(&temp_copy);
-            let _ = fs::remove_file(&partial_p);
-            return Err(e);
-        }
-    };
+    let rec = reconcile_import(&store.conn, &db, &src)
+        .inspect_err(|_| discard(&[&temp_copy, &partial_p]))?;
 
     let report = ImportReport {
         source_name: fdb_p
