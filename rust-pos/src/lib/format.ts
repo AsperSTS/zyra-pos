@@ -95,6 +95,15 @@ export const paymentLabel = (method: string) =>
     mixto: "Pago mixto",
   })[method] || method;
 
+/** Severidad de un aviso del Panel, con acentos y mayúscula inicial. */
+export const severityLabel = (severity: string) =>
+  ({
+    urgente: "Urgente",
+    atencion: "Atención",
+    info: "Información",
+    bueno: "Bien",
+  })[severity] || severity;
+
 /** Nombre en español del rol que manda el núcleo (`Role::as_str`). */
 export const roleLabel = (role: string) =>
   ({

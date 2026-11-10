@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { countLabel, dayLabel, foldText, includesFolded, initials, money, parseMoney, parseQty, paymentLabel, qty, roleLabel, unitPrice } from "./format";
+import { countLabel, dayLabel, foldText, includesFolded, initials, money, parseMoney, parseQty, paymentLabel, qty, roleLabel, severityLabel, unitPrice } from "./format";
 import { formatLastSync } from "../features/link";
 
 describe("formato de datos", () => {
@@ -54,6 +54,14 @@ describe("formato de datos", () => {
     expect(paymentLabel("anticipo")).toBe("Anticipo");
     expect(paymentLabel("transferencia")).toBe("Transferencia");
     expect(paymentLabel("vale")).toBe("vale");
+  });
+
+  it("la severidad de un aviso sale en español con acento y mayúscula", () => {
+    expect(severityLabel("atencion")).toBe("Atención");
+    expect(severityLabel("urgente")).toBe("Urgente");
+    expect(severityLabel("info")).toBe("Información");
+    expect(severityLabel("bueno")).toBe("Bien");
+    expect(severityLabel("otra")).toBe("otra");
   });
 
   it("extrae las iniciales de un nombre", () => {

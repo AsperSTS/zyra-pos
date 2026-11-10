@@ -71,7 +71,7 @@ beforeEach(() => {
     }
     if (cmd === "list_cash_closes") return [];
     if (cmd === "dashboard") return panel;
-    if (cmd === "insights") return [{ title: "Quedan pocas piezas", detail: "REFRESCO se acaba en 2 días", action: "Reponer", severity: "warn", icon: "box", impactCents: 5000 }];
+    if (cmd === "insights") return [{ title: "Quedan pocas piezas", detail: "REFRESCO se acaba en 2 días", action: "Reponer", severity: "atencion", icon: "box", impactCents: 5000 }];
     if (cmd === "seasons") return { months: [], completeMonths: 0, normalMonthCents: 0, notes: ["Todavía no hay un mes completo de ventas para comparar."] };
     if (cmd === "report") return informe;
     if (cmd === "list_sales") return [];
@@ -189,6 +189,9 @@ describe("accesibilidad (axe-core sobre las pantallas)", () => {
   it("Panel con datos, avisos y sin temporadas", async () => {
     render(conProveedores(<DashboardScreen />));
     await screen.findByText("Stock bajo");
+    // La severidad del aviso sale traducida, con su acento.
+    expect(await screen.findByText("Atención")).not.toBeNull();
+    expect(screen.queryByText("atencion")).toBeNull();
     expect(await violaciones()).toEqual([]);
   });
 

@@ -6,7 +6,7 @@ import type { Insight } from "../../bindings/Insight";
 import type { Metric } from "../../bindings/Metric";
 import type { SeasonProfile } from "../../bindings/SeasonProfile";
 import { Badge, Card, Empty, Spinner, Stat, cn } from "../../components/ui";
-import { money, paymentLabel } from "../../lib/format";
+import { money, paymentLabel, severityLabel } from "../../lib/format";
 import { SeriesBars } from "./SeriesBars";
 import { Skeleton, StatSkeletons } from "../../components/Skeleton";
 
@@ -184,7 +184,7 @@ export function DashboardScreen() {
             {insights.map((i) => (
               <li key={i.title} className="space-y-1 text-sm">
                 <div className="flex items-start gap-2">
-                  <Badge tone={SEVERITY_TONE[i.severity as keyof typeof SEVERITY_TONE] ?? "muted"}>{i.severity}</Badge>
+                  <Badge tone={SEVERITY_TONE[i.severity as keyof typeof SEVERITY_TONE] ?? "muted"}>{severityLabel(i.severity)}</Badge>
                   <span className="font-medium">{i.title}</span>
                 </div>
                 <p className="text-muted">{i.detail}</p>
