@@ -174,14 +174,10 @@ fn build_page_stream(page_items: &[LabelItem], layout: &LabelLayout, show_price:
     s
 }
 
-/// Genera el documento PDF completo en memoria y retorna sus bytes.
-pub fn generate_labels_pdf(items: &[LabelItem], layout: &LabelLayout, show_price: bool) -> Vec<u8> {
-    let pages = paginate(items, layout.per_page());
-    let page_count = pages.len().max(1);
-
-    let page_w_pt = mm_to_pt(layout.page_width_mm);
-    let page_h_pt = mm_to_pt(layout.page_height_mm);
-
+/// Arma el documento PDF (catálogo, fuentes F1-F3, una página y su contenido por cada flujo)
+/// y devuelve sus bytes. Lo comparten las etiquetas y la hoja de códigos.
+pub(crate) fn assemble_pdf(page_w_pt: f64, page_h_pt: f64, streams: &[String]) -> Vec<u8> {
+    let page_count = streams.len().max(1);
     let mut pdf = Vec::with_capacity(32 * 1024);
     let mut offsets = Vec::new();
 
@@ -196,22 +192,25 @@ pub fn generate_labels_pdf(items: &[LabelItem], layout: &LabelLayout, show_price
     let kids: Vec<String> = (0..page_count)
         .map(|i| format!("{} 0 R", 6 + i * 2))
         .collect();
-    let pages_dict =
-        format!(
+    let pages_dict = format!(
         "2 0 obj\n<< /Type /Pages /Kids [{}] /Count {} /MediaBox [0 0 {:.2} {:.2}] >>\nendobj\n",
-        kids.join(" "), page_count, page_w_pt, page_h_pt
+        kids.join(" "),
+        page_count,
+        page_w_pt,
+        page_h_pt
     );
     pdf.extend_from_slice(pages_dict.as_bytes());
 
-    // Fonts: F1 (Helvetica), F2 (Helvetica-Bold), F3 (Courier)
-    offsets.push(pdf.len());
-    pdf.extend_from_slice(b"3 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>\nendobj\n");
-    offsets.push(pdf.len());
-    pdf.extend_from_slice(b"4 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>\nendobj\n");
-    offsets.push(pdf.len());
-    pdf.extend_from_slice(b"5 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Courier /Encoding /WinAnsiEncoding >>\nendobj\n");
+    // Fuentes: F1 (Helvetica), F2 (Helvetica-Bold), F3 (Courier)
+    for (id, name) in [(3, "Helvetica"), (4, "Helvetica-Bold"), (5, "Courier")] {
+        offsets.push(pdf.len());
+        let font = format!(
+            "{id} 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /{name} /Encoding /WinAnsiEncoding >>\nendobj\n"
+        );
+        pdf.extend_from_slice(font.as_bytes());
+    }
 
-    for (i, page_items) in pages.iter().enumerate() {
+    for (i, stream_content) in streams.iter().enumerate() {
         let page_obj_id = 6 + i * 2;
         let stream_obj_id = page_obj_id + 1;
 
@@ -222,7 +221,6 @@ pub fn generate_labels_pdf(items: &[LabelItem], layout: &LabelLayout, show_price
         );
         pdf.extend_from_slice(page_entry.as_bytes());
 
-        let stream_content = build_page_stream(page_items, layout, show_price);
         offsets.push(pdf.len());
         let stream_entry = format!(
             "{} 0 obj\n<< /Length {} >>\nstream\n{}endstream\nendobj\n",
@@ -247,4 +245,18 @@ pub fn generate_labels_pdf(items: &[LabelItem], layout: &LabelLayout, show_price
     );
     pdf.extend_from_slice(trailer.as_bytes());
     pdf
+}
+
+/// Genera el documento PDF completo en memoria y retorna sus bytes.
+pub fn generate_labels_pdf(items: &[LabelItem], layout: &LabelLayout, show_price: bool) -> Vec<u8> {
+    let pages = paginate(items, layout.per_page());
+    let streams: Vec<String> = pages
+        .iter()
+        .map(|page_items| build_page_stream(page_items, layout, show_price))
+        .collect();
+    assemble_pdf(
+        mm_to_pt(layout.page_width_mm),
+        mm_to_pt(layout.page_height_mm),
+        &streams,
+    )
 }

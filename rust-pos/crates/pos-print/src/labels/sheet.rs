@@ -5,7 +5,7 @@
 
 use crate::barcode::code128::{self, QUIET_ZONE};
 use crate::labels::layout::{paginate, LabelItem, LETTER_H_MM, LETTER_W_MM};
-use crate::labels::pdf::{escape_pdf_text, mm_to_pt};
+use crate::labels::pdf::{assemble_pdf, escape_pdf_text, mm_to_pt};
 
 pub const SHEET_ROWS_PER_PAGE: usize = 12;
 pub const SHEET_MARGIN_MM: f64 = 14.0;
@@ -150,73 +150,10 @@ fn build_sheet_page(
 pub fn generate_code_sheet_pdf(items: &[LabelItem], business_name: &str) -> Vec<u8> {
     let pages = paginate(items, SHEET_ROWS_PER_PAGE);
     let page_count = pages.len().max(1);
-
-    let page_w_pt = mm_to_pt(LETTER_W_MM);
-    let page_h_pt = mm_to_pt(LETTER_H_MM);
-
-    let mut pdf = Vec::with_capacity(32 * 1024);
-    let mut offsets = Vec::new();
-
-    pdf.extend_from_slice(b"%PDF-1.4\n%\xE2\xE3\xCF\xD3\n");
-
-    // Catalog
-    offsets.push(pdf.len());
-    pdf.extend_from_slice(b"1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n");
-
-    // Pages root
-    offsets.push(pdf.len());
-    let kids: Vec<String> = (0..page_count)
-        .map(|i| format!("{} 0 R", 6 + i * 2))
+    let streams: Vec<String> = pages
+        .iter()
+        .enumerate()
+        .map(|(i, page_items)| build_sheet_page(page_items, i + 1, page_count, business_name))
         .collect();
-    let pages_dict =
-        format!(
-        "2 0 obj\n<< /Type /Pages /Kids [{}] /Count {} /MediaBox [0 0 {:.2} {:.2}] >>\nendobj\n",
-        kids.join(" "), page_count, page_w_pt, page_h_pt
-    );
-    pdf.extend_from_slice(pages_dict.as_bytes());
-
-    // Fonts
-    offsets.push(pdf.len());
-    pdf.extend_from_slice(b"3 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>\nendobj\n");
-    offsets.push(pdf.len());
-    pdf.extend_from_slice(b"4 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>\nendobj\n");
-    offsets.push(pdf.len());
-    pdf.extend_from_slice(b"5 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Courier /Encoding /WinAnsiEncoding >>\nendobj\n");
-
-    for (i, page_items) in pages.iter().enumerate() {
-        let page_obj_id = 6 + i * 2;
-        let stream_obj_id = page_obj_id + 1;
-
-        offsets.push(pdf.len());
-        let page_entry = format!(
-            "{} 0 obj\n<< /Type /Page /Parent 2 0 R /Contents {} 0 R /Resources << /Font << /F1 3 0 R /F2 4 0 R /F3 5 0 R >> >> >>\nendobj\n",
-            page_obj_id, stream_obj_id
-        );
-        pdf.extend_from_slice(page_entry.as_bytes());
-
-        let stream_content = build_sheet_page(page_items, i + 1, page_count, business_name);
-        offsets.push(pdf.len());
-        let stream_entry = format!(
-            "{} 0 obj\n<< /Length {} >>\nstream\n{}endstream\nendobj\n",
-            stream_obj_id,
-            stream_content.len(),
-            stream_content
-        );
-        pdf.extend_from_slice(stream_entry.as_bytes());
-    }
-
-    let startxref = pdf.len();
-    pdf.extend_from_slice(
-        format!("xref\n0 {}\n0000000000 65535 f \n", offsets.len() + 1).as_bytes(),
-    );
-    for off in offsets {
-        pdf.extend_from_slice(format!("{:010} 00000 n \n", off).as_bytes());
-    }
-    let trailer = format!(
-        "trailer\n<< /Size {} /Root 1 0 R >>\nstartxref\n{}\n%%EOF\n",
-        page_count * 2 + 6,
-        startxref
-    );
-    pdf.extend_from_slice(trailer.as_bytes());
-    pdf
+    assemble_pdf(mm_to_pt(LETTER_W_MM), mm_to_pt(LETTER_H_MM), &streams)
 }
