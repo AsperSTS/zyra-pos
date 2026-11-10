@@ -1,0 +1,97 @@
+// @vitest-environment jsdom
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { invoke } from "@tauri-apps/api/core";
+import type { ReactElement } from "react";
+import { ToastProvider } from "../components/ui";
+import { DashboardScreen } from "./dashboard/DashboardScreen";
+import { InventoryScreen } from "./inventory/InventoryScreen";
+import { OrdersScreen } from "./orders/OrdersScreen";
+import { PromotionsScreen } from "./promotions/PromotionsScreen";
+import { ReportsScreen } from "./reports/ReportsScreen";
+import { SettingsScreen } from "./settings/SettingsScreen";
+
+vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
+vi.mock("@tauri-apps/api/event", () => ({ listen: vi.fn(async () => () => undefined) }));
+vi.mock("./auth/AuthContext", () => ({
+  useAuth: () => ({ user: { id: "U1", username: "D", displayName: "D", role: "owner", permissions: ["gestionar_usuarios"] } }),
+}));
+
+const nada = async () => undefined;
+const PANTALLAS: [string, () => ReactElement][] = [
+  ["Panel", () => <DashboardScreen />],
+  ["Reportes", () => <ReportsScreen customers={[]} reload={nada} />],
+  ["Pedidos", () => <OrdersScreen products={[]} customers={[]} reloadBootstrap={nada} />],
+  ["Promociones", () => <PromotionsScreen products={[]} customers={[]} reloadBootstrap={nada} />],
+  ["Inventario", () => <InventoryScreen products={[]} reload={nada} />],
+  ["Ajustes", () => <SettingsScreen reload={nada} />],
+];
+
+const conProveedores = (hijo: ReactElement) => (
+  <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+    <ToastProvider>{hijo}</ToastProvider>
+  </QueryClientProvider>
+);
+
+const MOTIVO = "No se pudo leer la base de datos de la tienda.";
+const PROHIBIDO = /TypeError|undefined|AppError|\[object Object\]|NaN/;
+
+beforeEach(() => {
+  vi.mocked(invoke).mockReset();
+});
+afterEach(cleanup);
+
+describe("estados de carga y de error de cada pantalla", () => {
+  for (const [nombre, pantalla] of PANTALLAS) {
+    it(`${nombre}: mientras el núcleo tarda, la pantalla se pinta sin romperse`, async () => {
+      // El núcleo responde tarde y vacío: antes de que llegue, ya hay algo en pantalla.
+      vi.mocked(invoke).mockImplementation(() => new Promise((resolver) => setTimeout(() => resolver([]), 60)));
+      const vista = render(conProveedores(pantalla()));
+      expect(vista.container.textContent?.length ?? 0).toBeGreaterThan(0);
+      expect(vista.container.textContent).not.toMatch(PROHIBIDO);
+      // Se desmonta antes de que llegue la respuesta: aquí solo importa el primer pintado.
+      vista.unmount();
+      await act(async () => {
+        await new Promise((r) => setTimeout(r, 120));
+      });
+    });
+
+    it(`${nombre}: si el núcleo falla, el motivo se ve en español y la pantalla sigue en pie`, async () => {
+      vi.mocked(invoke).mockImplementation(async () => {
+        throw { code: "unknown_error", message: MOTIVO };
+      });
+      const vista = render(conProveedores(pantalla()));
+      // Sea en el cuerpo de la pantalla o en un aviso flotante, el motivo tiene que leerse.
+      await waitFor(() => expect(document.body.textContent).toContain(MOTIVO), { timeout: 2000 });
+      expect(document.body.textContent).not.toMatch(PROHIBIDO);
+      expect(vista.container.textContent?.length ?? 0).toBeGreaterThan(0);
+    });
+  }
+});
+
+describe("Inventario: una carga fallida no se confunde con una tienda vacía", () => {
+  it("muestra el motivo, totales en «—» y se recupera al reintentar", async () => {
+    let falla = true;
+    vi.mocked(invoke).mockImplementation(async (cmd: string) => {
+      if (falla && (cmd === "list_products" || cmd === "inventory_summary")) {
+        throw { code: "unknown_error", message: MOTIVO };
+      }
+      if (cmd === "inventory_summary") return { count: 3, value_cents: 12_300, low: 0, oversold: 0 };
+      return [];
+    });
+    const user = userEvent.setup();
+    render(conProveedores(<InventoryScreen products={[]} reload={nada} />));
+    const alerta = await screen.findByRole("alert");
+    expect(alerta.textContent).toContain("No se pudo cargar el inventario");
+    expect(alerta.textContent).toContain(MOTIVO);
+    expect(screen.queryByText("Sin productos que mostrar")).toBeNull();
+    expect(screen.queryByText("$0.00")).toBeNull();
+
+    falla = false;
+    await user.click(screen.getByRole("button", { name: "Reintentar" }));
+    expect(await screen.findByText("Sin productos que mostrar")).not.toBeNull();
+    expect(await screen.findByText("$123.00")).not.toBeNull();
+  });
+});

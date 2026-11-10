@@ -35,7 +35,7 @@ export function InventoryScreen({ products: initialProducts, reload }: { product
   // Búsqueda, filtros y totales los resuelve el núcleo sobre todo el catálogo; aquí solo se
   // muestran las páginas que ya llegaron.
   const serverFilter: InventoryFilter = filter === "todos" || filter === "conflictos" ? "" : filter;
-  const { data, isLoading, fetchNextPage, hasNextPage, isFetchingNextPage } = useProductsInfinite(
+  const { data, isLoading, error, refetch, fetchNextPage, hasNextPage, isFetchingNextPage } = useProductsInfinite(
     query.trim(),
     serverFilter,
     50,
@@ -49,11 +49,13 @@ export function InventoryScreen({ products: initialProducts, reload }: { product
 
   const filtered = filter === "conflictos" ? [] : allProducts;
 
+  // Mientras llegan los totales (o si fallan) se muestra «—», no ceros que parecerían una tienda vacía.
+  const ready = Boolean(summary.data);
   const totals = {
-    count: summary.data?.count ?? 0,
-    value: summary.data?.value_cents ?? 0,
-    low: summary.data?.low ?? 0,
-    oversold: summary.data?.oversold ?? 0,
+    count: ready ? summary.data?.count ?? 0 : "—",
+    value: ready ? money(summary.data?.value_cents ?? 0) : "—",
+    low: ready ? summary.data?.low ?? 0 : "—",
+    oversold: ready ? summary.data?.oversold ?? 0 : "—",
   };
 
   const parentRef = useRef<HTMLDivElement>(null);
@@ -103,9 +105,9 @@ export function InventoryScreen({ products: initialProducts, reload }: { product
 
         <div className="mt-4 grid grid-cols-2 gap-2.5 lg:grid-cols-4">
           <Stat label="Productos activos" value={totals.count} />
-          <Stat label="Valor a costo" value={money(totals.value)} hint="costo × stock" />
-          <Stat label="Bajo mínimo" value={totals.low} tone={totals.low > 0 ? "warn" : undefined} />
-          <Stat label="En sobregiro" value={totals.oversold} tone={totals.oversold > 0 ? "danger" : undefined} />
+          <Stat label="Valor a costo" value={totals.value} hint="costo × stock" />
+          <Stat label="Bajo mínimo" value={totals.low} tone={typeof totals.low === "number" && totals.low > 0 ? "warn" : undefined} />
+          <Stat label="En sobregiro" value={totals.oversold} tone={typeof totals.oversold === "number" && totals.oversold > 0 ? "danger" : undefined} />
         </div>
 
         <div className="mt-4 flex flex-col gap-2 sm:flex-row sm:items-center">
@@ -149,6 +151,14 @@ export function InventoryScreen({ products: initialProducts, reload }: { product
           </div>
         ) : isLoading && filtered.length === 0 ? (
           <RowSkeletons />
+        ) : error && filtered.length === 0 ? (
+          <div role="alert" className="rounded-2xl border border-danger/30 bg-danger/10 p-4 text-sm text-danger">
+            <div className="font-semibold">No se pudo cargar el inventario</div>
+            <p className="mt-1 text-xs">{String(error)}</p>
+            <Button size="sm" variant="secondary" className="mt-3" onClick={() => void Promise.all([refetch(), summary.refetch()])}>
+              Reintentar
+            </Button>
+          </div>
         ) : filtered.length === 0 ? (
           <Empty
             icon={<Boxes size={20} />}
