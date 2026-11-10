@@ -42,6 +42,7 @@ function abrir(respuestas: Record<string, () => unknown> = {}) {
     if (r) return r();
     if (cmd === "sync_status") return estado;
     if (cmd === "get_printer_settings") return impresora;
+    if (cmd === "drive_status") return { hasClient: false, connected: false, enabled: false, frequency: "weekly", lastBackupMs: null };
     return null;
   });
   render(

@@ -9,6 +9,8 @@ export function PrinterSettingsCard() {
   const [saving, setSaving] = useState(false);
   const [testing, setTesting] = useState(false);
   const [drawing, setDrawing] = useState(false);
+  const [loadError, setLoadError] = useState("");
+  const [attempt, setAttempt] = useState(0);
 
   const [settings, setSettings] = useState<PrinterSettings>({
     enabled: false,
@@ -22,12 +24,17 @@ export function PrinterSettingsCard() {
 
   useEffect(() => {
     let mounted = true;
+    setLoading(true);
     void (async () => {
       try {
         const data = await api.getPrinterSettings();
-        if (mounted) setSettings(data);
+        if (mounted) {
+          setSettings(data);
+          setLoadError("");
+        }
       } catch (err) {
-        notify(String(err), "error");
+        // Sin los ajustes reales no se muestra el formulario: guardar los de fábrica los pisaría.
+        if (mounted) setLoadError(String(err));
       } finally {
         if (mounted) setLoading(false);
       }
@@ -35,7 +42,7 @@ export function PrinterSettingsCard() {
     return () => {
       mounted = false;
     };
-  }, [notify]);
+  }, [attempt]);
 
   const missingIp = settings.enabled && settings.ip.trim() === "";
 
@@ -87,6 +94,20 @@ export function PrinterSettingsCard() {
     return (
       <Card className="p-4">
         <div className="text-xs text-muted">Cargando…</div>
+      </Card>
+    );
+  }
+
+  if (loadError) {
+    return (
+      <Card className="p-4">
+        <div role="alert" className="rounded-xl border border-danger/30 bg-danger/10 p-3 text-sm text-danger">
+          <div className="font-semibold">No se pudo leer la configuración de la impresora</div>
+          <p className="mt-1 text-xs">{loadError}</p>
+          <Button size="sm" variant="secondary" className="mt-3" onClick={() => setAttempt((n) => n + 1)}>
+            Reintentar
+          </Button>
+        </div>
       </Card>
     );
   }

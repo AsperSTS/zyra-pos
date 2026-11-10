@@ -23,14 +23,18 @@ export function DriveBackupCard() {
   const [frequency, setFrequency] = useState<DriveFrequency>("weekly");
   const [busy, setBusy] = useState(false);
   const [recoveryCode, setRecoveryCode] = useState<string | null>(null);
+  const [loadError, setLoadError] = useState("");
 
   const load = useCallback(async () => {
     try {
       const s = await api.driveStatus();
       setStatus(s);
       setFrequency(s.frequency);
-    } catch {
+      setLoadError("");
+    } catch (err) {
+      // Antes la tarjeta desaparecía sin decir nada: no se sabía si faltaba o si había fallado.
       setStatus(null);
+      setLoadError(String(err));
     }
   }, []);
 
@@ -71,7 +75,20 @@ export function DriveBackupCard() {
       notify(`Respaldo subido: ${res.name}`);
     });
 
-  if (!status) return null;
+  if (!status) {
+    if (!loadError) return null; // todavía cargando
+    return (
+      <Card className="p-4">
+        <div role="alert" className="rounded-xl border border-danger/30 bg-danger/10 p-3 text-sm text-danger">
+          <div className="font-semibold">No se pudo leer el estado del respaldo en Google Drive</div>
+          <p className="mt-1 text-xs">{loadError}</p>
+          <Button size="sm" variant="secondary" className="mt-3" onClick={() => void load()}>
+            Reintentar
+          </Button>
+        </div>
+      </Card>
+    );
+  }
 
   return (
     <Card className="p-4 space-y-4">
@@ -91,7 +108,7 @@ export function DriveBackupCard() {
             <Input className="h-12" value={clientId} onChange={(e) => setClientId(e.target.value)} autoComplete="off" />
           </Field>
           <Field label="Secreto de cliente">
-            <Input className="h-12" value={clientSecret} onChange={(e) => setClientSecret(e.target.value)} autoComplete="off" />
+            <Input className="h-12" type="password" value={clientSecret} onChange={(e) => setClientSecret(e.target.value)} autoComplete="off" />
           </Field>
         </div>
       )}
