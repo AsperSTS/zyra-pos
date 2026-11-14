@@ -5,7 +5,7 @@ import { Plus, Search, Tag, CheckCircle2, Ban } from "lucide-react";
 import { api, type PromotionItem } from "../../api";
 import type { Customer, Product } from "../../bindings";
 import { Badge, Button, Card, Empty, Input, Stat, cn, useToast } from "../../components/ui";
-import { dateTime, includesFolded, money } from "../../lib/format";
+import { countLabel, dateTime, includesFolded, money } from "../../lib/format";
 import { EndPromotionModal } from "./EndPromotionModal";
 import { NewPromotionModal } from "./NewPromotionModal";
 
@@ -194,7 +194,7 @@ export function PromotionsScreen({
                 <div className="flex items-center gap-2">
                   {formatKindBadge(p.kind)}
                   <span className="text-xs text-muted font-mono">
-                    {p.productIds.length > 0 ? `${p.productIds.length} producto(s)` : "Catálogo general"}
+                    {p.productIds.length > 0 ? countLabel(p.productIds.length, "producto", "productos") : "Catálogo general"}
                   </span>
                 </div>
 

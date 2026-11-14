@@ -125,3 +125,32 @@ describe("español", () => {
     expect(roleLabel("cajero")).toBe("Cajero");
   });
 });
+
+import { dayAxisLabels, periodBounds, periodLabel } from "./format";
+
+describe("periodos concretos", () => {
+  it("nombra meses y años como se leen", () => {
+    expect(periodLabel("2026-04")).toBe("Abril 2026");
+    expect(periodLabel("2025")).toBe("2025");
+  });
+
+  it("un mes va de su primer instante al último, en hora local", () => {
+    const [from, to] = periodBounds("2026-02");
+    expect(new Date(from).getDate()).toBe(1);
+    expect(new Date(from).getMonth()).toBe(1);
+    expect(new Date(to).getMonth()).toBe(1);
+    expect(new Date(to + 1).getMonth()).toBe(2);
+  });
+
+  it("un año va del 1 de enero al 31 de diciembre", () => {
+    const [from, to] = periodBounds("2025");
+    expect(new Date(from).getFullYear()).toBe(2025);
+    expect(new Date(to).getFullYear()).toBe(2025);
+    expect(new Date(to + 1).getFullYear()).toBe(2026);
+  });
+
+  it("el eje lleva el año solo cuando el periodo cruza de año", () => {
+    expect(dayAxisLabels(["2026-04-06", "2026-04-09"])).toEqual(["6 abr", "9 abr"]);
+    expect(dayAxisLabels(["2025-04-06", "2026-04-09"])).toEqual(["6 abr 2025", "9 abr 2026"]);
+  });
+});

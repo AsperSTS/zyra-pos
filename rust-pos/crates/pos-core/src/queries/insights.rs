@@ -52,23 +52,7 @@ pub(super) fn insight(sev: &str, icon: &str, impact: i64, text: (String, String,
     }
 }
 
-/// "$1,234.56" a partir de centavos.
-pub fn fmt_money(cents: i64) -> String {
-    let abs = cents.unsigned_abs();
-    let pesos = (abs / 100).to_string();
-    let mut grouped = String::new();
-    for (i, c) in pesos.chars().enumerate() {
-        if i > 0 && (pesos.len() - i).is_multiple_of(3) {
-            grouped.push(',');
-        }
-        grouped.push(c);
-    }
-    format!(
-        "{}${grouped}.{:02}",
-        if cents < 0 { "-" } else { "" },
-        abs % 100
-    )
-}
+pub use crate::money::fmt_money;
 
 /// "1 cliente" / "3 clientes".
 pub fn plural(n: usize, one: &str, many: &str) -> String {
@@ -201,7 +185,7 @@ fn credits_overdue(conn: &Connection, _since: i64, now: i64) -> Result<Vec<Insig
         "SELECT cust.name,
                 c.principal_cents
                 - COALESCE((SELECT SUM(p.amount_cents) FROM credit_payments p WHERE p.credit_id = c.credit_id), 0)
-                - COALESCE((SELECT SUM(a.delta_cents) FROM credit_adjustments a WHERE a.credit_id = c.credit_id), 0) AS pending
+                + COALESCE((SELECT SUM(a.delta_cents) FROM credit_adjustments a WHERE a.credit_id = c.credit_id), 0) AS pending
          FROM credits c JOIN customers cust ON cust.id = c.customer_id
          WHERE c.created_at < ?1 AND pending > 0
          ORDER BY pending DESC",

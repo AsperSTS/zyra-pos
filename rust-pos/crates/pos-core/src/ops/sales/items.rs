@@ -35,15 +35,12 @@ fn check_quantity_for_unit(store: &Store, unit: &str, qty_milli: i64) -> Result<
     Ok(u_norm)
 }
 
-/// R19, R25: precio de lista efectivo; cobrar a otro precio exige permiso y motivo.
-fn list_price_checked(
-    actor: &Actor,
-    store: &Store,
-    item: &SaleItemInput,
-    customer_id: Option<&str>,
-) -> Result<i64> {
+/// R19, R25: precio de lista vigente; cobrar a otro precio exige permiso y motivo.
+/// El precio especial de un cliente no es otro precio de lista: entra como promoción de la
+/// línea (R71), igual que en la cotización, así que aquí se compara contra el precio regular.
+fn list_price_checked(actor: &Actor, store: &Store, item: &SaleItemInput) -> Result<i64> {
     let list_price_cents = match item.product_id.as_deref() {
-        Some(pid) => crate::queries::stock::get_effective_price(&store.conn, pid, customer_id)?,
+        Some(pid) => crate::queries::stock::get_effective_price(&store.conn, pid, None)?,
         None => item.unit_price_cents,
     };
     if item.unit_price_cents != list_price_cents {
@@ -58,26 +55,27 @@ fn list_price_checked(
     Ok(list_price_cents)
 }
 
-/// Descuento de la línea: el que manda la venta o, si no hay, la mejor promoción vigente (R71).
+/// Descuento de la línea, con la misma regla que la cotización (R71): la promoción vigente
+/// gana si descuenta lo mismo o más que el descuento manual, y entonces queda congelada en la
+/// venta. Si la base falla, el error se propaga: no se cobra sin promoción en silencio.
 fn line_discount(
     store: &Store,
     item: &SaleItemInput,
     customer_id: Option<&str>,
-) -> (i64, Option<String>) {
-    if let Some(manual) = item.discount_cents {
-        return (manual, None);
-    }
-    match crate::queries::promotions::evaluate_line_promotions(
+) -> Result<(i64, Option<String>)> {
+    let manual = item.discount_cents.unwrap_or(0);
+    let promo = crate::queries::promotions::evaluate_line_promotions(
         &store.conn,
         item.product_id.as_deref(),
         item.qty_milli,
         item.unit_price_cents,
         customer_id,
         store.clock.now_ms(),
-    ) {
-        Ok(Some(res)) => (res.discount_cents, Some(res.promo_id)),
-        _ => (0, None),
-    }
+    )?;
+    Ok(match promo {
+        Some(res) if res.discount_cents >= manual => (res.discount_cents, Some(res.promo_id)),
+        _ => (manual, None),
+    })
 }
 
 pub(super) fn prepare_sale_items(
@@ -100,9 +98,9 @@ pub(super) fn prepare_sale_items(
 
         let (name, code, unit, cost) = fetch_product_data(&store.conn, item)?;
         let unit = check_quantity_for_unit(store, &unit, item.qty_milli)?;
-        let list_price = list_price_checked(actor, store, item, customer_id)?;
+        let list_price = list_price_checked(actor, store, item)?;
         let gross = line_total(Milli(item.qty_milli), Cents(item.unit_price_cents))?.0;
-        let (line_disc, promo_id) = line_discount(store, item, customer_id);
+        let (line_disc, promo_id) = line_discount(store, item, customer_id)?;
 
         if line_disc < 0 || (gross - line_disc) <= 0 {
             return Err(CoreError::msg(

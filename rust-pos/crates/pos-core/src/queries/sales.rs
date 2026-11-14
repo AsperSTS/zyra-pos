@@ -5,6 +5,15 @@ use serde_json::{json, Value};
 
 use crate::error::Result;
 
+/// Forma de pago que resume una venta `s`, leída de sus pagos: la única usada o `mixto` si
+/// hubo más de una. La columna `payment_method` guarda solo la primera forma capturada; con
+/// esto una venta pagada en parte con tarjeta no sale como "Efectivo" en listas y tickets.
+/// Las ventas viejas sin desglose de pagos conservan su columna.
+pub(crate) const PAYMENT_METHOD_SQL: &str = "COALESCE(
+    (SELECT CASE WHEN COUNT(DISTINCT sp.method) > 1 THEN 'mixto' ELSE MIN(sp.method) END
+     FROM sale_payments sp WHERE sp.sale_id = s.id),
+    s.payment_method)";
+
 pub fn list_sales_cursor(
     conn: &Connection,
     from: i64,
@@ -17,9 +26,10 @@ pub fn list_sales_cursor(
     let c_time = cursor_created_at.unwrap_or_default();
     let c_id = cursor_id.unwrap_or_default();
 
-    let sql = "SELECT s.id, s.folio, s.device_id, s.created_at, s.subtotal_cents,
+    let sql = format!(
+        "SELECT s.id, s.folio, s.device_id, s.created_at, s.subtotal_cents,
                 s.discount_cents, s.total_cents, s.paid_cents, s.change_cents,
-                s.payment_method, s.customer_id,
+                {PAYMENT_METHOD_SQL}, s.customer_id,
                 CASE WHEN sc.sale_id IS NOT NULL THEN 'cancelada' ELSE s.status END AS status,
                 s.note,
                 COALESCE(sc.reason, s.cancel_reason, '') AS cancel_reason,
@@ -30,8 +40,9 @@ pub fn list_sales_cursor(
          WHERE s.created_at >= ?1 AND s.created_at <= ?2
            AND (?4 = 0 OR (s.created_at < ?5 OR (s.created_at = ?5 AND s.id < ?6)))
          ORDER BY s.created_at DESC, s.id DESC
-         LIMIT ?3";
-    let mut stmt = conn.prepare(sql)?;
+         LIMIT ?3"
+    );
+    let mut stmt = conn.prepare(&sql)?;
     let rows = stmt.query_map(
         params![from, to, limit, has_cursor as i64, c_time, c_id],
         |row| {
@@ -70,15 +81,17 @@ pub fn list_sales(conn: &Connection, from: i64, to: i64, limit: i64) -> Result<V
 fn sale_header(conn: &Connection, id: &str) -> Result<Option<Value>> {
     Ok(conn
         .query_row(
-            "SELECT s.id, s.folio, s.device_id, s.created_at, s.subtotal_cents,
+            &format!(
+                "SELECT s.id, s.folio, s.device_id, s.created_at, s.subtotal_cents,
                     s.discount_cents, s.total_cents, s.paid_cents, s.change_cents,
-                    s.payment_method, s.customer_id,
+                    {PAYMENT_METHOD_SQL}, s.customer_id,
                     CASE WHEN sc.sale_id IS NOT NULL THEN 'cancelada' ELSE s.status END AS status,
                     s.note,
                     COALESCE(sc.reason, s.cancel_reason, '') AS cancel_reason
              FROM sales s
              LEFT JOIN sale_cancellations sc ON sc.sale_id = s.id
-             WHERE s.id = ?1",
+             WHERE s.id = ?1"
+            ),
             params![id],
             |row| {
                 Ok(json!({

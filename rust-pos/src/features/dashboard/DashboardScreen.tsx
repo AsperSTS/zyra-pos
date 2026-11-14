@@ -6,7 +6,8 @@ import type { Insight } from "../../bindings/Insight";
 import type { Metric } from "../../bindings/Metric";
 import type { SeasonProfile } from "../../bindings/SeasonProfile";
 import { Badge, Card, Empty, Spinner, Stat, cn } from "../../components/ui";
-import { money, paymentLabel, severityLabel } from "../../lib/format";
+import { money, paymentLabel, periodBounds, severityLabel } from "../../lib/format";
+import { PeriodPicker } from "../../components/PeriodPicker";
 import { SeriesBars } from "./SeriesBars";
 import { Skeleton, StatSkeletons } from "../../components/Skeleton";
 
@@ -39,11 +40,16 @@ function Section({ title, children }: { title: string; children: React.ReactNode
 
 export function DashboardScreen() {
   const [period, setPeriod] = useState<Period>("hoy");
+  // Mes ("2026-04") o año ("2026") elegido en la lista; vacío = hasta ahora.
+  const [picked, setPicked] = useState("");
+  // Un mes se ve como "Mes" y un año como "Año", anclados al último instante de ese periodo.
+  const shownPeriod: Period = picked ? (picked.includes("-") ? "mes" : "anio") : period;
+  const anchor = picked ? periodBounds(picked)[1] : null;
   // Caché por periodo: volver al Panel o a un periodo ya visto se pinta al instante y se
   // actualiza en segundo plano; mientras llega otro periodo se queda el anterior a la vista.
   const dashboard = useQuery({
-    queryKey: ["dashboard", period],
-    queryFn: () => api.dashboard(period),
+    queryKey: ["dashboard", shownPeriod, picked],
+    queryFn: () => api.dashboard(shownPeriod, anchor),
     placeholderData: keepPreviousData,
   });
   // Insights y temporadas requieren permiso propio: si falta, simplemente no se muestran.
@@ -64,7 +70,11 @@ export function DashboardScreen() {
   const insights: Insight[] = insightsQuery.data ?? [];
   const seasons: SeasonProfile | null = seasonsQuery.data ?? null;
 
-  const label = PERIODS.find((p) => p.id === period)?.previous ?? "";
+  const label = picked
+    ? picked.includes("-")
+      ? "el mes anterior"
+      : "el año anterior"
+    : (PERIODS.find((p) => p.id === period)?.previous ?? "");
 
   return (
     <div className="flex h-full min-h-0 flex-col">
@@ -77,15 +87,19 @@ export function DashboardScreen() {
               {dashboard.isFetching && data && <Spinner className="h-3 w-3" />}
             </p>
           </div>
-          <div className="flex gap-1.5" role="group" aria-label="Periodo">
+          <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Periodo">
+            <PeriodPicker value={picked} onChange={setPicked} />
             {PERIODS.map((p) => (
               <button
                 key={p.id}
-                aria-pressed={period === p.id}
-                onClick={() => setPeriod(p.id)}
+                aria-pressed={!picked && period === p.id}
+                onClick={() => {
+                  setPicked("");
+                  setPeriod(p.id);
+                }}
                 className={cn(
                   "min-h-10 rounded-lg border px-3 text-[13px] font-semibold transition-colors",
-                  period === p.id
+                  !picked && period === p.id
                     ? "border-lime/40 bg-lime/10 text-lime"
                     : "border-line bg-card text-muted hover:text-paper",
                 )}

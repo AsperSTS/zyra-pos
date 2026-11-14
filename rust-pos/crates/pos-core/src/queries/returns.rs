@@ -3,6 +3,7 @@
 use rusqlite::{params, Connection, OptionalExtension};
 use serde_json::{json, Value};
 
+use super::sales::PAYMENT_METHOD_SQL;
 use crate::error::{CoreError, Result};
 
 /// Datos de la venta que hacen falta para devolver: (id, folio, fecha, total, método, cliente, nombre, estado).
@@ -20,10 +21,12 @@ type SaleHeader = (
 fn load_sale_header(conn: &Connection, sale_id: &str) -> Result<SaleHeader> {
     let sale = conn
         .query_row(
-            "SELECT s.id, s.folio, s.created_at, s.total_cents, s.payment_method, s.customer_id,
+            &format!(
+                "SELECT s.id, s.folio, s.created_at, s.total_cents, {PAYMENT_METHOD_SQL}, s.customer_id,
                     COALESCE(c.name, ''), s.status
              FROM sales s LEFT JOIN customers c ON c.id = s.customer_id
-             WHERE s.id = ?1",
+             WHERE s.id = ?1"
+            ),
             params![sale_id],
             |row| {
                 Ok((

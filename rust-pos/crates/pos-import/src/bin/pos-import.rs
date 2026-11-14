@@ -7,17 +7,21 @@ use std::env;
 use std::path::PathBuf;
 use std::process;
 
-use pos_import::import_eleventa_progress;
+use pos_import::eleventa::import_eleventa_with;
 
 fn print_usage() {
     eprintln!("Uso:");
-    eprintln!("  pos-import eleventa --fdb <PDVDATA.FDB> --to <base_nueva.sqlite> [--report <reporte.txt>]");
+    eprintln!("  pos-import eleventa --fdb <PDVDATA.FDB> --to <base_nueva.sqlite> [--report <reporte.txt>] [--anonimo]");
+    eprintln!(
+        "  --anonimo: sin nombres de personas ni texto libre (R72), para desarrollo y capturas."
+    );
 }
 
-fn parse_args(args: &[String]) -> (PathBuf, PathBuf, Option<PathBuf>) {
+fn parse_args(args: &[String]) -> (PathBuf, PathBuf, Option<PathBuf>, bool) {
     let mut fdb: Option<PathBuf> = None;
     let mut to: Option<PathBuf> = None;
     let mut report: Option<PathBuf> = None;
+    let mut anonymous = false;
     let mut idx = 2;
     while idx < args.len() {
         match args[idx].as_str() {
@@ -39,6 +43,7 @@ fn parse_args(args: &[String]) -> (PathBuf, PathBuf, Option<PathBuf>) {
                     report = Some(PathBuf::from(&args[idx]));
                 }
             }
+            "--anonimo" => anonymous = true,
             other => {
                 eprintln!("Opción no reconocida: {other}");
                 print_usage();
@@ -48,7 +53,7 @@ fn parse_args(args: &[String]) -> (PathBuf, PathBuf, Option<PathBuf>) {
         idx += 1;
     }
     match (fdb, to) {
-        (Some(f), Some(t)) => (f, t, report),
+        (Some(f), Some(t)) => (f, t, report, anonymous),
         _ => {
             eprintln!("Error: faltan opciones obligatorias --fdb y --to");
             print_usage();
@@ -65,16 +70,15 @@ fn main() {
         process::exit(1);
     }
 
-    let (fdb_path, to_path, report) = parse_args(&args);
+    let (fdb_path, to_path, report, anonymous) = parse_args(&args);
     println!(
         "Iniciando importación de {} a {}",
         fdb_path.display(),
         to_path.display()
     );
 
-    let rep = match import_eleventa_progress(&fdb_path, &to_path, report.as_ref(), |pct, msg| {
-        println!("[{:>3.0}%] {msg}", pct * 100.0);
-    }) {
+    let shown = |pct: f32, msg: &str| println!("[{:>3.0}%] {msg}", pct * 100.0);
+    let rep = match import_eleventa_with(&fdb_path, &to_path, report.as_ref(), anonymous, shown) {
         Ok(r) => r,
         Err(e) => {
             eprintln!("Error durante la importación: {e}");

@@ -238,7 +238,11 @@ pub(super) fn alerts(conn: &Connection) -> Result<Vec<DashboardAlert>> {
         out.push(DashboardAlert {
             key: "low_stock".into(),
             severity: "atencion".into(),
-            title: format!("{low} producto(s) con poco inventario"),
+            title: if low == 1 {
+                "1 producto con poco inventario".to_string()
+            } else {
+                format!("{low} productos con poco inventario")
+            },
             detail: "Revisa qué te conviene surtir.".into(),
         });
     }

@@ -234,6 +234,24 @@ pub fn percent_off(base: Cents, pct_milli: i64) -> Result<Cents> {
     Ok(Cents(off))
 }
 
+/// "$1,234.56" a partir de centavos.
+pub fn fmt_money(cents: i64) -> String {
+    let abs = cents.unsigned_abs();
+    let pesos = (abs / 100).to_string();
+    let mut grouped = String::new();
+    for (i, c) in pesos.chars().enumerate() {
+        if i > 0 && (pesos.len() - i).is_multiple_of(3) {
+            grouped.push(',');
+        }
+        grouped.push(c);
+    }
+    format!(
+        "{}${grouped}.{:02}",
+        if cents < 0 { "-" } else { "" },
+        abs % 100
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -3,7 +3,7 @@ import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { invoke } from "@tauri-apps/api/core";
-import type { Product } from "../../bindings";
+import type { Customer, Product } from "../../bindings";
 import { ToastProvider } from "../../components/ui";
 import { SellScreen } from "./SellScreen";
 
@@ -90,12 +90,14 @@ function fakeCore(calls: Call[], overrides: Record<string, (args: Record<string,
   });
 }
 
-function pantalla(reload = vi.fn(async () => undefined)) {
+const maria: Customer = { id: "C1", name: "María López", phone: "", note: "", balance_cents: 0, last_sale: null };
+
+function pantalla(reload = vi.fn(async () => undefined), customers: Customer[] = []) {
   render(
     <ToastProvider>
       <SellScreen
         products={[coca]}
-        customers={[]}
+        customers={customers}
         reload={reload}
         ticket={{ businessName: "Tienda de Prueba", footer: "Vuelva pronto" }}
       />
@@ -177,5 +179,68 @@ describe("Vender: flujo completo con el núcleo simulado", () => {
     expect(await screen.findByText("Sin producto para: 99999999")).not.toBeNull();
     expect(screen.getByText("Carrito vacío")).not.toBeNull();
     expect(screen.getByRole("button", { name: /Cobrar \(F5\)/ }).hasAttribute("disabled")).toBe(true);
+  });
+
+  it("el cliente del carrito va en la cotización, se guarda con el carrito y llega a la venta (R71)", async () => {
+    const calls: Call[] = [];
+    fakeCore(calls);
+    const user = userEvent.setup();
+    pantalla(undefined, [maria]);
+
+    await user.type(await screen.findByLabelText("Buscar producto"), "8431{Enter}");
+    await screen.findByText("COCA-COLA 600 ML");
+    await user.selectOptions(screen.getByLabelText("Cliente de la venta"), "C1");
+
+    await waitFor(() => {
+      const quotes = calls.filter((c) => c.cmd === "quote_cart");
+      expect((quotes[quotes.length - 1]?.args?.input as { customerId: string | null }).customerId).toBe("C1");
+    });
+    const saves = calls.filter((c) => c.cmd === "save_pending_cart");
+    const saved = saves[saves.length - 1];
+    expect(JSON.parse(saved?.args?.cartJson as string).customerId).toBe("C1");
+
+    await user.click(screen.getByRole("button", { name: /Cobrar \(F5\)/ }));
+    await user.click(await screen.findByRole("button", { name: "Cobrar $22.00" }));
+    const venta = await waitFor(() => {
+      const c = calls.find((x) => x.cmd === "create_sale");
+      if (!c) throw new Error("aún no se cobra");
+      return c;
+    });
+    expect((venta.args?.input as { customerId: string | null }).customerId).toBe("C1");
+  });
+
+  it("la cantidad se escribe tocándola; una pieza no acepta decimales", async () => {
+    const calls: Call[] = [];
+    fakeCore(calls);
+    const user = userEvent.setup();
+    pantalla();
+
+    await user.type(await screen.findByLabelText("Buscar producto"), "8431{Enter}");
+    await user.click(await screen.findByRole("button", { name: /Cambiar cantidad de COCA-COLA 600 ML/ }));
+    const campo = screen.getByLabelText("Cantidad de COCA-COLA 600 ML en PIEZA");
+    await user.clear(campo);
+    await user.type(campo, "12{Enter}");
+    expect(await screen.findByRole("button", { name: /Cambiar cantidad de COCA-COLA 600 ML: 12 PIEZA/ })).not.toBeNull();
+    await waitFor(() => expect(screen.getAllByText("$264.00").length).toBeGreaterThan(0));
+
+    await user.click(screen.getByRole("button", { name: /Cambiar cantidad de COCA-COLA 600 ML/ }));
+    const otraVez = screen.getByLabelText("Cantidad de COCA-COLA 600 ML en PIEZA");
+    await user.clear(otraVez);
+    await user.type(otraVez, "1.5{Enter}");
+    expect(await screen.findByRole("button", { name: /: 12 PIEZA/ })).not.toBeNull();
+  });
+
+  it("lo que se teclea en el buscador con pausas no se cambia por la última ráfaga", async () => {
+    const calls: Call[] = [];
+    fakeCore(calls);
+    const user = userEvent.setup();
+    pantalla();
+
+    const buscador = (await screen.findByLabelText("Buscar producto")) as HTMLInputElement;
+    await user.type(buscador, "co");
+    await new Promise((done) => setTimeout(done, 250));
+    await user.type(buscador, "ca");
+    await new Promise((done) => setTimeout(done, 250));
+    expect(buscador.value).toBe("coca");
   });
 });

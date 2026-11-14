@@ -36,7 +36,10 @@ pub(crate) fn convert_all(
 ) -> Result<()> {
     progress(0.05, "Leyendo tablas del archivo Firebird");
     let depts = source::departments(db).map_err(fail)?;
-    let u_list = source::users(db).map_err(fail)?;
+    let mut u_list = source::users(db).map_err(fail)?;
+    if src.anonymous {
+        super::anonymize::scrub_users(&mut u_list);
+    }
 
     progress(0.15, "Normalizando categorías y usuarios");
     let users = map_users(&u_list);

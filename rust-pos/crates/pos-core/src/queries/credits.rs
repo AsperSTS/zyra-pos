@@ -5,6 +5,20 @@ use serde_json::{json, Value};
 
 use crate::error::Result;
 
+/// Nota del crédito lista para mostrar. El fiado de una venta guarda "Venta folio " sin número
+/// (el folio se asigna al guardar la venta, después de armar la nota); aquí se completa con el
+/// folio real de la venta ligada, también en los créditos ya registrados.
+fn shown_note(notes: &str, folio: &str) -> String {
+    if notes.trim() != "Venta folio" {
+        return notes.to_string();
+    }
+    if folio.is_empty() {
+        "Venta a fiado".to_string()
+    } else {
+        format!("Venta folio {folio}")
+    }
+}
+
 fn map_credit_row(row: &rusqlite::Row<'_>, now_ms: i64) -> rusqlite::Result<Value> {
     let credit_id: String = row.get(0)?;
     let cust_id: String = row.get(1)?;
@@ -55,7 +69,7 @@ fn map_credit_row(row: &rusqlite::Row<'_>, now_ms: i64) -> rusqlite::Result<Valu
         "installmentsCount": inst_count,
         "frequency": freq,
         "itemDescription": item_desc,
-        "notes": notes,
+        "notes": shown_note(&notes, &folio),
         "createdAt": created_at,
         "paidCents": paid,
         "adjustmentsCents": adj,
@@ -262,7 +276,7 @@ fn credit_json(h: &CreditHead, installments: Vec<Value>, payments: Vec<Value>) -
         "frequency": h.frequency,
         "itemDescription": h.item_description,
         "item_description": h.item_description,
-        "notes": h.notes,
+        "notes": shown_note(&h.notes, &h.folio),
         "createdAt": h.created_at,
         "created_at": h.created_at,
         "paidCents": h.paid,

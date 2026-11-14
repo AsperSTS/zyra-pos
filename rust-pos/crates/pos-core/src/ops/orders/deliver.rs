@@ -1,6 +1,6 @@
 //! Entrega y cobro del saldo de un pedido (R68–R70).
 
-use rusqlite::params;
+use rusqlite::{params, OptionalExtension};
 use serde_json::{json, Value};
 use uuid::Uuid;
 
@@ -20,31 +20,33 @@ use crate::store::Store;
 
 use super::check_device;
 
-fn build_delivery_sale_items(store: &Store, order: &OrderDetail) -> Vec<SaleItemPayload> {
+/// Código, unidad y costo vigentes del producto de un renglón; los de texto libre van como pieza.
+fn product_snapshot(
+    store: &Store,
+    product_id: Option<&str>,
+) -> Result<(String, String, Option<i64>)> {
+    let Some(pid) = product_id else {
+        return Ok((String::new(), "PZA".into(), None));
+    };
+    let found = store
+        .conn
+        .query_row(
+            "SELECT barcode, unit, cost_cents FROM products WHERE id = ?1",
+            params![pid],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+        )
+        .optional()?;
+    Ok(found.unwrap_or_else(|| (String::new(), "PZA".into(), None)))
+}
+
+/// Renglones de la venta: congelan código, unidad y costo del momento de la entrega (R19).
+fn build_delivery_sale_items(store: &Store, order: &OrderDetail) -> Result<Vec<SaleItemPayload>> {
     order
         .items
         .iter()
         .map(|item| {
-            let (code, unit, cost) = if let Some(ref pid) = item.product_id {
-                store
-                    .conn
-                    .query_row(
-                        "SELECT barcode, unit, cost_cents FROM products WHERE id = ?1",
-                        params![pid],
-                        |r| {
-                            Ok((
-                                r.get::<_, String>(0)?,
-                                r.get::<_, String>(1)?,
-                                r.get::<_, Option<i64>>(2)?,
-                            ))
-                        },
-                    )
-                    .unwrap_or_else(|_| ("".into(), "PZA".into(), None))
-            } else {
-                ("".into(), "PZA".into(), None)
-            };
-
-            SaleItemPayload {
+            let (code, unit, cost) = product_snapshot(store, item.product_id.as_deref())?;
+            Ok(SaleItemPayload {
                 item_id: Uuid::now_v7().to_string(),
                 product_id: item.product_id.clone(),
                 code,
@@ -59,60 +61,110 @@ fn build_delivery_sale_items(store: &Store, order: &OrderDetail) -> Vec<SaleItem
                 price_override_reason: None,
                 promo_id: None,
                 tax_rate_bp: None,
-            }
+            })
         })
         .collect()
 }
 
-fn build_delivery_payments(
-    order: &OrderDetail,
-    rem_cents: i64,
-    input: &DeliverOrderInput,
-) -> Result<(Vec<SalePaymentPayload>, i64)> {
-    let mut sale_payments = Vec::new();
-    let mut cash_paid = 0i64;
+/// Lo que el cliente entrega hoy para liquidar el saldo.
+struct BalancePayments {
+    parts: Vec<SalePaymentPayload>,
+    /// Efectivo que se queda en la caja (ya sin el cambio).
+    cash_in: i64,
+    change: i64,
+    /// Todo lo recibido hoy, con el cambio incluido.
+    received: i64,
+}
 
+/// Formas de pago pedidas para el saldo; sin lista, una sola con la forma de pago de la entrega.
+fn requested_parts(input: &DeliverOrderInput, balance: i64) -> Vec<SalePaymentPayload> {
+    match &input.payments {
+        Some(parts) if !parts.is_empty() => parts
+            .iter()
+            .map(|p| SalePaymentPayload {
+                method: p.method.clone(),
+                amount: Cents(p.amount_cents),
+                reference: p.reference.clone(),
+            })
+            .collect(),
+        _ => vec![SalePaymentPayload {
+            method: input.payment_method.clone(),
+            amount: Cents(balance),
+            reference: None,
+        }],
+    }
+}
+
+/// R23 aplicado al saldo del pedido: cada pago es mayor que cero y en efectivo, tarjeta o
+/// transferencia; lo que no es efectivo no pasa del saldo, el efectivo cubre el resto y solo
+/// el efectivo da cambio. Un pedido no se liquida a fiado: no abriría ningún crédito.
+fn balance_payments(input: &DeliverOrderInput, balance: i64) -> Result<BalancePayments> {
+    let mut out = BalancePayments {
+        parts: Vec::new(),
+        cash_in: 0,
+        change: 0,
+        received: 0,
+    };
+    if balance <= 0 {
+        return Ok(out);
+    }
+    let (mut cash, mut non_cash) = (0i64, 0i64);
+    out.parts = requested_parts(input, balance);
+    for p in &out.parts {
+        if p.amount.0 <= 0 {
+            return Err(CoreError::msg(
+                "El monto de cada pago debe ser mayor que cero.",
+            ));
+        }
+        match p.method.as_str() {
+            "efectivo" => cash += p.amount.0,
+            "tarjeta" | "transferencia" => non_cash += p.amount.0,
+            _ => {
+                return Err(CoreError::msg(
+                    "El saldo de un pedido se paga en efectivo, tarjeta o transferencia.",
+                ))
+            }
+        }
+    }
+    if non_cash > balance {
+        return Err(CoreError::msg(
+            "Los pagos que no son en efectivo no pueden superar el saldo.",
+        ));
+    }
+    let needed_cash = balance - non_cash;
+    if cash < needed_cash {
+        return Err(CoreError::msg(
+            "El pago proporcionado no cubre el saldo pendiente.",
+        ));
+    }
+    out.cash_in = needed_cash;
+    out.change = cash - needed_cash;
+    out.received = cash + non_cash;
+    Ok(out)
+}
+
+/// Pagos de la venta que nace de la entrega: el anticipo ya recibido y lo de hoy.
+fn delivery_payments(order: &OrderDetail, today: &BalancePayments) -> Vec<SalePaymentPayload> {
+    let mut payments = Vec::new();
     if order.deposit_cents > 0 {
-        sale_payments.push(SalePaymentPayload {
+        payments.push(SalePaymentPayload {
             method: "anticipo".into(),
             amount: Cents(order.deposit_cents),
             reference: Some(format!("Anticipo pedido {}", order.id)),
         });
     }
+    payments.extend(today.parts.iter().cloned());
+    payments
+}
 
-    if rem_cents > 0 {
-        if let Some(ref parts) = input.payments {
-            let mut sum = 0i64;
-            for p in parts {
-                sum += p.amount_cents;
-                if p.method == "efectivo" {
-                    cash_paid += p.amount_cents;
-                }
-                sale_payments.push(SalePaymentPayload {
-                    method: p.method.clone(),
-                    amount: Cents(p.amount_cents),
-                    reference: p.reference.clone(),
-                });
-            }
-            if sum < rem_cents {
-                return Err(CoreError::msg(
-                    "El pago proporcionado no cubre el saldo pendiente.",
-                ));
-            }
-        } else {
-            let method = &input.payment_method;
-            if method == "efectivo" {
-                cash_paid = rem_cents;
-            }
-            sale_payments.push(SalePaymentPayload {
-                method: method.clone(),
-                amount: Cents(rem_cents),
-                reference: None,
-            });
-        }
+/// Forma de pago que resume la venta: la única usada o `mixto`.
+fn summary_method(payments: &[SalePaymentPayload]) -> String {
+    let mut methods = payments.iter().map(|p| p.method.as_str());
+    match methods.next() {
+        None => "efectivo".to_string(),
+        Some(first) if methods.all(|m| m == first) => first.to_string(),
+        Some(_) => crate::ops::sales::PAYMENT_MIXED.to_string(),
     }
-
-    Ok((sale_payments, cash_paid))
 }
 
 fn build_delivery_events(
@@ -170,17 +222,17 @@ fn load_deliverable(store: &Store, order_id: &str) -> Result<OrderDetail> {
     Ok(order)
 }
 
-/// La venta que nace de la entrega: el total del pedido, cobrado en efectivo en la caja abierta.
+/// La venta que nace de la entrega: el total del pedido, pagado con el anticipo y lo de hoy.
 fn delivery_sale_payload(
     store: &Store,
     order: &OrderDetail,
     sale_id: &str,
     session_id: Option<&str>,
-    cash_paid: i64,
+    today: &BalancePayments,
     note: &Option<String>,
-    payments: &[SalePaymentPayload],
 ) -> Result<SaleCompletedPayload> {
-    let items = build_delivery_sale_items(store, order);
+    let items = build_delivery_sale_items(store, order)?;
+    let payments = delivery_payments(order, today);
     Ok(SaleCompletedPayload {
         sale: json!({
             "id": sale_id,
@@ -194,9 +246,10 @@ fn delivery_sale_payload(
             "subtotal_cents": order.total_cents,
             "discount_cents": 0,
             "total_cents": order.total_cents,
-            "paid_cents": cash_paid,
-            "change_cents": 0,
-            "payment_method": "efectivo",
+            // R23: lo pagado menos el cambio es exactamente el total.
+            "paid_cents": order.deposit_cents + today.received,
+            "change_cents": today.change,
+            "payment_method": summary_method(&payments),
             "note": note,
             "status": "cerrada",
         }),
@@ -232,25 +285,18 @@ pub fn deliver_order(actor: &Actor, store: &mut Store, input: DeliverOrderInput)
     check_device(store)?;
 
     let order = load_deliverable(store, &input.order_id)?;
-    let (sale_payments, cash_paid) = build_delivery_payments(&order, order.balance_cents, &input)?;
+    let today = balance_payments(&input, order.balance_cents)?;
     let sale_id = Uuid::now_v7().to_string();
     let session = open_session(store)?;
     let session_id = session.as_ref().map(|(s, _, _)| s.as_str());
 
-    let sale_payload = delivery_sale_payload(
-        store,
-        &order,
-        &sale_id,
-        session_id,
-        cash_paid,
-        &input.note,
-        &sale_payments,
-    )?;
+    let sale_payload =
+        delivery_sale_payload(store, &order, &sale_id, session_id, &today, &input.note)?;
     let batch = build_delivery_events(
         &order,
         &sale_id,
         &sale_payload,
-        cash_paid,
+        today.cash_in,
         session_id,
         input.note,
         store.clock.now_ms(),
@@ -263,5 +309,6 @@ pub fn deliver_order(actor: &Actor, store: &mut Store, input: DeliverOrderInput)
         "folio": delivery_folio(&emitted),
         "totalCents": order.total_cents,
         "paidCents": order.total_cents,
+        "changeCents": today.change,
     }))
 }

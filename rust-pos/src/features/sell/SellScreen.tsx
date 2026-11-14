@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useState } from "react";
-import { Camera, Search, ShoppingCart } from "lucide-react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { Camera, Search, ShoppingCart, User } from "lucide-react";
 import { AppError, api } from "../../api";
 import { OpenCashModal } from "../cash/OpenCashModal";
 import type { Customer, Product, SaleDetail } from "../../bindings";
@@ -7,7 +7,7 @@ import { money } from "../../lib/format";
 import { BarcodeScannerHandler } from "../../lib/scanner";
 import { Receipt } from "../receipt";
 import { Scanner } from "../../components/LazyScanner";
-import { Button, Empty, Input, useToast } from "../../components/ui";
+import { Button, Empty, Input, Select, useToast } from "../../components/ui";
 import { CartLine } from "./CartLine";
 import { CartTabs } from "./CartTabs";
 import { ConflictModal } from "./ConflictModal";
@@ -15,6 +15,12 @@ import { MixedPaymentModal } from "./MixedPaymentModal";
 import { useCarts } from "./useCarts";
 
 export { refreshCarts, type CartItem } from "./useCarts";
+
+/** ¿La tecla se escribió dentro de un campo de texto, lista o área editable? */
+function isEditable(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) return false;
+  return target.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName);
+}
 
 export function SellScreen({
   products,
@@ -37,6 +43,7 @@ export function SellScreen({
     }
   }, [carts.loadFailed, notify]);
   const [query, setQuery] = useState("");
+  const searchRef = useRef<HTMLInputElement>(null);
   const [searchResults, setSearchResults] = useState<Product[]>([]);
   const [conflictData, setConflictData] = useState<{ code: string; matches: Product[] } | null>(null);
   const [paymentOpen, setPaymentOpen] = useState(false);
@@ -85,7 +92,11 @@ export function SellScreen({
   useEffect(() => {
     const handler = new BarcodeScannerHandler({
       onScan: (code) => void handleScanCode(code),
-      onSearchSuggest: (text) => setQuery(text),
+      // Se tecleó sin ningún campo enfocado: lo escrito pasa al buscador y ahí se sigue.
+      onSearchSuggest: (text) => {
+        setQuery(text);
+        searchRef.current?.focus();
+      },
     });
     const onKeyDown = (e: KeyboardEvent) => {
       // Con una ventana abierta (cobro, recibo, cámara) los atajos y el lector no tocan el carrito:
@@ -98,7 +109,9 @@ export function SellScreen({
       } else if (e.key === "F5") {
         e.preventDefault();
         if (canCharge) setPaymentOpen(true);
-      } else {
+      } else if (!isEditable(e.target)) {
+        // Lo que se teclea dentro de un campo es de ese campo. Antes este detector también lo
+        // recibía y, tras una pausa, cambiaba el texto del buscador por la última ráfaga.
         handler.handleKeyDown(e);
       }
     };
@@ -142,7 +155,8 @@ export function SellScreen({
         paymentMethod: data.payments[0]?.method ?? "efectivo",
         paidCents: data.paidCents,
         payments: data.payments,
-        customerId: data.customerId,
+        // El cliente del carrito va siempre: con él el núcleo aplica su precio especial (R71).
+        customerId: data.customerId ?? carts.customerId,
         note: data.note,
       });
     } catch (reason) {
@@ -173,14 +187,36 @@ export function SellScreen({
       <div className="border-b border-line bg-surface/40 px-4 py-2.5 md:px-6">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <CartTabs activeSlot={activeSlot} slots={carts.slotSummaries} onSelectSlot={setActiveSlot} />
-          <Button variant="secondary" size="sm" onClick={() => setScannerOpen(true)}>
-            <Camera size={14} /> Cámara
-          </Button>
+          <div className="flex items-center gap-2">
+            <div className="relative">
+              <User size={14} className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-muted" />
+              <Select
+                value={carts.customerId ?? ""}
+                onChange={(e) => carts.setCustomer(e.target.value || null)}
+                aria-label="Cliente de la venta"
+                className="h-9 max-w-52 pl-8 text-xs"
+              >
+                <option value="">Público general</option>
+                {customers.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.name}
+                  </option>
+                ))}
+              </Select>
+            </div>
+            {/* En el teléfono la cámara va abajo, junto a Cobrar, al alcance del pulgar. */}
+            <div className="hidden md:block">
+              <Button variant="secondary" size="sm" onClick={() => setScannerOpen(true)}>
+                <Camera size={14} /> Cámara
+              </Button>
+            </div>
+          </div>
         </div>
 
         <div className="relative mt-2">
           <Search size={16} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted" />
           <Input
+            ref={searchRef}
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             onKeyDown={(e) => {
@@ -248,14 +284,24 @@ export function SellScreen({
               <div className="mt-1 max-w-md text-xs text-danger">No se pudo calcular el total: {carts.quoteError}</div>
             )}
           </div>
+          <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setScannerOpen(true)}
+            aria-label="Escanear con la cámara"
+            className="grid h-14 w-14 shrink-0 place-items-center rounded-xl border border-line bg-card text-paper md:hidden"
+          >
+            <Camera size={24} />
+          </button>
           <Button
             size="lg"
             onClick={() => setPaymentOpen(true)}
             disabled={!canCharge}
-            className="h-14 min-w-48 px-8 text-base font-bold"
+            className="h-14 min-w-36 px-6 text-base font-bold md:min-w-48 md:px-8"
           >
             Cobrar (F5)
           </Button>
+          </div>
         </div>
       </div>
 
@@ -274,6 +320,7 @@ export function SellScreen({
           open
           totalCents={carts.totalCents}
           customers={customers}
+          cartCustomerId={carts.customerId}
           onClose={() => setPaymentOpen(false)}
           onConfirm={charge}
         />

@@ -1,6 +1,7 @@
+import { useEffect, useState } from "react";
 import { Minus, Plus, Trash2 } from "lucide-react";
 import type { QuoteLineResult } from "../../api";
-import { money, qty } from "../../lib/format";
+import { money, parseQty, qty } from "../../lib/format";
 import { Card } from "../../components/ui";
 import type { CartItem } from "./useCarts";
 
@@ -18,15 +19,29 @@ export function CartLine({
 }) {
   const { product, qtyMilli } = item;
   // Los productos por peso o volumen suben de a medio; los de pieza, de a uno.
-  const step = product.unit !== "PIEZA" && product.unit !== "PZA" ? 500 : 1000;
+  const byPiece = product.unit === "PIEZA" || product.unit === "PZA";
+  const step = byPiece ? 1000 : 500;
+  // La cantidad se puede escribir: a granel se vende lo que marca la báscula (0.350 kg), no
+  // solo de medio en medio. Se toca la cantidad para escribirla.
+  const [editing, setEditing] = useState(false);
+  const [text, setText] = useState(qty(qtyMilli));
+  useEffect(() => setText(qty(qtyMilli)), [qtyMilli]);
+  const commit = () => {
+    setEditing(false);
+    const milli = parseQty(text);
+    const valid = milli > 0 && (!byPiece || milli % 1000 === 0);
+    if (valid && milli !== qtyMilli) onQty(milli);
+    else setText(qty(qtyMilli));
+  };
   const lineTotal = quote?.netCents ?? quote?.subtotalCents ?? product.price_cents;
   const stepButton =
     "grid h-8 w-8 place-items-center rounded-lg border border-line bg-surface text-paper hover:bg-line-soft";
 
   return (
     <Card className="p-3">
-      <div className="flex items-center justify-between gap-3">
-        <div className="min-w-0 flex-1">
+      {/* En el teléfono el nombre ocupa su propio renglón: junto a los controles quedaba en "C…". */}
+      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
+        <div className="min-w-0 basis-full sm:flex-1 sm:basis-0">
           <div className="truncate text-sm font-semibold text-paper">{product.name}</div>
           <div className="flex flex-wrap items-center gap-2 text-xs tabular-nums text-muted">
             <span>
@@ -39,25 +54,54 @@ export function CartLine({
             )}
           </div>
         </div>
-        <div className="flex items-center gap-2">
+        {/* Teléfono: la cantidad va a la derecha (pulgar) y quitar el renglón, a la izquierda,
+            lejos del pulgar para no borrarlo sin querer. En escritorio, el orden de siempre. */}
+        <div className="order-3 ml-auto flex items-center gap-2 sm:order-none sm:ml-0">
           <button type="button" aria-label={`Quitar uno de ${product.name}`} onClick={() => onQty(qtyMilli - step)} className={stepButton}>
             <Minus size={14} />
           </button>
-          <span className="min-w-12 text-center text-xs font-bold tabular-nums">
-            {qty(qtyMilli)} {product.unit}
-          </span>
+          {editing ? (
+            <input
+              value={text}
+              autoFocus
+              onChange={(e) => setText(e.target.value)}
+              onFocus={(e) => e.currentTarget.select()}
+              onBlur={commit}
+              onKeyDown={(e) => {
+                // El Enter es del campo: no debe llegar al lector de códigos ni al buscador.
+                e.stopPropagation();
+                if (e.key === "Enter") e.currentTarget.blur();
+                if (e.key === "Escape") {
+                  setText(qty(qtyMilli));
+                  setEditing(false);
+                }
+              }}
+              inputMode={byPiece ? "numeric" : "decimal"}
+              aria-label={`Cantidad de ${product.name} en ${product.unit}`}
+              className="h-8 w-20 rounded-lg border border-lime bg-surface text-center text-xs font-bold tabular-nums text-paper focus:outline-none"
+            />
+          ) : (
+            <button
+              type="button"
+              onClick={() => setEditing(true)}
+              aria-label={`Cambiar cantidad de ${product.name}: ${qty(qtyMilli)} ${product.unit}`}
+              className="h-8 min-w-20 rounded-lg border border-transparent px-1 text-center text-xs font-bold tabular-nums text-paper hover:border-line hover:bg-surface"
+            >
+              {qty(qtyMilli)} {product.unit}
+            </button>
+          )}
           <button type="button" aria-label={`Agregar uno de ${product.name}`} onClick={() => onQty(qtyMilli + step)} className={stepButton}>
             <Plus size={14} />
           </button>
         </div>
-        <div className="min-w-20 text-right">
+        <div className="order-2 min-w-20 sm:order-none sm:text-right">
           <div className="text-sm font-bold tabular-nums text-paper">{money(lineTotal)}</div>
         </div>
         <button
           type="button"
           aria-label={`Quitar ${product.name} del carrito`}
           onClick={onRemove}
-          className="grid h-8 w-8 place-items-center rounded-lg text-muted hover:text-danger"
+          className="order-1 grid h-8 w-8 place-items-center rounded-lg text-muted hover:text-danger sm:order-none"
         >
           <Trash2 size={15} />
         </button>

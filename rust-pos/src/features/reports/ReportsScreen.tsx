@@ -3,7 +3,8 @@ import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { RowSkeletons, StatSkeletons } from "../../components/Skeleton";
 import { BarChart3, ReceiptText, TrendingUp } from "lucide-react";
 import { api } from "../../api";
-import { countLabel, dateTime, dayEnd, dayStart, daysAgo, money, monthStart, paymentLabel } from "../../lib/format";
+import { countLabel, dateTime, dayEnd, dayStart, daysAgo, money, monthStart, paymentLabel, periodBounds } from "../../lib/format";
+import { PeriodPicker } from "../../components/PeriodPicker";
 import type { Customer, Report, SaleDetail, SaleSummary } from "../../bindings";
 import { Receipt } from "../receipt";
 import { SalesChartSvg } from "./SalesChartSvg";
@@ -38,13 +39,15 @@ export function ReportsScreen({
 }) {
   const notify = useToast();
   const [range, setRange] = useState<Range>("hoy");
+  // Mes o año concreto elegido en la lista; vacío = se usan los botones de rango.
+  const [picked, setPicked] = useState("");
   const [detail, setDetail] = useState<SaleDetail | null>(null);
 
   // Caché por rango: volver a Reportes se pinta al instante; las fechas se calculan al pedir.
   const query = useQuery({
-    queryKey: ["reports", range],
+    queryKey: ["reports", range, picked],
     queryFn: async () => {
-      const [from, to] = bounds(range);
+      const [from, to] = picked ? periodBounds(picked) : bounds(range);
       const [report, sales] = await Promise.all([api.report(from, to), api.listSales(from, to, 100)]);
       return { report, sales };
     },
@@ -81,15 +84,19 @@ export function ReportsScreen({
             <h1 className="text-lg font-semibold tracking-tight">Reportes</h1>
             <p className="text-xs text-muted">Ventas, utilidad con costo congelado y gastos.</p>
           </div>
-          <div className="flex gap-1.5">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <PeriodPicker value={picked} onChange={setPicked} />
             {RANGES.map((item) => (
               <button
                 key={item.id}
-                aria-pressed={range === item.id}
-                onClick={() => setRange(item.id)}
+                aria-pressed={!picked && range === item.id}
+                onClick={() => {
+                  setPicked("");
+                  setRange(item.id);
+                }}
                 className={cn(
                   "rounded-lg border px-2.5 py-2 text-[12px] font-semibold transition-colors",
-                  range === item.id ? "border-lime/40 bg-lime/10 text-lime" : "border-line bg-card text-muted hover:text-paper"
+                  !picked && range === item.id ? "border-lime/40 bg-lime/10 text-lime" : "border-line bg-card text-muted hover:text-paper"
                 )}
               >
                 {item.label}

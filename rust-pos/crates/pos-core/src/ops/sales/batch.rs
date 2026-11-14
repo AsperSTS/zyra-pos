@@ -46,6 +46,8 @@ fn fiado_credit_event(
             installments_count: 1,
             frequency: "quincenal".to_string(),
             item_description: String::new(),
+            // El folio se asigna al guardar el lote, así que aquí llega vacío. El crédito queda
+            // ligado por `sale_id` y `queries::credits` completa la nota con el folio real.
             notes: format!("Venta folio {}", folio),
             installments: Vec::new(),
         })?,

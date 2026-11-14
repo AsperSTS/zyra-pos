@@ -140,6 +140,34 @@ export const dayLabel = (iso: string) => {
   return month ? `${Number(match[3])} ${month}` : iso;
 };
 
+const MONTH_NAMES = ["Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio", "Julio", "Agosto", "Septiembre", "Octubre", "Noviembre", "Diciembre"];
+
+/** "2026-04" → "Abril 2026"; "2026" → "2026". */
+export const periodLabel = (key: string) => {
+  const [year, month] = key.split("-");
+  const name = month ? MONTH_NAMES[Number(month) - 1] : undefined;
+  return name ? `${name} ${year}` : (year ?? key);
+};
+
+/** Inicio y fin (hora local, en ms) de un mes "2026-04" o de un año "2026". */
+export const periodBounds = (key: string): [number, number] => {
+  const [year, month] = key.split("-").map(Number);
+  const y = year ?? new Date().getFullYear();
+  const start = month ? new Date(y, month - 1, 1) : new Date(y, 0, 1);
+  const next = month ? new Date(y, month, 1) : new Date(y + 1, 0, 1);
+  return [start.getTime(), next.getTime() - 1];
+};
+
+/**
+ * Etiquetas de un eje de fechas. Si el periodo cruza de año, cada fecha lleva su año
+ * ("6 abr 2025 … 9 abr 2026"): sin él, un año completo de ventas parecía ir de abril a abril
+ * del mismo año.
+ */
+export const dayAxisLabels = (days: string[]): string[] => {
+  const years = new Set(days.map((iso) => iso.slice(0, 4)));
+  return days.map((iso) => (years.size > 1 ? `${dayLabel(iso)} ${iso.slice(0, 4)}` : dayLabel(iso)));
+};
+
 /** Texto sin acentos ni mayúsculas, para comparar búsquedas ("José" = "jose", "Piñata" = "pinata"). */
 export const foldText = (text: string) => text.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
 

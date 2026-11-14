@@ -127,3 +127,41 @@ fn indices_rendimiento_ts6_existen() {
         assert_eq!(count, 1, "El índice {} debe existir", idx);
     }
 }
+
+// R38: la migración M007 recupera del log los cierres sin conteo que la tabla vieja descartó.
+#[test]
+fn la_migracion_recupera_los_cierres_sin_conteo_perdidos() {
+    let conn = Connection::open_in_memory().unwrap();
+    for (_, sql) in &MIGRATIONS[..6] {
+        conn.execute_batch(sql).unwrap();
+    }
+    conn.pragma_update(None, "user_version", 6).unwrap();
+    conn.execute(
+        "INSERT INTO cash_sessions (id, device_id, opened_at, opening_cents, note)
+         VALUES ('S1', 'D1', 100, 5000, '')",
+        [],
+    )
+    .unwrap();
+    conn.execute(
+        "INSERT INTO events (id, device_id, store_id, seq, hlc, kind, schema_ver, actor_id,
+                             payload, prev_hash, hash, created_at, applied)
+         VALUES ('E1', 'D1', 'T1', 1, '0001', 'cash.closed', 2, 'U1',
+                 '{\"session_id\":\"S1\",\"closed_by\":\"U1\",\"closed_at\":900,\"declared_cents\":null,\"expected_cents\":7000,\"difference_cents\":0,\"note\":\"sin contar\"}',
+                 '', 'h1', 900, 1)",
+        [],
+    )
+    .unwrap();
+
+    migrate(&conn).unwrap();
+
+    let (declared, expected, closed_at): (Option<i64>, i64, i64) = conn
+        .query_row(
+            "SELECT declared_cents, expected_cents, closed_at FROM cash_closes WHERE session_id = 'S1'",
+            [],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+        )
+        .unwrap();
+    assert_eq!(declared, None);
+    assert_eq!(expected, 7000);
+    assert_eq!(closed_at, 900);
+}

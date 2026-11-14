@@ -16,6 +16,8 @@ pub const PAYMENT_CARD: &str = "tarjeta";
 pub const PAYMENT_TRANSFER: &str = "transferencia";
 pub const PAYMENT_CREDIT: &str = "fiado";
 pub const PAYMENT_DEPOSIT: &str = "anticipo";
+/// Resumen de una venta con más de una forma de pago; nunca es un pago en sí.
+pub const PAYMENT_MIXED: &str = "mixto";
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]

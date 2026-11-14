@@ -1,7 +1,6 @@
-import React, { useEffect } from "react";
+import React from "react";
 import ReactDOM from "react-dom/client";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { listen } from "@tauri-apps/api/event";
 import App from "./App";
 import { AuthProvider } from "./features/auth";
 import "./index.css";
@@ -10,6 +9,10 @@ import { applyTheme, savedTheme } from "./lib/theme";
 // El tema elegido se pinta antes del primer cuadro: antes solo se aplicaba al abrir Ajustes
 // y la app cambiaba de colores de golpe.
 applyTheme(savedTheme());
+
+if (import.meta.env.DEV) {
+  void import("./lib/devLog").then((log) => log.startDevLog());
+}
 
 // En iOS el teclado tapa la parte baja de la pantalla. Se mide la altura que
 // queda visible y el campo enfocado se centra para que no quede debajo.
@@ -44,16 +47,8 @@ export const queryClient = new QueryClient({
   },
 });
 
+// La recarga al cambiar los datos vive en `App` (una sola escucha de "data-changed").
 function Root() {
-  useEffect(() => {
-    const unlisten = listen("data-changed", () => {
-      void queryClient.invalidateQueries();
-    });
-    return () => {
-      void unlisten.then((fn) => fn());
-    };
-  }, []);
-
   return (
     <QueryClientProvider client={queryClient}>
       <AuthProvider>

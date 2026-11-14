@@ -48,6 +48,10 @@ export function Receipt({
       `Total: ${money(sale.total_cents)}`,
       `Pago: ${paymentLabel(sale.payment_method)}`,
     ];
+    if ((sale.payments ?? []).length > 1) {
+      for (const p of sale.payments ?? []) lines.push(`  ${paymentLabel(p.method)}: ${money(p.amount_cents)}`);
+      if (sale.change_cents > 0) lines.push(`Cambio: ${money(sale.change_cents)}`);
+    }
     if (sale.payment_method === "efectivo") {
       lines.push(`Recibido: ${money(sale.paid_cents)}`);
       lines.push(`Cambio: ${money(sale.change_cents)}`);
@@ -228,6 +232,20 @@ export function Receipt({
           <span>Pago</span>
           <span>{paymentLabel(sale.payment_method)}</span>
         </div>
+        {/* Con varias formas de pago se desglosa cuánto fue con cada una. */}
+        {(sale.payments ?? []).length > 1 &&
+          (sale.payments ?? []).map((p, index) => (
+            <div key={index} className="flex justify-between text-neutral-600">
+              <span className="pl-3">{paymentLabel(p.method)}</span>
+              <span>{money(p.amount_cents)}</span>
+            </div>
+          ))}
+        {sale.payment_method === "mixto" && sale.change_cents > 0 && (
+          <div className="flex justify-between font-semibold">
+            <span>Cambio</span>
+            <span>{money(sale.change_cents)}</span>
+          </div>
+        )}
         {sale.payment_method === "efectivo" && (
           <>
             <div className="flex justify-between text-neutral-600">

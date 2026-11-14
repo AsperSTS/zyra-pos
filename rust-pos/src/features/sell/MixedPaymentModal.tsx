@@ -57,12 +57,15 @@ export function MixedPaymentModal({
   onClose,
   totalCents,
   customers,
+  cartCustomerId = null,
   onConfirm,
 }: {
   open: boolean;
   onClose: () => void;
   totalCents: number;
   customers: Customer[];
+  /** Cliente ya elegido en el carrito: es el del fiado y su total ya trae su precio especial. */
+  cartCustomerId?: string | null;
   onConfirm: (data: {
     payments: PaymentPart[];
     paidCents: number;
@@ -82,9 +85,9 @@ export function MixedPaymentModal({
     setPayments([{ method: "efectivo", text: "", reference: "" }]);
     setCashGiven(toText(totalCents));
     setCashTouched(false);
-    setCustomerId("");
+    setCustomerId(cartCustomerId ?? "");
     setError("");
-  }, [open, totalCents]);
+  }, [open, totalCents, cartCustomerId]);
 
   const cashPaid = parseMoney(cashGiven);
   const summary = useMemo(
@@ -275,7 +278,12 @@ export function MixedPaymentModal({
         {/* Selección de cliente para fiado (R27) */}
         {hasFiado && (
           <Field label="Cliente responsable del fiado">
-            <Select value={customerId} onChange={(e) => setCustomerId(e.target.value)}>
+            <Select
+              value={customerId}
+              onChange={(e) => setCustomerId(e.target.value)}
+              // El total ya se cotizó para el cliente del carrito: se cambia desde el carrito.
+              disabled={Boolean(cartCustomerId)}
+            >
               <option value="">Seleccione el cliente…</option>
               {customers.map((c) => (
                 <option key={c.id} value={c.id}>

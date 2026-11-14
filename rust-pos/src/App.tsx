@@ -1,4 +1,4 @@
-import { Suspense, useCallback, useEffect, useState, useMemo } from "react";
+import { Suspense, useEffect, useRef, useState, useMemo } from "react";
 import {
   AlertTriangle,
   BarChart3,
@@ -17,7 +17,9 @@ import { api } from "./api";
 import type { Bootstrap } from "./bindings";
 import { ToastProvider, Badge, Button, Spinner, cn } from "./components/ui";
 import { ActivityToasts } from "./components/Activity";
+import { MobileNav } from "./components/MobileNav";
 import { moneyShort, roleLabel } from "./lib/format";
+import { coalesce, keepUnchanged } from "./lib/loading";
 import { rememberSection } from "./lib/settingsSection";
 import { LinkBar } from "./features/link";
 import { listen } from "@tauri-apps/api/event";
@@ -61,20 +63,37 @@ export default function App() {
   const [loading, setLoading] = useState(true);
 
   const queryClient = useQueryClient();
-  const load = useCallback(async () => {
-    // Cada pantalla llama a `reload` tras guardar: las listas en caché (inventario, ventas)
-    // también se vuelven a pedir.
-    void queryClient.invalidateQueries();
-    try {
-      const next = await api.bootstrap();
-      setData(next);
-      setError("");
-    } catch (reason) {
-      setError(String(reason));
-    } finally {
-      setLoading(false);
-    }
-  }, [queryClient]);
+  /** Cuándo empezó la última carga: un aviso recibido antes de eso ya quedó atendido. */
+  const lastLoadStart = useRef(0);
+  const load = useMemo(
+    () =>
+      coalesce(async () => {
+        lastLoadStart.current = performance.now();
+        // Cada pantalla llama a `reload` tras guardar: las listas en caché (inventario, ventas)
+        // también se vuelven a pedir.
+        void queryClient.invalidateQueries();
+        try {
+          const next = await api.bootstrap();
+          // Lo que no cambió conserva su identidad: los carritos no se vuelven a cotizar ni
+          // las listas a pintar por una recarga que trajo lo mismo.
+          setData((prev) =>
+            prev
+              ? {
+                  ...next,
+                  products: keepUnchanged(prev.products, next.products),
+                  customers: keepUnchanged(prev.customers, next.customers),
+                }
+              : next,
+          );
+          setError("");
+        } catch (reason) {
+          setError(String(reason));
+        } finally {
+          setLoading(false);
+        }
+      }),
+    [queryClient],
+  );
 
   const userId = user?.id ?? null;
 
@@ -89,13 +108,23 @@ export default function App() {
     void load();
   }, [userId, load]);
 
-  // Cuando llegan cambios de otro equipo, la pantalla se recarga sola.
+  // Cuando cambian los datos (aquí o en otro equipo), la pantalla se recarga sola. El aviso
+  // espera un instante: si la pantalla que guardó ya recargó después de recibirlo, esa carga
+  // ya trae el cambio y no hace falta otra (antes cada venta cargaba todo dos y tres veces).
   useEffect(() => {
     if (!userId) return;
+    const timers = new Set<number>();
     const unlisten = listen("data-changed", () => {
-      void load();
+      const receivedAt = performance.now();
+      const timer = window.setTimeout(() => {
+        timers.delete(timer);
+        if (lastLoadStart.current > receivedAt) return;
+        void load();
+      }, 120);
+      timers.add(timer);
     });
     return () => {
+      timers.forEach((timer) => window.clearTimeout(timer));
       void unlisten.then((stop) => stop());
     };
   }, [userId, load]);
@@ -263,7 +292,7 @@ export default function App() {
         </aside>
 
         {/* Contenido */}
-        <main className="safe-top flex min-w-0 flex-1 flex-col pb-[68px] md:pb-0">
+        <main className="safe-top flex min-w-0 flex-1 flex-col pb-[calc(56px+env(safe-area-inset-bottom))] md:pb-0">
           <LinkBar
             onOpen={() => {
               rememberSection("equipos");
@@ -315,24 +344,9 @@ export default function App() {
           </div>
         </main>
 
-        {/* Navegación móvil */}
-        <nav className="safe-bottom fixed inset-x-0 bottom-0 z-30 border-t border-line bg-surface md:hidden">
-          <div className="grid" style={{ gridTemplateColumns: `repeat(${nav.length}, minmax(0, 1fr))` }}>
-            {nav.map(({ id, short, icon: Icon }) => (
-              <button
-                key={id}
-                onClick={() => setTab(id)}
-                className={cn(
-                  "flex flex-col items-center gap-1 pt-2.5 pb-0 text-[10px] font-semibold transition-colors",
-                  tab === id ? "text-lime" : "text-muted",
-                )}
-              >
-                <Icon size={19} />
-                {short}
-              </button>
-            ))}
-          </div>
-        </nav>
+        {/* Navegación móvil: lo de todos los días en la barra y Vender del lado del pulgar derecho;
+            el resto en "Más". */}
+        <MobileNav items={nav} primary={["inventario", "clientes", "caja", "vender"]} current={tab} onSelect={setTab} />
       </div>
     </ToastProvider>
   );

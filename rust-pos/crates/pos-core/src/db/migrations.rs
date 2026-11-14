@@ -4,8 +4,8 @@
 //! Si falla, la transacción revierte y la versión no se incrementa.
 
 use super::schema_later::{
-    SCHEMA_CONMUTATIVIDAD, SCHEMA_INDICES_RENDIMIENTO, SCHEMA_ORDERS, SCHEMA_PROMOTIONS,
-    SCHEMA_QUARANTINE_DETERMINISTA,
+    SCHEMA_CIERRE_SIN_CONTEO, SCHEMA_CONMUTATIVIDAD, SCHEMA_INDICES_RENDIMIENTO, SCHEMA_ORDERS,
+    SCHEMA_PROMOTIONS, SCHEMA_QUARANTINE_DETERMINISTA,
 };
 use super::schema_v2::SCHEMA_V2;
 use rusqlite::Connection;
@@ -20,6 +20,7 @@ pub const MIGRATIONS: &[(&str, &str)] = &[
         SCHEMA_QUARANTINE_DETERMINISTA,
     ),
     ("M006_indices_rendimiento", SCHEMA_INDICES_RENDIMIENTO),
+    ("M007_cierre_sin_conteo", SCHEMA_CIERRE_SIN_CONTEO),
 ];
 
 /// Ejecuta las migraciones pendientes en orden según `PRAGMA user_version`.
@@ -29,8 +30,11 @@ pub fn migrate(conn: &Connection) -> rusqlite::Result<()> {
     for (idx, (_name, sql)) in MIGRATIONS.iter().enumerate() {
         let target_version = (idx + 1) as u32;
         if target_version > current_version {
-            conn.execute_batch(sql)?;
-            conn.pragma_update(None, "user_version", target_version)?;
+            // Todo o nada: un corte de luz a media migración no deja el esquema a medias.
+            let tx = conn.unchecked_transaction()?;
+            tx.execute_batch(sql)?;
+            tx.pragma_update(None, "user_version", target_version)?;
+            tx.commit()?;
         }
     }
     Ok(())

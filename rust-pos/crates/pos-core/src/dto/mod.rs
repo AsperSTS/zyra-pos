@@ -119,6 +119,17 @@ pub struct SaleDetail {
     pub note: String,
     pub cancel_reason: String,
     pub items: Vec<SaleItem>,
+    /// Formas de pago en el orden en que se cobraron (el efectivo, como se recibió en mano).
+    #[serde(default)]
+    pub payments: Vec<SalePayment>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct SalePayment {
+    pub method: String,
+    pub amount_cents: i64,
+    pub reference: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]

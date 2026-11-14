@@ -10,14 +10,33 @@ use super::require_permission;
 pub(crate) fn dashboard(
     state: State<'_, Arc<AppState>>,
     period: String,
+    at: Option<i64>,
 ) -> Result<DashboardData, String> {
     let actor = current_actor(&state)?;
-    let store = lock(&state.store);
+    dashboard_at(&lock(&state.store), &actor, &period, at).map_err(|e| e.to_string())
+}
+
+/// Panel del periodo pedido. `at` lo ancla a un mes o año pasado (nunca más allá de ahora);
+/// sin él, el periodo termina ahora. La utilidad solo va con permiso de reportes.
+fn dashboard_at(
+    store: &pos_core::Store,
+    actor: &pos_core::Actor,
+    period: &str,
+    at: Option<i64>,
+) -> pos_core::Result<DashboardData> {
     let now = store.clock.now_ms();
-    pos_core::auth::require(&actor, Permission::Vender, now).map_err(|e| e.to_string())?;
-    let period = Period::parse(&period).map_err(|e| e.to_string())?;
+    pos_core::auth::require(actor, Permission::Vender, now)?;
+    let at = at.map_or(now, |chosen| chosen.min(now));
     let profit = actor.can(Permission::VerReportes);
-    queries::dashboard(&store.conn, period, now, profit).map_err(|e| e.to_string())
+    queries::dashboard(&store.conn, Period::parse(period)?, at, profit)
+}
+
+/// Meses con ventas, para elegir en pantalla un mes o un año concreto.
+#[tauri::command]
+pub(crate) fn sales_months(state: State<'_, Arc<AppState>>) -> Result<Vec<Value>, String> {
+    require_permission(&state, Permission::Vender)?;
+    let store = lock(&state.store);
+    queries::sales_months(&store.conn).map_err(|e| e.to_string())
 }
 
 #[tauri::command]

@@ -10,11 +10,13 @@ vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
 
 const completeSetup = vi.fn();
 const enterAfterSetup = vi.fn();
-vi.mock("./AuthContext", () => ({ useAuth: () => ({ completeSetup, enterAfterSetup }) }));
+const refreshSession = vi.fn(async () => undefined);
+vi.mock("./AuthContext", () => ({ useAuth: () => ({ completeSetup, enterAfterSetup, refreshSession }) }));
 
 beforeEach(() => {
   completeSetup.mockReset();
   enterAfterSetup.mockReset();
+  refreshSession.mockClear();
   vi.mocked(invoke).mockReset();
   vi.mocked(invoke).mockResolvedValue(null);
 });
@@ -137,5 +139,45 @@ describe("Configuración inicial: traer datos de Eleventa", () => {
     expect(entrada.className).not.toMatch(/(^|\s)hidden(\s|$)/);
     const r = await axe.run(container, { rules: { "color-contrast": { enabled: false }, region: { enabled: false } } });
     expect(r.violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(" ")).join(" | ")}`)).toEqual([]);
+  });
+
+  it("unirse a una tienda empareja con el código, espera sus usuarios y no crea ningún negocio", async () => {
+    let pending = 1;
+    vi.mocked(invoke).mockImplementation(async (cmd: string) => {
+      if (cmd === "pair_with") return { device_id: "PC", name: "Caja principal", address: "192.168.0.2:47821" };
+      // La primera consulta todavía no trae usuarios; la siguiente sí.
+      if (cmd === "needs_initial_setup") return pending-- > 0;
+      return null;
+    });
+    const user = userEvent.setup();
+    render(<SetupWizard />);
+
+    await user.click(screen.getByRole("button", { name: /Unirme a una tienda Otro equipo/ }));
+    expect(screen.getByRole("button", { name: /Unirme a una tienda Otro equipo/ }).getAttribute("aria-pressed")).toBe("true");
+    await user.type(screen.getByLabelText("O pegue el código"), "CODIGO-DEL-QR");
+    await user.click(screen.getByRole("button", { name: "Unirme a la tienda" }));
+
+    expect(await screen.findByText(/Conectado con Caja principal/)).not.toBeNull();
+    await waitFor(() => expect(refreshSession).toHaveBeenCalled(), { timeout: 6000 });
+    const sent = vi.mocked(invoke).mock.calls.find((c) => c[0] === "pair_with");
+    expect(JSON.stringify(sent?.[1])).toContain("CODIGO-DEL-QR");
+    expect(completeSetup).not.toHaveBeenCalled();
+  }, 10_000);
+
+  it("unirse sin código o con un código rechazado lo dice y deja reintentar", async () => {
+    vi.mocked(invoke).mockImplementation(async (cmd: string) => {
+      if (cmd === "pair_with") throw "El código está dañado.";
+      return null;
+    });
+    const user = userEvent.setup();
+    render(<SetupWizard />);
+    await user.click(screen.getByRole("button", { name: /Unirme a una tienda Otro equipo/ }));
+    await user.click(screen.getByRole("button", { name: "Unirme a la tienda" }));
+    expect((await screen.findByRole("alert")).textContent).toContain("Escanee o pegue");
+    await user.type(screen.getByLabelText("O pegue el código"), "x");
+    await user.click(screen.getByRole("button", { name: "Unirme a la tienda" }));
+    await waitFor(() => expect(screen.getByRole("alert").textContent).toContain("El código está dañado."));
+    expect(screen.getByRole("button", { name: "Unirme a la tienda" }).hasAttribute("disabled")).toBe(false);
+    expect(refreshSession).not.toHaveBeenCalled();
   });
 });

@@ -7,6 +7,8 @@ use crate::auth::{self, Actor, Permission};
 use crate::error::{CoreError, Result};
 use crate::events::payloads::SaleCancelledPayload;
 use crate::events::{EventKind, NewEvent};
+use crate::ops::cash::{cash_effect, open_session, CASH_MOVE_OUT};
+use crate::ops::returns::get_sale_net_cash;
 use crate::store::Store;
 
 /// Cancela una venta cerrada si no tiene fiado ni devoluciones (R29, R30).
@@ -22,20 +24,60 @@ pub fn cancel_sale(actor: &Actor, store: &mut Store, sale_id: &str, reason: &str
 
     validate_can_cancel(&store.conn, sale_id)?;
 
-    store.emit_batch(
-        Some(&actor.user_id),
-        vec![NewEvent {
-            kind: EventKind::SaleCancelled.into(),
-            payload: serde_json::to_value(SaleCancelledPayload {
-                sale_id: sale_id.to_string(),
-                cancel_id: None,
-                reason: reason.trim().to_string(),
-                restored_stock: true,
-            })?,
-        }],
-    )?;
+    let mut batch = vec![NewEvent {
+        kind: EventKind::SaleCancelled.into(),
+        payload: serde_json::to_value(SaleCancelledPayload {
+            sale_id: sale_id.to_string(),
+            cancel_id: None,
+            reason: reason.trim().to_string(),
+            restored_stock: true,
+        })?,
+    }];
+    let cash_out = cash_leaving_open_drawer(store, sale_id)?;
+    if let Some((session_id, amount, folio)) = &cash_out {
+        batch.push(cash_effect(
+            session_id,
+            *amount,
+            CASH_MOVE_OUT,
+            &format!("Cancelación venta {folio}"),
+        )?);
+    }
+    store.emit_batch(Some(&actor.user_id), batch)?;
 
-    Ok(json!({"ok": true}))
+    Ok(json!({
+        "ok": true,
+        "cash_out_cents": cash_out.map(|(_, amount, _)| amount).unwrap_or(0),
+    }))
+}
+
+/// R36, R37: efectivo que sale de la caja abierta al cancelar, como (turno, monto, folio).
+///
+/// Una venta de mostrador del turno abierto no necesita nada: al cancelarse deja de contar en
+/// el esperado. Pero si su turno ya cerró (su corte quedó congelado), o si es la venta de un
+/// pedido (su efectivo entró como movimiento de caja), el dinero que se regresa hoy sale de la
+/// caja de hoy y debe quedar registrado; si no, el corte de hoy sale con faltante.
+/// Sin caja abierta no hay turno que cuadrar y no se registra movimiento. Una venta del turno
+/// todavía abierto de otro equipo tampoco: ese turno la descuenta de su propio esperado.
+fn cash_leaving_open_drawer(store: &Store, sale_id: &str) -> Result<Option<(String, i64, String)>> {
+    let (folio, sale_session, is_order_sale): (String, Option<String>, bool) =
+        store.conn.query_row(
+            "SELECT folio, cash_session_id, COALESCE(order_id, '') != '' FROM sales WHERE id = ?1",
+            params![sale_id],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+        )?;
+    let Some((open_id, _, _)) = open_session(store)? else {
+        return Ok(None);
+    };
+    let session_closed: bool = store.conn.query_row(
+        "SELECT EXISTS (SELECT 1 FROM cash_closes WHERE session_id = ?1)",
+        params![sale_session],
+        |r| r.get(0),
+    )?;
+    if !(is_order_sale || session_closed) {
+        return Ok(None);
+    }
+    let amount = get_sale_net_cash(&store.conn, sale_id)?;
+    Ok((amount > 0).then_some((open_id, amount, folio)))
 }
 
 fn validate_can_cancel(conn: &Connection, sale_id: &str) -> Result<()> {

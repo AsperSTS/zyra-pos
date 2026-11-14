@@ -146,6 +146,7 @@ pub fn register() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static
         import_table::import_table_apply,
         analytics::dashboard,
         analytics::insights,
+        analytics::sales_months,
         analytics::seasons,
         analytics::seed_demo_year,
         drive::drive_status,

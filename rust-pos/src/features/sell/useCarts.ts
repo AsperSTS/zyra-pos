@@ -10,6 +10,22 @@ export interface CartItem {
 
 const SLOTS = [1, 2, 3, 4];
 const emptyCarts = (): Record<number, CartItem[]> => ({ 1: [], 2: [], 3: [], 4: [] });
+type CartCustomers = Record<number, string | null>;
+const noCustomers = (): CartCustomers => ({ 1: null, 2: null, 3: null, 4: null });
+
+/**
+ * Lo guardado de una ranura. Antes era solo la lista de artículos; ahora lleva también el
+ * cliente del carrito. Se aceptan las dos formas para no perder carritos ya guardados.
+ */
+export function readSavedCart(saved: unknown): { items: CartItem[]; customerId: string | null } {
+  const record = saved && typeof saved === "object" && !Array.isArray(saved) ? (saved as Record<string, unknown>) : null;
+  const rawItems: unknown = record ? record.items : saved;
+  const items = (Array.isArray(rawItems) ? (rawItems as CartItem[]) : []).filter(
+    (i) => i && typeof i.qtyMilli === "number" && i.qtyMilli > 0 && i.product?.id,
+  );
+  const customerId = record && typeof record.customerId === "string" && record.customerId ? record.customerId : null;
+  return { items, customerId };
+}
 
 /**
  * Cambia la copia guardada de cada producto por la vigente y quita los dados de baja.
@@ -37,20 +53,18 @@ export function refreshCarts(
   return changed ? next : prev;
 }
 
-/** Lee los 4 carritos guardados (R27) descartando renglones dañados. */
-async function loadSavedCarts(): Promise<Record<number, CartItem[]>> {
+/** Lee los 4 carritos guardados (R27) con su cliente, descartando renglones dañados. */
+async function loadSavedCarts(): Promise<{ carts: Record<number, CartItem[]>; customers: CartCustomers }> {
   const entries = await Promise.all(
-    SLOTS.map(async (slot) => {
-      const saved = await api.getPendingCart(slot - 1);
-      const parsed: unknown = saved?.cart ?? [];
-      return [slot, Array.isArray(parsed) ? (parsed as CartItem[]) : []] as const;
-    }),
+    SLOTS.map(async (slot) => [slot, readSavedCart((await api.getPendingCart(slot - 1))?.cart)] as const),
   );
   const carts = emptyCarts();
-  for (const [slot, items] of entries) {
-    carts[slot] = items.filter((i) => i && typeof i.qtyMilli === "number" && i.qtyMilli > 0 && i.product?.id);
+  const customers = noCustomers();
+  for (const [slot, saved] of entries) {
+    carts[slot] = saved.items;
+    customers[slot] = saved.customerId;
   }
-  return carts;
+  return { carts, customers };
 }
 
 /**
@@ -61,6 +75,8 @@ async function loadSavedCarts(): Promise<Record<number, CartItem[]>> {
 export function useCarts(products: Product[]) {
   const [activeSlot, setActiveSlot] = useState(1);
   const [carts, setCarts] = useState<Record<number, CartItem[]>>(emptyCarts);
+  // Cliente de cada carrito: con él la cotización aplica su precio especial (R71) antes de cobrar.
+  const [customerIds, setCustomerIds] = useState<CartCustomers>(noCustomers);
   const [quotes, setQuotes] = useState<Record<number, QuoteCartResponse | null>>({ 1: null, 2: null, 3: null, 4: null });
   const [quoting, setQuoting] = useState(false);
   const [quoteError, setQuoteError] = useState("");
@@ -70,6 +86,7 @@ export function useCarts(products: Product[]) {
   const [loadFailed, setLoadFailed] = useState(false);
 
   const cart = carts[activeSlot] ?? [];
+  const customerId = customerIds[activeSlot] ?? null;
   const activeQuote = quotes[activeSlot] ?? null;
 
   useEffect(() => {
@@ -78,7 +95,8 @@ export function useCarts(products: Product[]) {
       .then((saved) => {
         if (cancelled) return;
         loadedRef.current = true;
-        setCarts(saved);
+        setCarts(saved.carts);
+        setCustomerIds(saved.customers);
       })
       .catch(() => {
         loadedRef.current = true;
@@ -103,8 +121,11 @@ export function useCarts(products: Product[]) {
     if (!loadedRef.current) return;
     let cancelled = false;
     const items = carts[activeSlot] ?? [];
+    const slotCustomerId = customerIds[activeSlot] ?? null;
     if (saveEnabledRef.current) {
-      void api.savePendingCart(activeSlot - 1, `Carrito ${activeSlot}`, JSON.stringify(items)).catch(() => undefined);
+      void api
+        .savePendingCart(activeSlot - 1, `Carrito ${activeSlot}`, JSON.stringify({ items, customerId: slotCustomerId }))
+        .catch(() => undefined);
     }
 
     if (items.length === 0) {
@@ -124,6 +145,7 @@ export function useCarts(products: Product[]) {
           qtyMilli: i.qtyMilli,
           unit: i.product.unit,
         })),
+        customerId: slotCustomerId,
       })
       .then((res) => {
         if (cancelled) return;
@@ -140,7 +162,7 @@ export function useCarts(products: Product[]) {
     return () => {
       cancelled = true;
     };
-  }, [activeSlot, carts]);
+  }, [activeSlot, carts, customerIds]);
 
   const lineQuoteByProductId = useMemo(() => {
     const map = new Map<string, QuoteLineResult>();
@@ -189,12 +211,19 @@ export function useCarts(products: Product[]) {
     });
   };
 
-  const clearActive = () => setCarts((prev) => ({ ...prev, [activeSlot]: [] }));
+  /** Vacía el carrito activo y suelta su cliente: la siguiente venta empieza como público general. */
+  const clearActive = () => {
+    setCarts((prev) => ({ ...prev, [activeSlot]: [] }));
+    setCustomerIds((prev) => ({ ...prev, [activeSlot]: null }));
+  };
+  const setCustomer = (id: string | null) => setCustomerIds((prev) => ({ ...prev, [activeSlot]: id }));
 
   return {
     activeSlot,
     setActiveSlot,
     cart,
+    customerId,
+    setCustomer,
     activeQuote,
     quoting,
     quoteError,

@@ -64,7 +64,11 @@ export const shopApi = {
 
   triggerSyncAll: () => call<void>("trigger_sync_all"),
 
-  dashboard: (period: "hoy" | "semana" | "mes" | "anio") => call<DashboardData>("dashboard", { period }),
+  /** `at` ancla el periodo a una fecha pasada (fin de un mes o de un año); sin él, ahora. */
+  dashboard: (period: "hoy" | "semana" | "mes" | "anio", at?: number | null) =>
+    call<DashboardData>("dashboard", { period, at: at ?? null }),
+
+  salesMonths: () => call<{ month: string; tickets: number }[]>("sales_months"),
 
   insights: (days: number) => call<Insight[]>("insights", { days }),
 

@@ -1,4 +1,4 @@
-import { dayLabel } from "../../lib/format";
+import { dayAxisLabels } from "../../lib/format";
 import { useMemo } from "react";
 
 interface DayData {
@@ -21,14 +21,20 @@ export function SalesChartSvg({ data }: { data: DayData[] }) {
     );
   }
 
+  // Primer, medio y último día del periodo.
+  const picks = [0, Math.floor(data.length / 2), data.length - 1].filter(
+    (index, position, all) => all.indexOf(index) === position && (position !== 1 || data.length > 2),
+  );
+  const axisLabels = dayAxisLabels(picks.map((index) => data[index]?.day ?? ""));
+
   return (
     <div className="space-y-3">
       {/* Gráfica de barras SVG ligera y responsiva */}
       <div className="relative h-44 w-full">
         <svg viewBox="0 0 100 60" preserveAspectRatio="none" className="h-full w-full overflow-visible">
           {/* Líneas horizontales de guía */}
-          <line x1="0" y1="10" x2="100" y2="10" stroke="#333" strokeDasharray="1,2" strokeWidth="0.5" />
-          <line x1="0" y1="35" x2="100" y2="35" stroke="#333" strokeDasharray="1,2" strokeWidth="0.5" />
+          <line x1="0" y1="10" x2="100" y2="10" stroke="currentColor" strokeOpacity="0.35" strokeDasharray="1,2" strokeWidth="0.3" className="text-muted" />
+          <line x1="0" y1="35" x2="100" y2="35" stroke="currentColor" strokeOpacity="0.35" strokeDasharray="1,2" strokeWidth="0.3" className="text-muted" />
           <line x1="0" y1="58" x2="100" y2="58" stroke="#444" strokeWidth="0.5" />
 
           {/* Barras verticales */}
@@ -56,9 +62,9 @@ export function SalesChartSvg({ data }: { data: DayData[] }) {
 
       {/* Etiquetas de fechas */}
       <div className="flex justify-between text-[10px] text-muted font-mono">
-        {data.length > 0 && <span>{dayLabel(data[0]?.day ?? "")}</span>}
-        {data.length > 2 && <span>{dayLabel(data[Math.floor(data.length / 2)]?.day ?? "")}</span>}
-        {data.length > 1 && <span>{dayLabel(data[data.length - 1]?.day ?? "")}</span>}
+        {axisLabels.map((label, index) => (
+          <span key={index}>{label}</span>
+        ))}
       </div>
     </div>
   );

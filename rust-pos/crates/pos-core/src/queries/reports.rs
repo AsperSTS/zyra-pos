@@ -6,7 +6,7 @@ use serde_json::{json, Value};
 use super::cash::cash_status;
 use super::catalog::list_products;
 use super::customers::list_customers;
-use super::sales::list_sales;
+use super::sales::{list_sales, PAYMENT_METHOD_SQL};
 use crate::error::Result;
 
 fn fmt_pesos(cents: i64) -> String {
@@ -22,17 +22,33 @@ fn payment_method_label(method: &str) -> &'static str {
         "transferencia" => "Transferencia",
         "fiado" => "Fiado",
         "anticipo" => "Anticipo",
+        "mixto" => "Pago mixto",
         _ => "Otro",
     }
 }
 
+/// Un campo de texto listo para CSV: con comillas si trae coma, comilla o salto de línea, y
+/// con apóstrofo al inicio si Excel lo tomaría como fórmula (un nombre de cliente "=…").
+fn csv_field(text: &str) -> String {
+    let body = if text.starts_with(['=', '+', '-', '@', '\t', '\r']) {
+        format!("'{text}")
+    } else {
+        text.to_string()
+    };
+    if body.contains([',', '"', '\n', '\r']) {
+        format!("\"{}\"", body.replace('"', "\"\""))
+    } else {
+        body
+    }
+}
+
 pub fn export_sales_csv(conn: &Connection, from: i64, to: i64) -> Result<(usize, String)> {
-    let mut stmt = conn.prepare(
+    let mut stmt = conn.prepare(&format!(
         "SELECT s.folio,
                 strftime('%Y-%m-%d', s.created_at / 1000, 'unixepoch', 'localtime') AS fecha,
                 strftime('%H:%M', s.created_at / 1000, 'unixepoch', 'localtime') AS hora,
                 COALESCE(c.name, 'Público general') AS cliente,
-                s.payment_method,
+                {PAYMENT_METHOD_SQL},
                 (SELECT COUNT(*) FROM sale_items i WHERE i.sale_id = s.id) AS articulos,
                 s.total_cents,
                 COALESCE((SELECT SUM((i.unit_cost_cents * i.qty_milli + 500) / 1000)
@@ -42,8 +58,8 @@ pub fn export_sales_csv(conn: &Connection, from: i64, to: i64) -> Result<(usize,
          WHERE s.status = 'cerrada'
            AND NOT EXISTS (SELECT 1 FROM sale_cancellations sc WHERE sc.sale_id = s.id)
            AND s.created_at BETWEEN ?1 AND ?2
-         ORDER BY s.created_at DESC",
-    )?;
+         ORDER BY s.created_at DESC"
+    ))?;
 
     let mut csv = String::from("\u{feff}"); // UTF-8 BOM para compatibilidad con Excel
     csv.push_str("Folio,Fecha,Hora,Cliente,Forma de pago,Artículos,Total,Costo,Utilidad\r\n");
@@ -62,10 +78,10 @@ pub fn export_sales_csv(conn: &Connection, from: i64, to: i64) -> Result<(usize,
 
         Ok(format!(
             "{},{},{},{},{},{},{},{},{}\r\n",
-            folio,
+            csv_field(&folio),
             fecha,
             hora,
-            cliente,
+            csv_field(&cliente),
             payment_method_label(&metodo),
             articulos,
             fmt_pesos(total),
@@ -205,15 +221,27 @@ fn query_top_products(conn: &Connection, from: i64, to: i64) -> Result<Vec<Value
     Ok(rows.collect::<rusqlite::Result<Vec<Value>>>()?)
 }
 
+/// Lo cobrado por forma de pago, leído de los pagos de cada venta: una venta mixta suma a
+/// cada forma lo suyo y el efectivo cuenta sin el cambio. Las ventas viejas sin desglose de
+/// pagos cuentan completas en su forma de pago.
 fn query_by_method(conn: &Connection, from: i64, to: i64) -> Result<Vec<Value>> {
-    let mut stmt = conn.prepare(
-        "SELECT payment_method, COUNT(*), COALESCE(SUM(total_cents), 0)
-         FROM sales s
-         WHERE s.status = 'cerrada'
+    const LIVE: &str = "s.status = 'cerrada'
            AND NOT EXISTS (SELECT 1 FROM sale_cancellations sc WHERE sc.sale_id = s.id)
-           AND s.created_at BETWEEN ?1 AND ?2
-         GROUP BY payment_method ORDER BY 3 DESC",
-    )?;
+           AND s.created_at BETWEEN ?1 AND ?2";
+    let mut stmt = conn.prepare(&format!(
+        "SELECT method, COUNT(*), COALESCE(SUM(amount), 0) FROM (
+             SELECT p.method AS method,
+                    SUM(p.amount_cents)
+                      - CASE WHEN p.method = 'efectivo' THEN s.change_cents ELSE 0 END AS amount
+             FROM sale_payments p JOIN sales s ON s.id = p.sale_id
+             WHERE {LIVE}
+             GROUP BY p.sale_id, p.method
+             UNION ALL
+             SELECT s.payment_method, s.total_cents FROM sales s
+             WHERE {LIVE}
+               AND NOT EXISTS (SELECT 1 FROM sale_payments p WHERE p.sale_id = s.id)
+         ) GROUP BY method ORDER BY 3 DESC"
+    ))?;
     let rows = stmt.query_map(params![from, to], |row| {
         let m: String = row.get(0)?;
         Ok(json!({
@@ -241,6 +269,26 @@ fn query_by_day(conn: &Connection, from: i64, to: i64) -> Result<Vec<Value>> {
             "day": row.get::<_, String>(0)?,
             "count": row.get::<_, i64>(1)?,
             "total_cents": row.get::<_, i64>(2)?,
+        }))
+    })?;
+    Ok(rows.collect::<rusqlite::Result<Vec<Value>>>()?)
+}
+
+/// Meses con ventas vigentes, del más reciente al más viejo, con cuántos tickets tuvo cada uno.
+/// Con esto la pantalla ofrece ver un mes o un año concreto (útil cuando la historia viene de
+/// otro sistema y el mes actual casi no tiene datos).
+pub fn sales_months(conn: &Connection) -> Result<Vec<Value>> {
+    let mut stmt = conn.prepare(
+        "SELECT strftime('%Y-%m', s.created_at / 1000, 'unixepoch', 'localtime') AS month, COUNT(*)
+         FROM sales s
+         WHERE s.status = 'cerrada'
+           AND NOT EXISTS (SELECT 1 FROM sale_cancellations sc WHERE sc.sale_id = s.id)
+         GROUP BY month ORDER BY month DESC",
+    )?;
+    let rows = stmt.query_map([], |row| {
+        Ok(json!({
+            "month": row.get::<_, String>(0)?,
+            "tickets": row.get::<_, i64>(1)?,
         }))
     })?;
     Ok(rows.collect::<rusqlite::Result<Vec<Value>>>()?)

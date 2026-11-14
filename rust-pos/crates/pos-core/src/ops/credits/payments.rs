@@ -8,7 +8,7 @@ use crate::auth::{self, Actor, Permission};
 use crate::error::{CoreError, Result};
 use crate::events::payloads::{CashMovedPayload, CreditPaymentPayload};
 use crate::events::{EventKind, NewEvent};
-use crate::money::Cents;
+use crate::money::{fmt_money, Cents};
 use crate::ops::cash::{open_session, CASH_MOVE_IN};
 use crate::queries::credits::credit_detail;
 use crate::store::Store;
@@ -76,7 +76,8 @@ pub fn add_credit_payment(
     if input.amount_cents > pending {
         return Err(CoreError::msg(format!(
             "El abono ({}) excede el saldo pendiente ({}).",
-            input.amount_cents, pending
+            fmt_money(input.amount_cents),
+            fmt_money(pending)
         )));
     }
 

@@ -1,5 +1,6 @@
 //! Migración desde Eleventa (T5.2b): catálogo, ventas, turnos y arqueos hacia eventos v2 de `pos-core`.
 
+pub mod anonymize;
 pub mod catalog;
 pub mod changes;
 pub mod controls;
@@ -131,6 +132,8 @@ pub(crate) struct SourceData {
     pub(crate) refunds: Vec<source::Refund>,
     pub(crate) history: Vec<source::StockHistory>,
     pub(crate) moves: Vec<source::CashMovement>,
+    /// Importación sin datos personales (R72): ver `anonymize`.
+    pub(crate) anonymous: bool,
 }
 
 fn load_sources(db: &FdbFile) -> Result<SourceData> {
@@ -144,6 +147,7 @@ fn load_sources(db: &FdbFile) -> Result<SourceData> {
         refunds: source::refunds(db).map_err(fail)?,
         history: source::stock_history(db).map_err(fail)?,
         moves: source::cash_movements(db).map_err(fail)?,
+        anonymous: false,
     })
 }
 
@@ -228,7 +232,7 @@ fn execute_conversion(
     progress: &impl Fn(f32, &str),
 ) -> Result<(Store, ChangesTracker)> {
     let clock = Arc::new(FixedClock::new(0));
-    let mut store = Store::open_with_clock(partial_p, "import-eleventa", clock.clone())?;
+    let mut store = Store::open_with_clock(partial_p, "Zyra", clock.clone())?;
     let mut changes = ChangesTracker::default();
     ChangesTracker::init_table(&store.conn)?;
     convert::convert_all(db, src, &mut store, &clock, &mut changes, progress)?;
@@ -282,11 +286,26 @@ pub fn import_eleventa_progress(
     report_path: Option<impl AsRef<Path>>,
     progress: impl Fn(f32, &str),
 ) -> Result<ImportReport> {
+    import_eleventa_with(fdb_path, target_path, report_path, false, progress)
+}
+
+/// Igual que `import_eleventa_progress`; con `anonymous` la base queda sin nombres de
+/// personas ni texto libre (R72), para desarrollo y capturas.
+pub fn import_eleventa_with(
+    fdb_path: impl AsRef<Path>,
+    target_path: impl AsRef<Path>,
+    report_path: Option<impl AsRef<Path>>,
+    anonymous: bool,
+    progress: impl Fn(f32, &str),
+) -> Result<ImportReport> {
     let (fdb_p, target_p) = (fdb_path.as_ref(), target_path.as_ref());
     validate_paths(fdb_p, target_p)?;
 
     let (sha256, size, temp_copy, ods, db) = open_source_fdb(fdb_p, target_p, &progress)?;
-    let src = load_sources(&db).inspect_err(|_| discard(&[&temp_copy]))?;
+    let mut src = load_sources(&db).inspect_err(|_| discard(&[&temp_copy]))?;
+    if anonymous {
+        anonymize::scrub(&mut src);
+    }
 
     let partial_p = target_p.with_file_name(format!("partial-{}.sqlite", std::process::id()));
     let _ = fs::remove_file(&partial_p);

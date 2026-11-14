@@ -1,6 +1,8 @@
 //! Generadores de insights que necesitan agregados por día, gasto o producto (T7.7).
 
-use rusqlite::{params, Connection};
+use std::collections::HashMap;
+
+use rusqlite::{params, Connection, OptionalExtension};
 
 use super::dashboard::{totals, window_for, Period};
 use super::insights::{
@@ -164,28 +166,59 @@ pub(super) fn out_of_stock_bestsellers(
     )])
 }
 
+/// Subidas de costo del período: producto → (cuánto subió contra la entrada anterior, cuándo).
+/// Una sola pasada por las entradas de mercancía en orden; antes cada entrada volvía a leer
+/// todas las demás y el tiempo crecía con el cuadrado del historial.
+fn cost_rises(conn: &Connection, since: i64, now: i64) -> Result<HashMap<String, (i64, i64)>> {
+    let mut stmt = conn.prepare(
+        "SELECT json_extract(payload, '$.product_id'),
+                CAST(json_extract(payload, '$.unit_cost_cents') AS INTEGER), created_at
+         FROM events WHERE kind = 'stock.received' ORDER BY created_at, rowid",
+    )?;
+    let rows = stmt.query_map([], |r| {
+        Ok((
+            r.get::<_, Option<String>>(0)?,
+            r.get::<_, Option<i64>>(1)?,
+            r.get::<_, i64>(2)?,
+        ))
+    })?;
+    let mut last_cost: HashMap<String, i64> = HashMap::new();
+    let mut rises = HashMap::new();
+    for row in rows {
+        let (Some(product_id), Some(cost), at) = row? else {
+            continue;
+        };
+        if cost <= 0 {
+            continue;
+        }
+        if let Some(&old) = last_cost.get(&product_id) {
+            if at >= since && at < now && cost > old {
+                rises.insert(product_id.clone(), (cost - old, at));
+            }
+        }
+        last_cost.insert(product_id, cost);
+    }
+    Ok(rises)
+}
+
 /// Costo de compra que subió sin que el precio de venta se moviera después.
 pub(super) fn rising_costs(conn: &Connection, since: i64, now: i64) -> Result<Vec<Insight>> {
-    let squeezed = pairs(
-        conn,
-        "SELECT p.name, c.new_cost - c.old_cost FROM (
-            SELECT e.product_id AS pid, e.cost AS new_cost, e.at AS at,
-                   (SELECT e2.cost FROM (
-                        SELECT json_extract(payload, '$.product_id') AS product_id,
-                               json_extract(payload, '$.unit_cost_cents') AS cost, created_at AS at
-                        FROM events WHERE kind = 'stock.received') e2
-                    WHERE e2.product_id = e.product_id AND e2.at < e.at AND e2.cost > 0
-                    ORDER BY e2.at DESC LIMIT 1) AS old_cost
-            FROM (SELECT json_extract(payload, '$.product_id') AS product_id,
-                         json_extract(payload, '$.unit_cost_cents') AS cost, created_at AS at
-                  FROM events WHERE kind = 'stock.received') e
-            WHERE e.at >= ?1 AND e.at < ?2 AND e.cost > 0
-         ) c JOIN products p ON p.id = c.pid
-         WHERE c.old_cost IS NOT NULL AND c.new_cost > c.old_cost
-           AND NOT EXISTS (SELECT 1 FROM price_changes pc WHERE pc.product_id = c.pid AND pc.created_at >= c.at)
-         GROUP BY p.id ORDER BY 2 DESC",
-        &[&since, &now],
+    let mut unchanged_price = conn.prepare(
+        "SELECT p.name FROM products p
+         WHERE p.id = ?1
+           AND NOT EXISTS (SELECT 1 FROM price_changes pc
+                           WHERE pc.product_id = p.id AND pc.created_at >= ?2)",
     )?;
+    let mut squeezed: Vec<(String, i64)> = Vec::new();
+    for (product_id, (rise, at)) in cost_rises(conn, since, now)? {
+        let name: Option<String> = unchanged_price
+            .query_row(params![product_id, at], |r| r.get(0))
+            .optional()?;
+        if let Some(name) = name {
+            squeezed.push((name, rise));
+        }
+    }
+    squeezed.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
     if squeezed.is_empty() {
         return Ok(vec![]);
     }

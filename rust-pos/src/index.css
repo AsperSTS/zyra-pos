@@ -66,12 +66,9 @@ body {
   overflow: hidden;
 }
 
-button,
-input,
-select,
-textarea {
-  font: inherit;
-}
+/* Los botones y campos ya heredan la fuente desde la capa base de Tailwind. Una regla igual
+   escrita aquí, fuera de las capas, les ganaba a todas las clases de tamaño y peso de letra:
+   todo botón y campo salía a 16 px sin importar su clase. */
 
 input[type="number"]::-webkit-inner-spin-button,
 input[type="number"]::-webkit-outer-spin-button {
@@ -178,6 +175,12 @@ input[type="number"]::-webkit-outer-spin-button {
     min-height: 48px;
     display: flex;
     align-items: center;
+  }
+  /* Un campo con letra menor a 16 px hace que iOS acerque la página al tocarlo. */
+  input,
+  select,
+  textarea {
+    font-size: 16px;
   }
 }
 

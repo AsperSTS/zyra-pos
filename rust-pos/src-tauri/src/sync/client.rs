@@ -42,7 +42,11 @@ pub fn run_sync(state: &AppState, device_id: &str) -> Result<Value, String> {
         Ok(result) => {
             lock(&state.online).insert(device_id.to_string());
             lock(&state.sync_failures).remove(device_id);
-            crate::state::notify_data_changed(state);
+            // La pantalla solo se recarga si llegó algo: una sincronización que solo envía
+            // (cada venta local dispara una) no cambia lo que este equipo muestra.
+            if result.get("received").and_then(Value::as_u64).unwrap_or(0) > 0 {
+                crate::state::notify_data_changed(state);
+            }
             link::set_link(state, "connected", &format!("Conectado con {name}"));
             Ok(result)
         }

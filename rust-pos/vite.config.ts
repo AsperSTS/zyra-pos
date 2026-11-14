@@ -4,10 +4,45 @@ import tailwindcss from "@tailwindcss/vite";
 // @ts-expect-error type error without @types/node package
 import process from "node:process";
 
+// @ts-expect-error type error without @types/node package
+import { appendFileSync, mkdirSync } from "node:fs";
+// @ts-expect-error type error without @types/node package
+import { dirname } from "node:path";
+import type { Plugin } from "vite";
+
 const host = process.env.TAURI_DEV_HOST;
 
+/**
+ * Solo en desarrollo: guarda en un archivo los errores de la interfaz (WKWebView no deja ver
+ * su consola desde fuera). La app los manda a `/__zyra_log`; el archivo lo fija `ZYRA_UI_LOG`
+ * (ver `scripts/dev-eleventa.sh`). En la app compilada esta ruta no existe.
+ */
+function uiLog(): Plugin {
+  const file: string | undefined = process.env.ZYRA_UI_LOG;
+  return {
+    name: "zyra-ui-log",
+    apply: "serve",
+    configureServer(server) {
+      server.middlewares.use("/__zyra_log", (req, res) => {
+        let body = "";
+        req.on("data", (chunk: unknown) => {
+          if (body.length < 8000) body += String(chunk);
+        });
+        req.on("end", () => {
+          if (file) {
+            mkdirSync(dirname(file), { recursive: true });
+            appendFileSync(file, `${new Date().toISOString()} ${body.replace(/\s+/g, " ")}\n`);
+          }
+          res.statusCode = 204;
+          res.end();
+        });
+      });
+    },
+  };
+}
+
 export default defineConfig(() => ({
-  plugins: [react(), tailwindcss()],
+  plugins: [react(), tailwindcss(), uiLog()],
   clearScreen: false,
   server: {
     port: 1420,

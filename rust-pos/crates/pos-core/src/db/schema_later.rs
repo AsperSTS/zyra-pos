@@ -197,3 +197,39 @@ CREATE INDEX IF NOT EXISTS idx_price_changes_prod_hlc ON price_changes(product_i
 CREATE INDEX IF NOT EXISTS idx_price_changes_prod_created ON price_changes(product_id, created_at);
 CREATE INDEX IF NOT EXISTS idx_sale_payments_sale ON sale_payments(sale_id, method);
 "#;
+
+pub(super) const SCHEMA_CIERRE_SIN_CONTEO: &str = r#"
+-- FIX4 / R38: el cierre sin conteo guarda `declared_cents = NULL`. La columna era NOT NULL y
+-- el `INSERT OR IGNORE` de la proyección descartaba ese cierre en silencio: el turno quedaba
+-- abierto para siempre. Se rehace la tabla con la columna opcional y se recuperan del log los
+-- cierres sin conteo que se habían perdido.
+CREATE TABLE cash_closes_v2 (
+    session_id       TEXT PRIMARY KEY,
+    closed_by        TEXT NOT NULL,
+    closed_at        INTEGER NOT NULL,
+    declared_cents   INTEGER,
+    expected_cents   INTEGER NOT NULL,
+    difference_cents INTEGER NOT NULL,
+    note             TEXT NOT NULL DEFAULT ''
+);
+INSERT INTO cash_closes_v2
+    SELECT session_id, closed_by, closed_at, declared_cents, expected_cents, difference_cents, note
+    FROM cash_closes;
+DROP TABLE cash_closes;
+ALTER TABLE cash_closes_v2 RENAME TO cash_closes;
+INSERT OR IGNORE INTO cash_closes
+    (session_id, closed_by, closed_at, declared_cents, expected_cents, difference_cents, note)
+    SELECT json_extract(e.payload, '$.session_id'),
+           COALESCE(json_extract(e.payload, '$.closed_by'), e.actor_id, ''),
+           COALESCE(json_extract(e.payload, '$.closed_at'), e.created_at),
+           NULL,
+           COALESCE(json_extract(e.payload, '$.expected_cents'), 0),
+           COALESCE(json_extract(e.payload, '$.difference_cents'), 0),
+           COALESCE(json_extract(e.payload, '$.note'), '')
+    FROM events e
+    WHERE e.kind = 'cash.closed' AND e.applied = 1
+      AND json_extract(e.payload, '$.session_id') IS NOT NULL
+      AND json_extract(e.payload, '$.declared_cents') IS NULL
+      AND json_extract(e.payload, '$.counted_cents') IS NULL
+    ORDER BY e.hlc;
+"#;

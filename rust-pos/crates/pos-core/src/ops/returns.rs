@@ -166,8 +166,9 @@ fn prepare_refund_lines(
         let name = line["name"].as_str().unwrap_or("artículo");
         if req.qty_milli > available_qty {
             return Err(CoreError::msg(format!(
-                "De '{}' sólo quedan disponibles {} milésimas para devolver.",
-                name, available_qty
+                "De '{}' sólo quedan disponibles {} para devolver.",
+                name,
+                Milli(available_qty)
             )));
         }
 
@@ -230,11 +231,9 @@ fn refund_cash_out(
     let net_cash_available = get_sale_net_cash(&store.conn, sale_id)?;
     if amount > net_cash_available {
         return Err(CoreError::msg(format!(
-            "No se puede devolver en efectivo (${}.{:02}) más del efectivo neto cobrado en esta venta (${}.{:02}).",
-            amount / 100,
-            (amount % 100).abs(),
-            net_cash_available / 100,
-            (net_cash_available % 100).abs(),
+            "No se puede devolver en efectivo ({}) más del efectivo neto cobrado en esta venta ({}). Registre la devolución por transferencia.",
+            Cents(amount),
+            Cents(net_cash_available),
         )));
     }
     let session = open_session(store)?
@@ -272,8 +271,14 @@ fn resolve_refund_funding(
     }
 
     let (cash_part, final_method) = match preferred_method {
-        Some("transferencia") => (0, "transferencia".to_string()),
-        Some(m) if m != "efectivo" => (0, m.to_string()),
+        // R34a: fuera del efectivo, lo único que el cajero puede elegir es transferencia.
+        Some(m) if m != "efectivo" && m != "transferencia" => {
+            return Err(CoreError::msg(
+                "La devolución solo puede ser en efectivo o por transferencia.",
+            ))
+        }
+        // Todo bajó la deuda del fiado: no salió dinero por ningún medio.
+        Some("transferencia") if remaining > 0 => (0, "transferencia".to_string()),
         _ if remaining > 0 => {
             refund_cash_out(store, sale_id, remaining, folio, batch)?;
             (remaining, "efectivo".to_string())
@@ -340,7 +345,8 @@ fn check_sale_has_cash(conn: &Connection, sale_id: &str) -> Result<bool> {
     Ok(has)
 }
 
-fn get_sale_net_cash(conn: &Connection, sale_id: &str) -> Result<i64> {
+/// Efectivo que la venta dejó en caja: lo recibido menos el cambio y lo ya devuelto en efectivo.
+pub(crate) fn get_sale_net_cash(conn: &Connection, sale_id: &str) -> Result<i64> {
     let has_payments: bool = conn.query_row(
         "SELECT EXISTS(SELECT 1 FROM sale_payments WHERE sale_id = ?1)",
         params![sale_id],

@@ -1,11 +1,12 @@
 import { useId, useState } from "react";
-import { ArrowRight, Database, Sparkles, Store, Upload } from "lucide-react";
+import { ArrowRight, Database, Link2, Sparkles, Store, Upload } from "lucide-react";
 import { api } from "../../api";
 import { validateSetup } from "../../lib/validation";
 import { Button, Input, Spinner, cn } from "../../components/ui";
 import { useAuth } from "./AuthContext";
+import { JoinStorePanel } from "./JoinStorePanel";
 
-type PathChoice = "zero" | "eleventa";
+type PathChoice = "zero" | "eleventa" | "join";
 
 function arrayBufferToBase64(buffer: ArrayBuffer): string {
   const bytes = new Uint8Array(buffer);
@@ -18,7 +19,7 @@ function arrayBufferToBase64(buffer: ArrayBuffer): string {
 }
 
 export function SetupWizard() {
-  const { completeSetup, enterAfterSetup } = useAuth();
+  const { completeSetup, enterAfterSetup, refreshSession } = useAuth();
   const uid = useId();
   const [choice, setChoice] = useState<PathChoice>("zero");
   const [businessName, setBusinessName] = useState("");
@@ -98,7 +99,10 @@ export function SetupWizard() {
   };
 
   return (
-    <div className="grid min-h-full place-items-center bg-ink p-4 text-paper">
+    // El contenedor se desplaza: en pantallas bajas (1366×768, teléfono con teclado) la tarjeta
+    // centrada quedaba cortada por arriba y el título no se alcanzaba.
+    <div className="h-full overflow-y-auto bg-ink text-paper">
+    <div className="grid min-h-full place-items-center p-4">
       {progress && (
         <div role="status" aria-live="polite" className="fixed inset-0 z-50 grid place-items-center bg-ink/95 p-6 text-center">
           <div className="space-y-4">
@@ -119,7 +123,7 @@ export function SetupWizard() {
         </div>
 
         {/* Selector de camino (T3.5) */}
-        <div className="mt-5 grid grid-cols-2 gap-3">
+        <div className="mt-5 grid grid-cols-1 gap-2 sm:grid-cols-3">
           <button
             type="button"
             aria-pressed={choice === "zero"}
@@ -156,19 +160,41 @@ export function SetupWizard() {
             </div>
             <div>
               <div className="text-xs font-bold text-paper">Traer datos de Eleventa</div>
-              <div className="mt-0.5 text-[11px] text-muted">Importar catálogo, clientes y fiados</div>
+              <div className="mt-0.5 text-[11px] text-muted">Importar catálogo, ventas y cortes</div>
+            </div>
+          </button>
+
+          <button
+            type="button"
+            aria-pressed={choice === "join"}
+            onClick={() => setChoice("join")}
+            className={cn(
+              "flex flex-col items-start gap-2 rounded-xl border p-3.5 text-left transition-colors",
+              choice === "join"
+                ? "border-lime/50 bg-lime/10"
+                : "border-line bg-card text-muted hover:border-line hover:text-paper",
+            )}
+          >
+            <div className={cn("grid h-7 w-7 place-items-center rounded-lg", choice === "join" ? "bg-lime text-ink" : "bg-surface text-muted")}>
+              <Link2 size={16} />
+            </div>
+            <div>
+              <div className="text-xs font-bold text-paper">Unirme a una tienda</div>
+              <div className="mt-0.5 text-[11px] text-muted">Otro equipo ya usa Zyra</div>
             </div>
           </button>
         </div>
 
-        <form onSubmit={handleSubmit} className="mt-5 space-y-4">
+        {choice === "join" && <JoinStorePanel onJoined={refreshSession} />}
+
+        <form onSubmit={handleSubmit} className={cn("mt-5 space-y-4", choice === "join" && "hidden")}>
           {choice === "eleventa" ? (
             <div className="rounded-xl border border-line bg-card p-4 text-xs text-muted">
               <div className="flex items-center gap-2 font-semibold text-paper">
                 <Upload size={16} className="text-lime" /> Respaldo de Eleventa
               </div>
               <p className="mt-1 leading-relaxed">
-                Seleccione el archivo de base de datos de Eleventa (<span className="font-mono text-paper">.fdb</span> o copia <span className="font-mono text-paper">.db</span>) para migrar existencias y clientes automáticamente.
+                Seleccione el archivo de base de datos de Eleventa (<span className="font-mono text-paper">.fdb</span> o copia <span className="font-mono text-paper">.db</span>) para traer catálogo, existencias, ventas y cortes.
               </p>
               <div className="mt-3 flex items-center gap-3">
                 <input
@@ -286,6 +312,7 @@ export function SetupWizard() {
           )}
         </form>
       </div>
+    </div>
     </div>
   );
 }

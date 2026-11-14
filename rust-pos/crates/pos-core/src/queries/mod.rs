@@ -40,7 +40,7 @@ pub use insights::{all_insights, Insight};
 pub use loans::{list_loans, loan_detail, loan_status, loan_totals};
 pub use orders::{get_order, list_orders, list_orders_due_today};
 pub use promotions::{evaluate_line_promotions, get_customer_special_price, list_promotions};
-pub use reports::{bootstrap, export_sales_csv, report};
+pub use reports::{bootstrap, export_sales_csv, report, sales_months};
 pub use returns::{list_refunds, sale_for_return};
 pub use revert::{
     preview_revert, state_at, RevertChange, RevertFilter, RevertPlan, SnapshotProduct,

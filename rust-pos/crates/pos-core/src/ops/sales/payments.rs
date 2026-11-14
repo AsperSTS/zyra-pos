@@ -43,7 +43,14 @@ pub(super) fn parse_payments(
                 fiado += p.amount_cents;
                 non_cash += p.amount_cents;
             }
-            PAYMENT_CARD | PAYMENT_TRANSFER | PAYMENT_DEPOSIT => non_cash += p.amount_cents,
+            PAYMENT_CARD | PAYMENT_TRANSFER => non_cash += p.amount_cents,
+            // R18: el anticipo solo paga al liquidar un apartado o encargo; en una venta de
+            // mostrador sería dinero que nadie recibió.
+            PAYMENT_DEPOSIT => {
+                return Err(CoreError::msg(
+                    "El anticipo solo se usa al entregar un pedido, no en una venta de mostrador.",
+                ))
+            }
             other => {
                 return Err(CoreError::msg(format!(
                     "Forma de pago desconocida: {other}"
