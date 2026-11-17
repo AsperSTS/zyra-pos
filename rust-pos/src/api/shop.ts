@@ -4,6 +4,11 @@ import type { CashStatus, Report, SyncResult, SyncStatus } from "../bindings";
 import type { DashboardData } from "../bindings/DashboardData";
 import type { Insight } from "../bindings/Insight";
 import type { SeasonProfile } from "../bindings/SeasonProfile";
+import type { FinanceAnalysis } from "../bindings/FinanceAnalysis";
+import type { ForecastAnalysis } from "../bindings/ForecastAnalysis";
+import type { ProductsAnalysis } from "../bindings/ProductsAnalysis";
+import type { SalesAnalysis } from "../bindings/SalesAnalysis";
+import type { StockAnalysis } from "../bindings/StockAnalysis";
 
 /** Caja, reportes, equipos, sincronización, respaldos y diagnóstico de la tienda. */
 export const shopApi = {
@@ -73,6 +78,13 @@ export const shopApi = {
   insights: (days: number) => call<Insight[]>("insights", { days }),
 
   seasons: () => call<SeasonProfile>("seasons"),
+
+  /** Análisis del negocio sobre el rango `[from, to)` (milisegundos). */
+  analysisSales: (from: number, to: number) => call<SalesAnalysis>("analysis_sales", { from, to }),
+  analysisFinance: (from: number, to: number) => call<FinanceAnalysis>("analysis_finance", { from, to }),
+  analysisProducts: (from: number, to: number) => call<ProductsAnalysis>("analysis_products", { from, to }),
+  analysisStock: () => call<StockAnalysis>("analysis_stock"),
+  analysisForecast: () => call<ForecastAnalysis>("analysis_forecast"),
 
   seedDemoYear: () => call<{ sales: number; restocks: number; expenses: number }>("seed_demo_year"),
 

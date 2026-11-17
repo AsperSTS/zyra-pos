@@ -23,12 +23,31 @@ const SERIES_NAME: Record<PeriodKind, string> = {
 /** Orden fijo de las formas de pago: cada una conserva su color aunque cambie el periodo. */
 const PAYMENT_ORDER = ["efectivo", "tarjeta", "transferencia", "fiado", "anticipo", "mixto"];
 
-export function Section({ title, note, children, className }: { title: string; note?: ReactNode; children: ReactNode; className?: string }) {
+export function Section({
+  title,
+  note,
+  help,
+  children,
+  className,
+}: {
+  title: string;
+  note?: ReactNode;
+  /** Explicación en palabras sencillas, plegada bajo «Cómo interpretar esto». */
+  help?: ReactNode;
+  children: ReactNode;
+  className?: string;
+}) {
   return (
     <Card className={`p-4 ${className ?? ""}`}>
       <h2 className="text-sm font-semibold">{title}</h2>
       {note && <p className="mt-0.5 text-xs text-muted">{note}</p>}
       <div className="mt-3">{children}</div>
+      {help && (
+        <details className="mt-3 border-t border-line-soft pt-1 text-xs">
+          <summary className="cursor-pointer py-2 font-semibold text-muted">Cómo interpretar esto</summary>
+          <div className="space-y-1.5 pb-1 leading-relaxed text-muted">{help}</div>
+        </details>
+      )}
     </Card>
   );
 }
@@ -106,7 +125,7 @@ export function Overview({ data, kind, against }: { data: DashboardData; kind: P
               />
             </Section>
           </div>
-          <div className="grid gap-4 lg:grid-cols-2">
+          <div className="grid gap-4 lg:grid-cols-2 lg:items-start">
             <Section title="Productos que más venden" note="Por dinero vendido">
               <RankedBars
                 empty="Sin productos vendidos en este periodo."
@@ -141,7 +160,7 @@ export function Overview({ data, kind, against }: { data: DashboardData; kind: P
 /** Meses fuertes y flojos del año contra un mes normal (índice 100). */
 export function Seasons({ seasons }: { seasons: SeasonProfile }) {
   return (
-    <Section title="Temporadas" note="Cada mes contra un mes normal de la tienda: arriba vende más, abajo vende menos">
+    <Section title="Temporadas" note="Cada mes contra un mes normal: sobre la línea se vende más; bajo la línea, menos">
       <DivergingColumns
         name="Ventas de cada mes contra un mes normal"
         points={seasons.months.map((m) => ({

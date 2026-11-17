@@ -152,7 +152,7 @@ fn dead_stock(conn: &Connection, since: i64, now: i64) -> Result<Vec<Insight>> {
                 plural(frozen.len(), "producto no ha", "productos no han"),
                 names(&frozen, 3)
             ),
-            "Ponlos en oferta o déjalos de resurtir para liberar ese dinero.",
+            "Ofrézcalos en promoción o deje de resurtirlos para liberar ese capital.",
         ),
     )])
 }

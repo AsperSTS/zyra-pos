@@ -1,6 +1,9 @@
 //! Dashboard, insights, temporadas y datos demo de un año (T7.7). La lógica vive en `pos-core`.
 
-use pos_core::queries::{self, DashboardData, Insight, Period, SeasonProfile};
+use pos_core::queries::{
+    self, DashboardData, FinanceAnalysis, ForecastAnalysis, Insight, Period, ProductsAnalysis,
+    SalesAnalysis, SeasonProfile, StockAnalysis,
+};
 use pos_core::Permission;
 
 use super::prelude::*;
@@ -52,6 +55,65 @@ pub(crate) fn seasons(state: State<'_, Arc<AppState>>) -> Result<SeasonProfile, 
     require_permission(&state, Permission::VerInsights)?;
     let store = lock(&state.store);
     queries::season_profile(&store.conn, store.clock.now_ms()).map_err(|e| e.to_string())
+}
+
+/// Rango `[from, to)` de un análisis: el que pidió la pantalla, sin pasar de ahora.
+fn analysis_range(store: &pos_core::Store, from: i64, to: i64) -> (i64, i64) {
+    let to = to.min(store.clock.now_ms() + 1).max(0);
+    (from.clamp(0, to), to)
+}
+
+#[tauri::command]
+pub(crate) fn analysis_sales(
+    state: State<'_, Arc<AppState>>,
+    from: i64,
+    to: i64,
+) -> Result<SalesAnalysis, String> {
+    require_permission(&state, Permission::VerReportes)?;
+    let store = lock(&state.store);
+    let (from, to) = analysis_range(&store, from, to);
+    queries::sales_analysis(&store.conn, from, to, store.clock.now_ms()).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub(crate) fn analysis_finance(
+    state: State<'_, Arc<AppState>>,
+    from: i64,
+    to: i64,
+) -> Result<FinanceAnalysis, String> {
+    require_permission(&state, Permission::VerReportes)?;
+    let store = lock(&state.store);
+    let (from, to) = analysis_range(&store, from, to);
+    queries::finance_analysis(&store.conn, from, to, store.clock.now_ms())
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub(crate) fn analysis_products(
+    state: State<'_, Arc<AppState>>,
+    from: i64,
+    to: i64,
+) -> Result<ProductsAnalysis, String> {
+    require_permission(&state, Permission::VerReportes)?;
+    let store = lock(&state.store);
+    let (from, to) = analysis_range(&store, from, to);
+    queries::products_analysis(&store.conn, from, to).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub(crate) fn analysis_stock(state: State<'_, Arc<AppState>>) -> Result<StockAnalysis, String> {
+    require_permission(&state, Permission::VerReportes)?;
+    let store = lock(&state.store);
+    queries::stock_analysis(&store.conn, store.clock.now_ms()).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub(crate) fn analysis_forecast(
+    state: State<'_, Arc<AppState>>,
+) -> Result<ForecastAnalysis, String> {
+    require_permission(&state, Permission::VerReportes)?;
+    let store = lock(&state.store);
+    queries::forecast_analysis(&store.conn, store.clock.now_ms()).map_err(|e| e.to_string())
 }
 
 #[tauri::command]

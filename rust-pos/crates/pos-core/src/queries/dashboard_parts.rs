@@ -243,7 +243,7 @@ pub(super) fn alerts(conn: &Connection) -> Result<Vec<DashboardAlert>> {
             } else {
                 format!("{low} productos con poco inventario")
             },
-            detail: "Revisa qué te conviene surtir.".into(),
+            detail: "Revise qué productos conviene surtir.".into(),
         });
     }
     Ok(out)

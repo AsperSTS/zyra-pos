@@ -3,26 +3,54 @@ import { usePhone } from "../../lib/usePhone";
 import { cn } from "../ui";
 import { axisTicks, labelIndexes, moneyCompact, niceMax } from "./scale";
 
+export type ColumnTone = "main" | "forecast" | "partial";
+
 export type ColumnPoint = {
-  /** Etiqueta corta del eje ("9", "lun", "12-abr"). */
+  /** Etiqueta corta del eje ("9", "lun", "abr 2026"). */
   label: string;
   value: number;
   /** El tramo en curso (la hora, el día o el mes de ahora). */
   current?: boolean;
+  /** `main` datos, `forecast` estimación, `partial` tramo que aún no termina. */
+  tone?: ColumnTone;
+  /** Una rayita a esta altura: por ejemplo, lo vendido el mismo mes del año anterior. */
+  reference?: number;
+  /** Rango de una estimación: `[bajo, alto]`. */
+  range?: [number, number];
 };
 
-const PLOT = "h-44";
+type LegendKind = "main" | "forecast" | "partial" | "reference" | "average";
+
+const SWATCH: Record<LegendKind, string> = {
+  main: "h-2.5 w-2.5 rounded-[3px] bg-viz-main",
+  forecast: "h-2.5 w-2.5 rounded-[3px] bg-viz-pos",
+  partial: "h-2.5 w-2.5 rounded-[3px] bg-viz-main-soft",
+  reference: "h-0.5 w-3 bg-paper",
+  average: "w-3 border-t border-muted/60",
+};
+
+const TONE: Record<ColumnTone, { soft: string; strong: string }> = {
+  main: { soft: "bg-viz-main-soft", strong: "bg-viz-main" },
+  forecast: { soft: "bg-viz-pos", strong: "bg-viz-pos" },
+  partial: { soft: "bg-viz-main-soft opacity-60", strong: "bg-viz-main-soft opacity-60" },
+};
+
+const PLOT = "h-40 md:h-44";
 
 /**
  * Columnas de un valor en el tiempo. Responde «¿cuándo se vende más?»: la columna más alta va
- * en el color de la serie y con su cifra; las demás, en el tono suave. Una línea marca el
- * promedio. Al pasar el puntero o tocar una columna se ve su cifra; «Ver tabla» da todas.
+ * en el color de la serie y con su cifra; las demás, en el tono suave. Puede llevar una línea
+ * de promedio, una rayita de referencia por columna y rangos de estimación. Al pasar el
+ * puntero o tocar una columna se ve su cifra; «Ver tabla» da todas.
  */
 export function ColumnChart({
   points,
   name,
   format = moneyCompact,
   exact = format,
+  average = true,
+  legend = [],
+  empty = "Sin ventas en este periodo.",
 }: {
   points: ColumnPoint[];
   /** Qué se mide, para el nombre accesible y la tabla ("Ventas por día"). */
@@ -30,24 +58,36 @@ export function ColumnChart({
   format?: (value: number) => string;
   /** Formato completo para la cifra al pasar el puntero y la tabla. */
   exact?: (value: number) => string;
+  /** Línea de promedio de las columnas con datos. */
+  average?: boolean;
+  /** Qué significa cada marca que no sea la columna principal. */
+  legend?: { kind: LegendKind; text: string }[];
+  empty?: string;
 }) {
   const phone = usePhone();
   const [active, setActive] = useState<number | null>(null);
   const [table, setTable] = useState(false);
 
-  const max = Math.max(0, ...points.map((p) => p.value));
+  const real = points.filter((p) => p.tone !== "forecast");
+  const max = Math.max(0, ...points.map((p) => Math.max(p.value, p.reference ?? 0, p.range?.[1] ?? 0)));
   if (points.length === 0 || max === 0) {
-    return <p className="py-8 text-center text-xs text-muted">Sin ventas en este periodo.</p>;
+    return <p className="py-8 text-center text-xs text-muted">{empty}</p>;
   }
   const top = niceMax(max);
-  const peak = points.findIndex((p) => p.value === max);
-  const withSales = points.filter((p) => p.value > 0);
-  const average = withSales.reduce((sum, p) => sum + p.value, 0) / withSales.length;
-  const shown = new Set(labelIndexes(points.length, phone ? 5 : 12));
+  const tallest = Math.max(...points.map((p) => p.value));
+  const peak = points.findIndex((p) => p.value === tallest);
+  const withSales = real.filter((p) => p.value > 0);
+  const mean = withSales.length ? withSales.reduce((sum, p) => sum + p.value, 0) / withSales.length : 0;
+  // Pocas columnas llevan todas su etiqueta; con muchas, se reparten las que caben.
+  const shown = new Set(labelIndexes(points.length, points.length <= 12 ? points.length : phone ? 5 : 12));
   const labelled = active ?? peak;
   const at = points[labelled];
   // La cifra flotante se alinea hacia dentro en las orillas para no salirse de la tarjeta.
   const side = labelled < points.length * 0.2 ? "left" : labelled > points.length * 0.8 ? "right" : "center";
+  const keys: { kind: LegendKind; text: string }[] = [
+    ...legend,
+    ...(average && mean > 0 ? [{ kind: "average" as const, text: `Promedio ${format(Math.round(mean))}` }] : []),
+  ];
 
   if (table) {
     return (
@@ -58,8 +98,17 @@ export function ColumnChart({
             <tbody className="divide-y divide-line-soft">
               {points.map((p, i) => (
                 <tr key={`${p.label}-${i}`}>
-                  <th scope="row" className="py-1.5 text-left font-normal text-muted">{p.label}</th>
+                  <th scope="row" className="py-1.5 text-left font-normal text-muted">
+                    {p.label}
+                    {p.tone === "forecast" && " (estimado)"}
+                    {p.tone === "partial" && " (en curso)"}
+                  </th>
                   <td className="py-1.5 text-right font-semibold tabular-nums">{exact(p.value)}</td>
+                  {points.some((q) => q.reference !== undefined) && (
+                    <td className="py-1.5 pl-3 text-right tabular-nums text-muted">
+                      {p.reference === undefined ? "—" : exact(p.reference)}
+                    </td>
+                  )}
                 </tr>
               ))}
             </tbody>
@@ -71,16 +120,20 @@ export function ColumnChart({
   }
 
   return (
-    <figure aria-label={`${name}. Máximo ${exact(max)} en ${points[peak]?.label}. Promedio ${exact(Math.round(average))}.`}>
-      {/* La línea del promedio se nombra aquí, no sobre las barras. El espacio de abajo es
-          para la cifra de la columna más alta. */}
-      <div className="mb-9 flex items-center justify-end gap-1.5 text-[11px] text-muted">
-        <span className="w-4 border-t border-muted/60" aria-hidden="true" />
-        Promedio {format(Math.round(average))}
-      </div>
+    <figure aria-label={`${name}. Máximo ${exact(tallest)} en ${points[peak]?.label}.${mean > 0 ? ` Promedio ${exact(Math.round(mean))}.` : ""}`}>
+      {keys.length > 0 && (
+        <ul className="mb-9 flex flex-wrap items-center justify-end gap-x-3 gap-y-1 text-[11px] text-muted">
+          {keys.map((k) => (
+            <li key={k.text} className="inline-flex items-center gap-1.5">
+              <span className={SWATCH[k.kind]} aria-hidden="true" />
+              {k.text}
+            </li>
+          ))}
+        </ul>
+      )}
       <div className="flex gap-2">
         <div className={cn(PLOT, "relative w-12 shrink-0 text-right text-[11px] tabular-nums text-muted")} aria-hidden="true">
-          {axisTicks(max).map((tick) => (
+          {axisTicks(top).map((tick) => (
             <span key={tick} className="absolute right-0 -translate-y-1/2" style={{ top: `${(1 - tick / top) * 100}%` }}>
               {format(tick)}
             </span>
@@ -90,27 +143,39 @@ export function ColumnChart({
           <div className="absolute inset-x-0 top-0 border-t border-line-soft" />
           <div className="absolute inset-x-0 top-1/2 border-t border-line-soft" />
           <div className="absolute inset-x-0 bottom-0 border-t border-line" />
-          <div className="absolute inset-x-0 border-t border-muted/60" style={{ top: `${(1 - average / top) * 100}%` }} />
+          {average && mean > 0 && <div className="absolute inset-x-0 border-t border-muted/60" style={{ top: `${(1 - mean / top) * 100}%` }} />}
           <div className="absolute inset-0 flex items-end">
-            {points.map((p, i) => (
-              // Zona completa de la columna, no solo la barra: es más fácil de atinar. No es un
-              // botón: en teléfono los botones miden 48 px y aquí caben hasta 31 columnas.
-              <div
-                key={`${p.label}-${i}`}
-                aria-hidden="true"
-                onPointerEnter={() => setActive(i)}
-                onPointerDown={() => setActive(i)}
-                className="flex h-full min-w-0 flex-1 items-end justify-center px-px"
-              >
-                <span
-                  className={cn(
-                    "block w-[72%] max-w-6 min-w-[3px] rounded-t-[4px]",
-                    i === labelled ? "bg-viz-main" : "bg-viz-main-soft",
+            {points.map((p, i) => {
+              const tone = TONE[p.tone ?? "main"];
+              return (
+                // Zona completa de la columna, no solo la barra: es más fácil de atinar. No es un
+                // botón: en teléfono los botones miden 48 px y aquí caben hasta 31 columnas.
+                <div
+                  key={`${p.label}-${i}`}
+                  aria-hidden="true"
+                  onPointerEnter={() => setActive(i)}
+                  onPointerDown={() => setActive(i)}
+                  className="relative flex h-full min-w-0 flex-1 items-end justify-center px-px"
+                >
+                  <span
+                    className={cn("block w-[72%] max-w-6 min-w-[3px] rounded-t-[4px]", i === labelled ? tone.strong : tone.soft)}
+                    style={{ height: `${(p.value / top) * 100}%`, minHeight: p.value > 0 ? 2 : 0 }}
+                  />
+                  {p.reference !== undefined && p.reference > 0 && (
+                    <span
+                      className="absolute left-1/2 h-0.5 w-[88%] max-w-7 -translate-x-1/2 bg-paper"
+                      style={{ bottom: `${(p.reference / top) * 100}%` }}
+                    />
                   )}
-                  style={{ height: `${(p.value / top) * 100}%`, minHeight: p.value > 0 ? 2 : 0 }}
-                />
-              </div>
-            ))}
+                  {p.range && (
+                    <span
+                      className="absolute left-1/2 w-px -translate-x-1/2 bg-muted"
+                      style={{ bottom: `${(p.range[0] / top) * 100}%`, height: `${((p.range[1] - p.range[0]) / top) * 100}%` }}
+                    />
+                  )}
+                </div>
+              );
+            })}
           </div>
           {at && (
             <div
@@ -121,11 +186,14 @@ export function ColumnChart({
               )}
               style={{
                 left: `${((labelled + (side === "left" ? 0 : side === "right" ? 1 : 0.5)) / points.length) * 100}%`,
-                bottom: `${(at.value / top) * 100}%`,
+                bottom: `${(Math.max(at.value, at.range?.[1] ?? 0) / top) * 100}%`,
               }}
             >
               <span className="block font-semibold text-paper">{active === null ? format(at.value) : exact(at.value)}</span>
-              <span className="block text-muted">{at.label}</span>
+              <span className="block text-muted">
+                {at.label}
+                {at.tone === "forecast" && " · estimado"}
+              </span>
             </div>
           )}
         </div>

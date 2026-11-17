@@ -21,7 +21,7 @@ export function startDevLog(): void {
 }
 
 /** Orden del recorrido automático (`scripts/recorrido-visual.sh`), enviada a `/__zyra_cmd`. */
-export type DevCommand = { tab?: string; theme?: string; period?: string };
+export type DevCommand = { tab?: string; theme?: string; period?: string; section?: string; scroll?: string };
 
 /** Nombre del evento con el que las órdenes llegan a las pantallas. */
 export const DEV_COMMAND = "zyra-dev";
@@ -33,6 +33,12 @@ export const DEV_COMMAND = "zyra-dev";
 export function startDevCommands(): void {
   import.meta.hot?.on("zyra:cmd", (data: DevCommand) => {
     if (data.theme === "light" || data.theme === "dark") setTheme(data.theme);
+    if (data.scroll !== undefined) {
+      // La pantalla se desplaza dentro de su propio contenedor: se mueve el más alto.
+      const boxes = [...document.querySelectorAll<HTMLElement>("main .overflow-y-auto")];
+      const box = boxes.sort((a, b) => b.scrollHeight - a.scrollHeight)[0];
+      box?.scrollTo({ top: Number(data.scroll) * box.clientHeight * 0.92 });
+    }
     window.dispatchEvent(new CustomEvent<DevCommand>(DEV_COMMAND, { detail: data }));
   });
 }

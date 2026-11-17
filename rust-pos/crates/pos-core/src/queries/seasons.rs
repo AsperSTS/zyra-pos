@@ -91,7 +91,7 @@ fn next_month((y, m): (i32, u32)) -> (i32, u32) {
     }
 }
 
-fn key((y, m): (i32, u32)) -> String {
+pub(super) fn key((y, m): (i32, u32)) -> String {
     format!("{y:04}-{m:02}")
 }
 
@@ -100,7 +100,7 @@ fn parse_ym(text: &str) -> Option<(i32, u32)> {
 }
 
 /// Meses completos entre la primera venta y el mes anterior al actual.
-fn complete_months(conn: &Connection, now_ms: i64) -> Result<Vec<(i32, u32)>> {
+pub(super) fn complete_months(conn: &Connection, now_ms: i64) -> Result<Vec<(i32, u32)>> {
     let first: Option<String> = conn.query_row(
         "SELECT strftime('%Y-%m-%d', MIN(created_at) / 1000, 'unixepoch', 'localtime') FROM sales",
         [],

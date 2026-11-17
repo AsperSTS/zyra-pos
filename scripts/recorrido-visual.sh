@@ -78,6 +78,21 @@ fi
 # tema y periodo. No se usan clics por coordenadas: con dos monitores caían en otro botón.
 cmd() { curl -fsS "http://localhost:1420/__zyra_cmd?$1" >/dev/null; sleep "${2:-2.2}"; }
 SCREENS=(panel vender inventario pedidos promociones clientes caja reportes ajustes)
+# Secciones del Panel (Resumen, Metas, Cuándo, Finanzas, Productos, Inventario, Plan). Cada una
+# se captura en su primera pantalla y, con PANEL_PAGES=3, también al bajar (el contenido es largo).
+PANEL_PAGES="${PANEL_PAGES:-1}"
+panel_sections() {
+  local prefix="$1" section page
+  for section in metas cuando finanzas productos inventario plan; do
+    cmd "section=$section" 3
+    for ((page = 0; page < PANEL_PAGES; page++)); do
+      cmd "scroll=$page" 0.8
+      shot "$prefix-panel-$section${page:+-p$page}"
+    done
+    cmd "scroll=0" 0.3
+  done
+  cmd "section=resumen" 1
+}
 # Recorre las nueve pantallas con el prefijo de captura dado. Panel y Reportes se capturan
 # también en el mes más reciente con ventas: la historia importada no llega al mes en curso.
 tour() {
@@ -86,7 +101,12 @@ tour() {
     cmd "tab=$screen"
     shot "$prefix-$screen"
     case "$screen" in
-      panel|reportes)
+      panel)
+        cmd "period=ultimo" 3
+        shot "$prefix-$screen-ultimo-mes"
+        cmd "period=" 1
+        panel_sections "$prefix" ;;
+      reportes)
         cmd "period=ultimo" 3
         shot "$prefix-$screen-ultimo-mes"
         cmd "period=" 1 ;;

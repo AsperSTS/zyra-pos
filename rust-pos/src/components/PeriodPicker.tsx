@@ -9,7 +9,19 @@ import { Select } from "./ui";
  * "2026" (año) o "2026-04" (mes). Sirve para ver el negocio completo cuando la historia viene
  * de otro sistema y el mes en curso casi no tiene datos.
  */
-export function PeriodPicker({ value, onChange }: { value: string; onChange: (value: string) => void }) {
+export function PeriodPicker({
+  value,
+  onChange,
+  emptyLabel = "Periodo actual",
+  withAll = false,
+}: {
+  value: string;
+  onChange: (value: string) => void;
+  /** Texto de la opción vacía (el periodo por omisión). */
+  emptyLabel?: string;
+  /** Agrega «Toda la historia» (valor `todo`). */
+  withAll?: boolean;
+}) {
   const months = useQuery({ queryKey: ["sales-months"], queryFn: () => api.salesMonths(), staleTime: 5 * 60_000 });
   const list = months.data ?? [];
   // Solo en desarrollo: el recorrido automático elige el periodo con una orden (ver devLog).
@@ -35,7 +47,8 @@ export function PeriodPicker({ value, onChange }: { value: string; onChange: (va
       aria-label="Mes o año a consultar"
       className="h-10 text-[13px] font-semibold"
     >
-      <option value="">Periodo actual</option>
+      <option value="">{emptyLabel}</option>
+      {withAll && <option value="todo">Toda la historia</option>}
       {years.map((year) => (
         <optgroup key={year} label={year}>
           <option value={year}>Todo {year}</option>

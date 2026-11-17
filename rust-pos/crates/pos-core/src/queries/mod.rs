@@ -2,6 +2,7 @@
 //!
 //! Todas las funciones en este módulo son de solo lectura (sin mutaciones ni eventos).
 
+pub mod analysis;
 pub mod cash;
 pub mod cash_session;
 pub mod catalog;
@@ -26,6 +27,10 @@ pub mod stock;
 pub mod units;
 pub mod users;
 
+pub use analysis::{
+    finance_analysis, forecast_analysis, products_analysis, sales_analysis, stock_analysis,
+    FinanceAnalysis, ForecastAnalysis, ProductsAnalysis, SalesAnalysis, StockAnalysis,
+};
 pub use cash::{cash_status, combined_cash_status, list_cash_closes};
 pub use catalog::{
     find_product, get_product, inventory_summary, list_code_conflicts, list_products,
