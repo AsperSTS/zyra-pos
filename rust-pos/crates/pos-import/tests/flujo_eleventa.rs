@@ -128,17 +128,16 @@ fn medir_pantallas(store: &Store) {
 /// Un día de trabajo; devuelve el efectivo que debe quedar en caja según lo cobrado.
 fn dia_de_trabajo(store: &mut Store) {
     let actor = Actor::system();
-    // El turno que Eleventa dejó abierto se cierra sin conteo (R38) antes de empezar.
-    let mut stale = 0;
-    while ops::cash::open_session(store).unwrap().is_some() {
-        ops::close_cash(&actor, store, None, "Cierre del turno importado").unwrap();
-        stale += 1;
-        assert!(
-            stale < 1000,
-            "los turnos importados no terminan de cerrarse"
-        );
-    }
-    println!("FLUJO turnos importados que seguían abiertos: {stale} (cerrados sin conteo)");
+    // R38: el importador ya cerró sin conteo el turno que Eleventa dejó abierto.
+    assert!(
+        ops::cash::open_session(store).unwrap().is_none(),
+        "la importación dejó un turno abierto"
+    );
+    let uncounted = count(
+        store,
+        "SELECT COUNT(*) FROM cash_closes WHERE declared_cents IS NULL",
+    );
+    println!("FLUJO turnos importados cerrados sin conteo: {uncounted}");
     if let Err(e) = ops::open_cash(&actor, store, 50_000, "Fondo") {
         panic!("no se pudo abrir caja: {e}");
     }

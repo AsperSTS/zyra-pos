@@ -8,7 +8,9 @@ import { OpenCashModal } from "./OpenCashModal";
 import { CloseCashModal } from "./CloseCashModal";
 import { CashMoveModal } from "./CashMoveModal";
 import { CombinedCashModal } from "./CombinedCashModal";
-import { Badge, Button, Card, Empty, Stat } from "../../components/ui";
+import { Badge, Button, Card, Empty } from "../../components/ui";
+import { PhoneAction, StatRow } from "../../components/phone";
+import { usePhone } from "../../lib/usePhone";
 
 type ViewMode = "turno" | "historial";
 
@@ -24,6 +26,15 @@ export function CashScreen({ cash, reload }: { cash: CashStatus; reload: () => P
 
   // `Role::as_str` del núcleo: "owner", "admin" o "cajero".
   const isOwner = user?.role === "owner";
+  const phone = usePhone();
+  // Teléfono: el pulgar derecho cae en Entrada; cerrar caja queda del lado contrario.
+  const shiftActions = (
+    <>
+      <Button variant="secondary" className={phone ? "order-3" : undefined} onClick={() => setMoveKind("in")}><ArrowDownLeft size={16} /> Entrada</Button>
+      <Button variant="secondary" className={phone ? "order-2" : undefined} onClick={() => setMoveKind("out")}><ArrowUpRight size={16} /> Retiro</Button>
+      <Button className={phone ? "order-1" : undefined} onClick={() => setCloseModal(true)}><LockKeyhole size={16} /> Cerrar caja</Button>
+    </>
+  );
 
   const loadHistory = () => {
     setHistoryError("");
@@ -42,12 +53,12 @@ export function CashScreen({ cash, reload }: { cash: CashStatus; reload: () => P
   }, [view]);
 
   return (
-    <div className="flex h-full min-h-0 flex-col">
-      <div className="border-b border-line px-4 pb-4 pt-5 md:px-6">
+    <div className="relative flex h-full min-h-0 flex-col">
+      <div className="border-b border-line px-4 pb-3 pt-3 md:px-6 md:pb-4 md:pt-5">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h1 className="text-lg font-semibold tracking-tight">Caja y Arqueo</h1>
-            <p className="text-xs text-muted">Control de turno local, corte a ciegas y arqueo.</p>
+            <h1 className="text-lg font-semibold tracking-tight">Caja y arqueo</h1>
+            <p className="hidden text-xs text-muted md:block">Control de turno local, corte a ciegas y arqueo.</p>
           </div>
           <div className="flex items-center gap-2">
             {isOwner && (
@@ -63,7 +74,7 @@ export function CashScreen({ cash, reload }: { cash: CashStatus; reload: () => P
           </div>
         </div>
 
-        <div className="mt-4 flex gap-1.5">
+        <div className="mt-3 flex gap-1.5 md:mt-4">
           <button
             onClick={() => setView("turno")}
             className={`rounded-lg border px-3 py-1.5 text-xs font-semibold transition-colors ${
@@ -83,7 +94,7 @@ export function CashScreen({ cash, reload }: { cash: CashStatus; reload: () => P
         </div>
       </div>
 
-      <div className="flex-1 overflow-y-auto px-4 py-4 md:px-6">
+      <div className="flex-1 overflow-y-auto px-4 pb-24 pt-3 md:px-6 md:py-4">
         {view === "historial" ? (
           <div className="space-y-2">
             {historyError ? (
@@ -133,19 +144,19 @@ export function CashScreen({ cash, reload }: { cash: CashStatus; reload: () => P
           </div>
         ) : cash.open ? (
           <div className="space-y-4">
-            <div className="grid grid-cols-2 gap-2.5 lg:grid-cols-4">
-              {/* T3.9 corte a ciegas: el cajero cuenta sin ver el esperado ni las ventas; el dueño sí los ve. */}
-              <Stat label="Esperado en caja" value={isOwner ? money(cash.expected_cents) : "Oculto"} tone="lime" hint={`abrió ${dateTime(cash.session.opened_at)}`} />
-              <Stat label="Fondo inicial" value={money(cash.session.opening_cents)} />
-              <Stat label="Ventas en efectivo" value={isOwner ? money(cash.cash_sales_cents) : "Oculto"} hint={countLabel(cash.sales_count, "ticket", "tickets")} />
-              <Stat label="Entradas / Retiros" value={`${money(cash.moves_in_cents)} / ${money(cash.moves_out_cents)}`} />
-            </div>
+            {/* T3.9 corte a ciegas: el cajero cuenta sin ver el esperado ni las ventas; el dueño sí los ve. */}
+            <StatRow
+              phone="list"
+              className="grid-cols-2 lg:grid-cols-4"
+              stats={[
+                { label: "Esperado en caja", value: isOwner ? money(cash.expected_cents) : "Oculto", tone: "lime", hint: `abrió ${dateTime(cash.session.opened_at)}` },
+                { label: "Fondo inicial", value: money(cash.session.opening_cents) },
+                { label: "Ventas en efectivo", value: isOwner ? money(cash.cash_sales_cents) : "Oculto", hint: countLabel(cash.sales_count, "ticket", "tickets") },
+                { label: "Entradas / Retiros", value: `${money(cash.moves_in_cents)} / ${money(cash.moves_out_cents)}` },
+              ]}
+            />
 
-            <div className="grid grid-cols-3 gap-2">
-              <Button variant="secondary" onClick={() => setMoveKind("in")}><ArrowDownLeft size={16} /> Entrada</Button>
-              <Button variant="secondary" onClick={() => setMoveKind("out")}><ArrowUpRight size={16} /> Retiro</Button>
-              <Button onClick={() => setCloseModal(true)}><LockKeyhole size={16} /> Cerrar caja</Button>
-            </div>
+            {!phone && <div className="grid grid-cols-3 gap-2">{shiftActions}</div>}
 
             <Card className="overflow-hidden">
               <div className="border-b border-line px-4 py-3">
@@ -181,9 +192,11 @@ export function CashScreen({ cash, reload }: { cash: CashStatus; reload: () => P
               <p className="mx-auto mt-1 max-w-sm text-xs text-muted">
                 Abre caja para registrar el fondo inicial y habilitar cobros en efectivo con arqueo al final del turno.
               </p>
-              <Button className="mt-4" onClick={() => setOpenModal(true)}>
-                <UnlockKeyhole size={16} /> Abrir caja
-              </Button>
+              {!phone && (
+                <Button className="mt-4" onClick={() => setOpenModal(true)}>
+                  <UnlockKeyhole size={16} /> Abrir caja
+                </Button>
+              )}
             </Card>
 
             {cash.last && (
@@ -206,6 +219,12 @@ export function CashScreen({ cash, reload }: { cash: CashStatus; reload: () => P
         )}
       </div>
 
+      {phone && view === "turno" && cash.open && (
+        <div className="grid grid-cols-3 gap-2 border-t border-line bg-surface px-4 py-2.5">{shiftActions}</div>
+      )}
+      {view === "turno" && !cash.open && (
+        <PhoneAction onClick={() => setOpenModal(true)} icon={<UnlockKeyhole size={20} />}>Abrir caja</PhoneAction>
+      )}
       <OpenCashModal open={openModal} onClose={() => setOpenModal(false)} onSaved={() => void reload()} />
       {cash.open && (
         <CloseCashModal open={closeModal} expectedCents={cash.expected_cents} onClose={() => setCloseModal(false)} onSaved={() => void reload()} />

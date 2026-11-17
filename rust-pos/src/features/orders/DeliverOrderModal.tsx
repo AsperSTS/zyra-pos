@@ -62,7 +62,7 @@ export function DeliverOrderModal({
     <Modal
       open={Boolean(order)}
       onClose={onClose}
-      title="Entregar Mercancía y Liquidar"
+      title="Entregar mercancía y liquidar"
       subtitle={`Cliente: ${order.customer_name} · Total: ${money(order.total_cents)}`}
       footer={
         <div className="flex items-center justify-end gap-2">

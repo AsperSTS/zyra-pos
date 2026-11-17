@@ -5,7 +5,9 @@ import type { Customer } from "../../bindings";
 import { CustomerModal } from "./CustomerModal";
 import { PaymentModal } from "./PaymentModal";
 import { PaymentScheduleModal } from "./PaymentScheduleModal";
-import { Badge, Button, Card, Empty, Input, Stat, cn } from "../../components/ui";
+import { Badge, Button, Card, Empty, Input, cn } from "../../components/ui";
+import { PhoneAction, StatRow } from "../../components/phone";
+import { usePhone } from "../../lib/usePhone";
 
 type CustomerFilter = "todos" | "deuda" | "favor";
 
@@ -21,6 +23,7 @@ export function CustomersScreen({
   const [modalCustomer, setModalCustomer] = useState<Customer | null | undefined>(undefined);
   const [payCustomer, setPayCustomer] = useState<Customer | null>(null);
   const [scheduleCustomer, setScheduleCustomer] = useState<Customer | null>(null);
+  const phone = usePhone();
 
   const filtered = useMemo(() => {
     const needle = query.trim().toLowerCase();
@@ -54,25 +57,32 @@ export function CustomersScreen({
   }, [customers]);
 
   return (
-    <div className="flex h-full min-h-0 flex-col">
-      <div className="border-b border-line px-4 pb-4 pt-5 md:px-6">
+    <div className="relative flex h-full min-h-0 flex-col">
+      <div className="border-b border-line px-4 pb-3 pt-3 md:px-6 md:pb-4 md:pt-5">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h1 className="text-lg font-semibold tracking-tight">Clientes y Créditos</h1>
-            <p className="text-xs text-muted">Fiados, calendario de abonos y saldo a favor visible.</p>
+            <h1 className="text-lg font-semibold tracking-tight">Clientes y créditos</h1>
+            <p className="hidden text-xs text-muted md:block">Fiados, calendario de abonos y saldo a favor visible.</p>
           </div>
-          <Button onClick={() => setModalCustomer(null)}>
-            <Plus size={16} /> Nuevo cliente
-          </Button>
+          {!phone && (
+            <Button onClick={() => setModalCustomer(null)}>
+              <Plus size={16} /> Nuevo cliente
+            </Button>
+          )}
         </div>
 
-        <div className="mt-4 grid grid-cols-2 gap-2.5 lg:grid-cols-3">
-          <Stat label="Total por cobrar" value={money(stats.owed)} tone={stats.owed > 0 ? "warn" : undefined} hint={`${stats.debtors} con deuda`} />
-          <Stat label="Saldo a favor clientes" value={money(stats.inFavor)} tone={stats.inFavor > 0 ? "lime" : undefined} hint={`${stats.favored} con saldo a favor`} />
-          <Stat label="Total clientes" value={customers.length} />
+        <div className="mt-3 md:mt-4">
+          <StatRow
+            className="grid-cols-2 lg:grid-cols-3"
+            stats={[
+              { label: "Total por cobrar", value: money(stats.owed), tone: stats.owed > 0 ? "warn" : undefined, hint: `${stats.debtors} con deuda` },
+              { label: "Saldo a favor clientes", value: money(stats.inFavor), tone: stats.inFavor > 0 ? "lime" : undefined, hint: `${stats.favored} con saldo a favor` },
+              { label: "Total clientes", value: customers.length },
+            ]}
+          />
         </div>
 
-        <div className="mt-4 flex flex-col gap-2 sm:flex-row sm:items-center">
+        <div className="mt-3 flex flex-col md:mt-4 gap-2 sm:flex-row sm:items-center">
           <div className="relative flex-1">
             <Search size={16} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted" />
             <Input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Buscar por nombre, teléfono o RFC…" className="pl-9" />
@@ -94,13 +104,13 @@ export function CustomersScreen({
         </div>
       </div>
 
-      <div className="flex-1 overflow-y-auto px-4 py-4 md:px-6">
+      <div className="flex-1 overflow-y-auto px-4 pb-24 pt-3 md:px-6 md:py-4">
         {filtered.length === 0 ? (
           <Empty
             icon={<UserRound size={20} />}
             title="Sin clientes"
             hint={query ? "Ningún cliente coincide con la búsqueda." : "Registra tu primer cliente para vender fiado y registrar abonos."}
-            action={!query ? <Button onClick={() => setModalCustomer(null)}><Plus size={16} /> Nuevo cliente</Button> : undefined}
+            action={!query && !phone ? <Button onClick={() => setModalCustomer(null)}><Plus size={16} /> Nuevo cliente</Button> : undefined}
           />
         ) : (
           <div className="space-y-2">
@@ -134,7 +144,7 @@ export function CustomersScreen({
                     </div>
                   </div>
 
-                  <div className="mt-3 flex items-center justify-end gap-1.5 border-t border-line/50 pt-2">
+                  <div className="mt-3 flex flex-wrap items-center justify-end gap-1.5 border-t border-line/50 pt-2">
                     <Button variant="ghost" size="sm" onClick={() => setPayCustomer(c)}>
                       <HandCoins size={14} /> Abonar
                     </Button>
@@ -152,6 +162,7 @@ export function CustomersScreen({
         )}
       </div>
 
+      <PhoneAction onClick={() => setModalCustomer(null)} icon={<Plus size={20} />}>Nuevo cliente</PhoneAction>
       {modalCustomer !== undefined && (
         <CustomerModal open onClose={() => setModalCustomer(undefined)} customer={modalCustomer} onSaved={() => void reload()} />
       )}

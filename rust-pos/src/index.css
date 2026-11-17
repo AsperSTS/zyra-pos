@@ -17,6 +17,20 @@
   --color-hot-cyan: #025f92;
   --color-hot-amber: #954407;
   --color-hot-red: #dc2626;
+  /* Gráficas (skill dataviz). Serie principal en el verde de la marca; el tono suave es el
+     contexto cuando una barra se resalta. Categóricos en orden fijo, validados con
+     validate_palette.js contra las superficies clara y oscura. Divergente azul y rojo. */
+  --color-viz-main: #346808;
+  --color-viz-main-soft: #a9c690;
+  --color-viz-c1: #2a78d6;
+  --color-viz-c2: #eb6834;
+  --color-viz-c3: #1baf7a;
+  --color-viz-c4: #eda100;
+  --color-viz-c5: #e87ba4;
+  --color-viz-c6: #008300;
+  --color-viz-pos: #2a78d6;
+  --color-viz-neg: #e34948;
+  --color-viz-track: #dfe7e2;
 }
 
 :root[data-theme="dark"],
@@ -37,6 +51,17 @@
   --color-hot-cyan: #22e4ff;
   --color-hot-amber: #ffc20e;
   --color-hot-red: #ff2e63;
+  --color-viz-main: #c6f24e;
+  --color-viz-main-soft: #56702a;
+  --color-viz-c1: #3987e5;
+  --color-viz-c2: #d95926;
+  --color-viz-c3: #199e70;
+  --color-viz-c4: #c98500;
+  --color-viz-c5: #d55181;
+  --color-viz-c6: #0ca30c;
+  --color-viz-pos: #3987e5;
+  --color-viz-neg: #e66767;
+  --color-viz-track: #1f2b26;
 }
 
 * {

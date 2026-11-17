@@ -11,8 +11,9 @@
 # "movil" repite el recorrido con la ventana al tamaño de un Galaxy A35/A55 (384x832), un
 # iPhone 15 (393x852) y el mínimo (360x800). Comprueba la disposición; no los gestos táctiles.
 #
-# Requisitos: permiso de Accesibilidad para la terminal y el dueño de desarrollo ya creado
-# (PIN en ZYRA_DEV_PIN, por omisión 4827). Las coordenadas valen para la ventana de 1366×768.
+# Requisitos: permiso de Accesibilidad para la terminal (teclas y tamaño de ventana). El dueño
+# de desarrollo se crea solo en una base recién importada (PIN en ZYRA_DEV_PIN, por omisión
+# 4827). Las pantallas se cambian con órdenes a la app, no con clics por coordenadas.
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 MODE="${1:-anonima}"; THEMES="${2:-ambos}"; PIN="${ZYRA_DEV_PIN:-4827}"
@@ -23,8 +24,17 @@ PID="$(pgrep -f target/debug/rust-pos | head -1 || true)"
 
 se() { osascript -e "tell application \"System Events\" to tell (first process whose unix id is $PID)" -e "$1" -e "end tell"; }
 front() { se "set frontmost to true" >/dev/null; sleep 0.3; }
-click() { front; se "set p to position of window \"Zyra\"
-click at {(item 1 of p) + $1, (item 2 of p) + $2}" >/dev/null; sleep "${3:-1.2}"; }
+# Cambia el tamaño de la ventana y lo comprueba: a veces el sistema aplica solo el ancho o
+# solo el alto en el primer intento, y las capturas saldrían con otro tamaño sin avisar.
+resize() {
+  local got=""
+  for _ in 1 2 3; do
+    se "set size of window \"Zyra\" to {$1, $2}" >/dev/null; sleep 1
+    got="$(se "get size of window \"Zyra\"" | tr -d ' ')"
+    [ "$got" = "$1,$2" ] && return 0
+  done
+  echo "RECORRIDO aviso: la ventana quedó en $got y se pidió $1,$2" >&2
+}
 keys() { front; osascript -e "tell application \"System Events\" to keystroke \"$1\"" >/dev/null; sleep 0.4; }
 down() { front; osascript -e 'tell application "System Events" to key code 125' >/dev/null; sleep 0.2; }
 up() { front; osascript -e 'tell application "System Events" to key code 126' >/dev/null; sleep 0.2; }
@@ -47,78 +57,77 @@ SWIFT
 WID="$(window_id)"
 shot() { screencapture -x -o -l "$WID" "$SHOTS/$1.png" && sips -Z 1366 "$SHOTS/$1.png" >/dev/null; }
 
-se "set size of window \"Zyra\" to {1366, 768}" >/dev/null; sleep 1
-# Si pide PIN, entra; si ya hay sesión, las teclas caen en el buscador y Escape lo limpia.
-keys "$PIN"; enter 3
+se "set position of window \"Zyra\" to {60, 40}" >/dev/null
+resize 1366 768
+tab() { front; osascript -e 'tell application "System Events" to key code 48' >/dev/null; sleep 0.3; }
+space() { front; osascript -e 'tell application "System Events" to key code 49' >/dev/null; sleep 0.3; }
+if [ -f "$DATA/sin-dueno" ]; then
+  # Base recién importada: da de alta al dueño de desarrollo con el teclado (el asistente
+  # abre con el cursor en el nombre del negocio). Desmarca los productos de demostración:
+  # el catálogo ya viene de Eleventa.
+  keys "Tienda de prueba"; tab; keys "Encargado"; tab; keys "$PIN"
+  tab; tab; space; tab; enter 5
+  rm -f "$DATA/sin-dueno"
+  echo "RECORRIDO dueño de desarrollo creado"
+else
+  # Si pide PIN, entra; si ya hay sesión, las teclas caen en el buscador y Escape lo limpia.
+  keys "$PIN"; enter 3
+fi
 
-# Pantallas del menú lateral: nombre y altura del botón.
-SCREENS=("panel:130" "vender:178" "inventario:226" "pedidos:274" "promociones:322" "clientes:370" "caja:418" "reportes:466" "ajustes:514")
+# Órdenes a la app por el servidor de desarrollo (ver `uiLog` en vite.config.ts): pantalla,
+# tema y periodo. No se usan clics por coordenadas: con dos monitores caían en otro botón.
+cmd() { curl -fsS "http://localhost:1420/__zyra_cmd?$1" >/dev/null; sleep "${2:-2.2}"; }
+SCREENS=(panel vender inventario pedidos promociones clientes caja reportes ajustes)
+# Recorre las nueve pantallas con el prefijo de captura dado. Panel y Reportes se capturan
+# también en el mes más reciente con ventas: la historia importada no llega al mes en curso.
 tour() {
-  local theme="$1" x_theme="$2"
-  # Ajustes recuerda la última sección: se vuelve a General, donde está el tema.
-  click 77 514 2; click 295 157 1; click "$x_theme" 465 1
-  for entry in "${SCREENS[@]}"; do
-    click 77 "${entry##*:}" 2.5
-    shot "$theme-${entry%%:*}"
-    # Panel y Reportes se capturan también en el mes más reciente con ventas: la historia
-    # importada no llega al mes en curso y "Hoy" sale vacío.
-    case "${entry%%:*}" in
+  local prefix="$1"
+  for screen in "${SCREENS[@]}"; do
+    cmd "tab=$screen"
+    shot "$prefix-$screen"
+    case "$screen" in
       panel|reportes)
-        click 940 104 0.8; down; down; enter 3
-        shot "$theme-${entry%%:*}-ultimo-mes"
-        click 940 104 0.8; up; up; enter 1 ;;
+        cmd "period=ultimo" 3
+        shot "$prefix-$screen-ultimo-mes"
+        cmd "period=" 1 ;;
     esac
   done
 }
 # Teléfonos: tamaño de pantalla en puntos (ancho x alto). La ventana suma 28 de barra de título.
 # Galaxy A35 y A55 comparten 384x832; iPhone 15 es 393x852; 360x800 es el mínimo soportado.
 PHONES=("a35-a55:384:832" "iphone15:393:852" "minimo:360:800")
-# Recorre las pantallas del teléfono con el tema que esté puesto: las cuatro de la barra
-# inferior y las cinco de "Más" (de abajo hacia arriba: ajustes, reportes, promociones, ...).
 phone_tour() {
   local theme="$1"
   for phone in "${PHONES[@]}"; do
     IFS=: read -r name w h <<<"$phone"
-    local wh=$((h + 28)) bar_y=$((h + 28 - 28)) col=$((w / 5))
-    se "set size of window \"Zyra\" to {$w, $wh}" >/dev/null; sleep 1.2
-    local i=0
-    for screen in inventario clientes caja vender; do
-      click $((col * i + col / 2)) "$bar_y" 2.2
-      shot "movil-$name-$theme-$screen"
-      i=$((i + 1))
-    done
-    i=0
-    for screen in ajustes reportes promociones pedidos panel; do
-      click $((col * 4 + col / 2)) "$bar_y" 0.8
-      click $((w / 2)) $((wh - 56 - 8 - 24 - 48 * i)) 2.2
-      shot "movil-$name-$theme-$screen"
-      i=$((i + 1))
-    done
+    resize $w $((h + 28))
+    tour "movil-$name-$theme"
   done
-  se "set size of window \"Zyra\" to {1366, 768}" >/dev/null; sleep 1
+  resize 1366 768
 }
 
 SURFACE="${3:-escritorio}"
 run_theme() {
-  local theme="$1" x="$2"
-  if [ "$SURFACE" != movil ]; then tour "$theme" "$x"; else
-    click 77 514 2; click 295 157 1; click "$x" 465 1
-  fi
+  local theme="$1" value="$2"
+  cmd "theme=$value" 1
+  if [ "$SURFACE" != movil ]; then tour "$theme"; fi
   if [ "$SURFACE" != escritorio ]; then phone_tour "$theme"; fi
 }
 case "$THEMES" in
-  claro) run_theme claro 303 ;;
-  oscuro) run_theme oscuro 400 ;;
-  *) run_theme oscuro 400; run_theme claro 303 ;;
+  claro) run_theme claro light ;;
+  oscuro) run_theme oscuro dark ;;
+  *) run_theme oscuro dark; run_theme claro light ;;
 esac
 
 COUNT="$(find "$SHOTS" -name '*.png' -newer "$0" -o -name '*.png' -mmin -10 | wc -l | tr -d ' ')"
-APP_ERR="$(grep -ciE 'panicked|error|no such|constraint' "$DATA/logs/app.log" 2>/dev/null || true)"
+# Las líneas de compilación nombran paquetes como `thiserror`: no son errores de la app.
+app_errors() { grep -vE 'Compiling|Building|Finished|Running' "$DATA/logs/app.log" 2>/dev/null | grep -iE 'panicked|error|no such|constraint' || true; }
+APP_ERR="$(app_errors | grep -c . || true)"
 UI_ERR="$(grep -c . "$DATA/logs/ui.log" 2>/dev/null || true)"
 echo "RECORRIDO capturas: $COUNT en $SHOTS"
 echo "RECORRIDO registro del núcleo: ${APP_ERR:-0} líneas con error"
 echo "RECORRIDO registro de la interfaz: ${UI_ERR:-0} errores"
 # Los mensajes de error son del código, no datos de la tienda; se muestran recortados.
-grep -iE 'panicked|error|no such|constraint' "$DATA/logs/app.log" 2>/dev/null | cut -c1-160 | sort | uniq -c | head -5 || true
+app_errors | cut -c1-160 | sort | uniq -c | head -5 || true
 cut -c26-200 "$DATA/logs/ui.log" 2>/dev/null | sort | uniq -c | sort -rn | head -5 || true
 [ "${APP_ERR:-0}" = 0 ] && [ "${UI_ERR:-0}" = 0 ] && echo "RECORRIDO RESULTADO: OK" || { echo "RECORRIDO RESULTADO: HAY ERRORES EN LOS REGISTROS"; exit 1; }

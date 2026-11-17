@@ -11,7 +11,10 @@ import { applyTheme, savedTheme } from "./lib/theme";
 applyTheme(savedTheme());
 
 if (import.meta.env.DEV) {
-  void import("./lib/devLog").then((log) => log.startDevLog());
+  void import("./lib/devLog").then((log) => {
+    log.startDevLog();
+    log.startDevCommands();
+  });
 }
 
 // En iOS el teclado tapa la parte baja de la pantalla. Se mide la altura que

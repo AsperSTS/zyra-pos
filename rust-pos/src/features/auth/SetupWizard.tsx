@@ -2,6 +2,7 @@ import { useId, useState } from "react";
 import { ArrowRight, Database, Link2, Sparkles, Store, Upload } from "lucide-react";
 import { api } from "../../api";
 import { validateSetup } from "../../lib/validation";
+import { isPhone } from "../../lib/usePhone";
 import { Button, Input, Spinner, cn } from "../../components/ui";
 import { useAuth } from "./AuthContext";
 import { JoinStorePanel } from "./JoinStorePanel";
@@ -129,13 +130,13 @@ export function SetupWizard() {
             aria-pressed={choice === "zero"}
             onClick={() => setChoice("zero")}
             className={cn(
-              "flex flex-col items-start gap-2 rounded-xl border p-3.5 text-left transition-colors",
+              "flex items-center gap-3 rounded-xl border p-3 text-left transition-colors sm:flex-col sm:items-start sm:gap-2 sm:p-3.5",
               choice === "zero"
                 ? "border-lime/50 bg-lime/10"
                 : "border-line bg-card text-muted hover:border-line hover:text-paper",
             )}
           >
-            <div className={cn("grid h-7 w-7 place-items-center rounded-lg", choice === "zero" ? "bg-lime text-ink" : "bg-surface text-muted")}>
+            <div className={cn("grid h-7 w-7 shrink-0 place-items-center rounded-lg", choice === "zero" ? "bg-lime text-ink" : "bg-surface text-muted")}>
               <Sparkles size={16} />
             </div>
             <div>
@@ -149,13 +150,13 @@ export function SetupWizard() {
             aria-pressed={choice === "eleventa"}
             onClick={() => setChoice("eleventa")}
             className={cn(
-              "flex flex-col items-start gap-2 rounded-xl border p-3.5 text-left transition-colors",
+              "flex items-center gap-3 rounded-xl border p-3 text-left transition-colors sm:flex-col sm:items-start sm:gap-2 sm:p-3.5",
               choice === "eleventa"
                 ? "border-lime/50 bg-lime/10"
                 : "border-line bg-card text-muted hover:border-line hover:text-paper",
             )}
           >
-            <div className={cn("grid h-7 w-7 place-items-center rounded-lg", choice === "eleventa" ? "bg-lime text-ink" : "bg-surface text-muted")}>
+            <div className={cn("grid h-7 w-7 shrink-0 place-items-center rounded-lg", choice === "eleventa" ? "bg-lime text-ink" : "bg-surface text-muted")}>
               <Database size={16} />
             </div>
             <div>
@@ -169,13 +170,13 @@ export function SetupWizard() {
             aria-pressed={choice === "join"}
             onClick={() => setChoice("join")}
             className={cn(
-              "flex flex-col items-start gap-2 rounded-xl border p-3.5 text-left transition-colors",
+              "flex items-center gap-3 rounded-xl border p-3 text-left transition-colors sm:flex-col sm:items-start sm:gap-2 sm:p-3.5",
               choice === "join"
                 ? "border-lime/50 bg-lime/10"
                 : "border-line bg-card text-muted hover:border-line hover:text-paper",
             )}
           >
-            <div className={cn("grid h-7 w-7 place-items-center rounded-lg", choice === "join" ? "bg-lime text-ink" : "bg-surface text-muted")}>
+            <div className={cn("grid h-7 w-7 shrink-0 place-items-center rounded-lg", choice === "join" ? "bg-lime text-ink" : "bg-surface text-muted")}>
               <Link2 size={16} />
             </div>
             <div>
@@ -236,6 +237,8 @@ export function SetupWizard() {
               value={businessName}
               onChange={(e) => setBusinessName(e.target.value)}
               placeholder="Ej. Abarrotes La Tiendita"
+              // En escritorio se escribe de inmediato; en teléfono el teclado taparía las opciones.
+              autoFocus={!isPhone()}
               className="mt-1.5"
             />
             {errors.businessName && <p id={`${uid}-negocio-error`} className="mt-1 text-xs text-danger">{errors.businessName}</p>}

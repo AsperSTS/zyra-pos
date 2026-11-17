@@ -4,8 +4,9 @@
 //! Si falla, la transacción revierte y la versión no se incrementa.
 
 use super::schema_later::{
-    SCHEMA_CIERRE_SIN_CONTEO, SCHEMA_CONMUTATIVIDAD, SCHEMA_INDICES_RENDIMIENTO, SCHEMA_ORDERS,
-    SCHEMA_PROMOTIONS, SCHEMA_QUARANTINE_DETERMINISTA,
+    SCHEMA_CIERRE_SIN_CONTEO, SCHEMA_CONMUTATIVIDAD, SCHEMA_INDICES_RENDIMIENTO,
+    SCHEMA_INDICES_SIN_DUPLICADOS, SCHEMA_ORDERS, SCHEMA_PROMOTIONS,
+    SCHEMA_QUARANTINE_DETERMINISTA,
 };
 use super::schema_v2::SCHEMA_V2;
 use rusqlite::Connection;
@@ -21,6 +22,7 @@ pub const MIGRATIONS: &[(&str, &str)] = &[
     ),
     ("M006_indices_rendimiento", SCHEMA_INDICES_RENDIMIENTO),
     ("M007_cierre_sin_conteo", SCHEMA_CIERRE_SIN_CONTEO),
+    ("M008_indices_sin_duplicados", SCHEMA_INDICES_SIN_DUPLICADOS),
 ];
 
 /// Ejecuta las migraciones pendientes en orden según `PRAGMA user_version`.

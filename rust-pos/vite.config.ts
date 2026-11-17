@@ -15,7 +15,8 @@ const host = process.env.TAURI_DEV_HOST;
 /**
  * Solo en desarrollo: guarda en un archivo los errores de la interfaz (WKWebView no deja ver
  * su consola desde fuera). La app los manda a `/__zyra_log`; el archivo lo fija `ZYRA_UI_LOG`
- * (ver `scripts/dev-eleventa.sh`). En la app compilada esta ruta no existe.
+ * (ver `scripts/dev-eleventa.sh`). También recibe las órdenes del recorrido (`/__zyra_cmd`).
+ * En la app compilada estas rutas no existen.
  */
 function uiLog(): Plugin {
   const file: string | undefined = process.env.ZYRA_UI_LOG;
@@ -36,6 +37,15 @@ function uiLog(): Plugin {
           res.statusCode = 204;
           res.end();
         });
+      });
+      // Órdenes del recorrido automático: `/__zyra_cmd?tab=inventario&theme=dark&period=2026-04`.
+      // Llegan a la app por el canal de recarga en caliente; así el recorrido no depende de
+      // clics por coordenadas (con dos monitores caían en otro botón).
+      server.middlewares.use("/__zyra_cmd", (req, res) => {
+        const query = new URLSearchParams((req.url ?? "").split("?")[1] ?? "");
+        server.ws.send("zyra:cmd", Object.fromEntries(query));
+        res.statusCode = 204;
+        res.end();
       });
     },
   };

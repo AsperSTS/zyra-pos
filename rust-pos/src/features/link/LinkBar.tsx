@@ -138,17 +138,17 @@ export function LinkBar({ onOpen }: { onOpen: () => void }) {
         aria-label={`Estado: ${look.label}`}
       >
         <Icon size={14} strokeWidth={2.6} className={cn("shrink-0", look.tone, look.motion)} aria-hidden="true" />
-        <span className={cn("shrink-0 text-[11px] font-bold", look.tone)}>{look.label}</span>
+        <span className={cn("shrink-0 text-[13px] font-bold md:text-[11px]", look.tone)}>{look.label}</span>
         {link.detail && (
-          <span className="min-w-0 flex-1 truncate text-[11px] text-muted">· {link.detail}</span>
+          <span className="min-w-0 flex-1 truncate text-[13px] text-muted md:text-[11px]">· {link.detail}</span>
         )}
         {syncInfo.isWarning ? (
-          <div className="ml-auto flex shrink-0 items-center gap-1.5 rounded-lg border border-warn/30 bg-warn/15 px-2 py-0.5 text-[10px] font-semibold text-warn">
+          <div className="ml-auto flex shrink-0 items-center gap-1.5 rounded-lg border border-warn/30 bg-warn/15 px-2 py-0.5 text-xs font-semibold text-warn md:text-[10px]">
             <AlertTriangle size={12} />
             <span>{syncInfo.text} (&gt;24h)</span>
           </div>
         ) : (
-          <span className="ml-auto shrink-0 text-[10px] text-muted">{syncInfo.text}</span>
+          <span className="ml-auto shrink-0 text-xs text-muted md:text-[10px]">{syncInfo.text}</span>
         )}
       </button>
     </div>

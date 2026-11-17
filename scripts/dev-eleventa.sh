@@ -40,6 +40,8 @@ if [ ! -f "$DATA/pos.db" ]; then
   # La salida del importador solo trae avance, conteos y controles: ninguna fila (R72).
   cargo run --locked --release -p pos-import -- eleventa \
     --fdb "$FDB" --to "$DATA/pos.db" --report "$DATA/reporte.txt" ${FLAGS[@]+"${FLAGS[@]}"}
+  # Base recién importada: aún no tiene dueño. El recorrido visual lo da de alta y borra la marca.
+  : > "$DATA/sin-dueno"
 fi
 [ "$ONLY_IMPORT" = 1 ] && exit 0
 

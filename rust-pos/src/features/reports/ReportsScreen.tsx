@@ -10,7 +10,9 @@ import { Receipt } from "../receipt";
 import { SalesChartSvg } from "./SalesChartSvg";
 import { PaymentMethodsChart } from "./PaymentMethodsChart";
 import { TopProductsList } from "./TopProductsList";
-import { Badge, Button, Card, Empty, Stat, cn, useToast } from "../../components/ui";
+import { Badge, Button, Card, Empty, cn, useToast } from "../../components/ui";
+import { StatRow } from "../../components/phone";
+import { usePhone } from "../../lib/usePhone";
 
 type Range = "hoy" | "semana" | "mes" | "todo";
 
@@ -76,15 +78,9 @@ export function ReportsScreen({
     ? Math.round((report.profit_cents / report.total_cents) * 100)
     : 0;
 
-  return (
-    <div className="flex h-full min-h-0 flex-col">
-      <div className="border-b border-line px-4 pb-4 pt-5 md:px-6">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <h1 className="text-lg font-semibold tracking-tight">Reportes</h1>
-            <p className="text-xs text-muted">Ventas, utilidad con costo congelado y gastos.</p>
-          </div>
-          <div className="flex flex-wrap items-center gap-1.5">
+  const phone = usePhone();
+  const periodControls = (
+    <>
             <PeriodPicker value={picked} onChange={setPicked} />
             {RANGES.map((item) => (
               <button
@@ -95,14 +91,25 @@ export function ReportsScreen({
                   setRange(item.id);
                 }}
                 className={cn(
-                  "rounded-lg border px-2.5 py-2 text-[12px] font-semibold transition-colors",
+                  "shrink-0 rounded-lg border px-2.5 py-2 text-[12px] font-semibold transition-colors",
                   !picked && range === item.id ? "border-lime/40 bg-lime/10 text-lime" : "border-line bg-card text-muted hover:text-paper"
                 )}
               >
                 {item.label}
               </button>
             ))}
+    </>
+  );
+
+  return (
+    <div className="flex h-full min-h-0 flex-col">
+      <div className="border-b border-line px-4 pb-3 pt-3 md:px-6 md:pb-4 md:pt-5">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h1 className="text-lg font-semibold tracking-tight">Reportes</h1>
+            <p className="hidden text-xs text-muted md:block">Ventas, utilidad con costo congelado y gastos.</p>
           </div>
+          {!phone && <div className="flex flex-wrap items-center gap-1.5">{periodControls}</div>}
         </div>
       </div>
 
@@ -125,17 +132,16 @@ export function ReportsScreen({
         ) : (
           <div className="space-y-4">
             {/* Tarjetas de cifras clave */}
-            <div className="grid grid-cols-2 gap-2.5 lg:grid-cols-4">
-              <Stat label="Total vendido" value={money(report.total_cents)} hint={countLabel(report.tickets, "ticket", "tickets")} tone="lime" />
-              <Stat label="Ticket promedio" value={money(report.average_ticket_cents)} />
-              <Stat label="Utilidad bruta" value={money(report.profit_cents)} hint={`Margen: ${marginPct}%`} />
-              <Stat
-                label="Utilidad neta"
-                value={money(report.net_cents)}
-                hint={`Gastos: ${money(report.expenses_cents)}`}
-                tone={report.net_cents < 0 ? "danger" : undefined}
-              />
-            </div>
+            <StatRow
+              phone="list"
+              className="grid-cols-2 lg:grid-cols-4"
+              stats={[
+                { label: "Total vendido", value: money(report.total_cents), hint: countLabel(report.tickets, "ticket", "tickets"), tone: "lime" },
+                { label: "Ticket promedio", value: money(report.average_ticket_cents) },
+                { label: "Utilidad bruta", value: money(report.profit_cents), hint: `Margen: ${marginPct}%` },
+                { label: "Utilidad neta", value: money(report.net_cents), hint: `Gastos: ${money(report.expenses_cents)}`, tone: report.net_cents < 0 ? "danger" : undefined },
+              ]}
+            />
 
             <div className="grid gap-4 lg:grid-cols-2">
               <Card className="p-4">
@@ -208,6 +214,11 @@ export function ReportsScreen({
         businessName={ticket?.businessName}
         footer={ticket?.footer}
       />
+      {phone && (
+        <div role="group" aria-label="Periodo" className="no-scrollbar flex items-center gap-1.5 overflow-x-auto border-t border-line bg-surface px-4 py-2">
+          {periodControls}
+        </div>
+      )}
     </div>
   );
 }

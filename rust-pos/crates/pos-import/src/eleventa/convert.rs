@@ -75,6 +75,7 @@ pub(crate) fn convert_all(
 
     progress(0.90, "Importando devoluciones y generadores");
     import_refunds(store, clock, &src.refunds)?;
+    super::open_shifts::close_open_shifts(store, clock)?;
     save_generators(&store.conn, db)?;
     sync_sale_seq(&store.conn)?;
 

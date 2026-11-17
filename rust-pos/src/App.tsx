@@ -129,6 +129,17 @@ export default function App() {
     };
   }, [userId, load]);
 
+  // Solo en desarrollo: el recorrido automático cambia de pantalla con una orden (ver devLog).
+  useEffect(() => {
+    if (!import.meta.env.DEV) return;
+    const go = (event: Event) => {
+      const next = (event as CustomEvent<{ tab?: string }>).detail?.tab;
+      if (next && NAV.some((item) => item.id === next)) setTab(next as Tab);
+    };
+    window.addEventListener("zyra-dev", go);
+    return () => window.removeEventListener("zyra-dev", go);
+  }, []);
+
   // Con sesión abierta, el código de las demás pantallas se baja cuando el equipo está libre.
   useEffect(() => {
     if (!userId) return;

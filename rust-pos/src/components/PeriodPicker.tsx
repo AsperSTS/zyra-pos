@@ -1,3 +1,4 @@
+import { useEffect } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { api } from "../api";
 import { countLabel, periodLabel } from "../lib/format";
@@ -11,11 +12,23 @@ import { Select } from "./ui";
 export function PeriodPicker({ value, onChange }: { value: string; onChange: (value: string) => void }) {
   const months = useQuery({ queryKey: ["sales-months"], queryFn: () => api.salesMonths(), staleTime: 5 * 60_000 });
   const list = months.data ?? [];
+  // Solo en desarrollo: el recorrido automático elige el periodo con una orden (ver devLog).
+  // `ultimo` es el mes más reciente con ventas.
+  useEffect(() => {
+    if (!import.meta.env.DEV) return;
+    const pick = (event: Event) => {
+      const period = (event as CustomEvent<{ period?: string }>).detail?.period;
+      if (period === undefined) return;
+      onChange(period === "ultimo" ? (months.data ?? []).map((m) => m.month).sort().pop() ?? "" : period);
+    };
+    window.addEventListener("zyra-dev", pick);
+    return () => window.removeEventListener("zyra-dev", pick);
+  }, [months.data, onChange]);
   if (list.length === 0) return null;
   const years = [...new Set(list.map((m) => m.month.slice(0, 4)))];
   return (
     // El ancho va en el contenedor: el selector base ocupa todo el ancho disponible.
-    <div className="w-56 shrink-0">
+    <div className="w-44 shrink-0 md:w-56">
     <Select
       value={value}
       onChange={(e) => onChange(e.target.value)}

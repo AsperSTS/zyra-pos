@@ -233,3 +233,17 @@ INSERT OR IGNORE INTO cash_closes
       AND json_extract(e.payload, '$.counted_cents') IS NULL
     ORDER BY e.hlc;
 "#;
+
+/// M008: índices sin duplicados. Cada índice de más se actualiza en cada venta y cada
+/// entrada de stock; en el i5-2400 y en los teléfonos eso es escritura a disco de sobra.
+/// Se quitan los que repiten a otro o son su prefijo, y se agregan los dos que las
+/// devoluciones y los saldos de cliente recorrían sin índice.
+pub const SCHEMA_INDICES_SIN_DUPLICADOS: &str = r#"
+DROP INDEX IF EXISTS idx_price_changes_prod_created;
+DROP INDEX IF EXISTS idx_stock_moves_prod_created;
+DROP INDEX IF EXISTS ix_price_changes_product;
+DROP INDEX IF EXISTS ix_stock_product;
+DROP INDEX IF EXISTS ix_sale_payments_sale;
+CREATE INDEX IF NOT EXISTS ix_credits_sale ON credits(sale_id);
+CREATE INDEX IF NOT EXISTS ix_credit_adj_customer ON credit_adjustments(customer_id);
+"#;

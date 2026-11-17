@@ -98,17 +98,24 @@ describe("contraste de color (WCAG AA)", () => {
       expect(flojos, flojos.join(", ")).toEqual([]);
     });
 
-    it(`en el tema ${nombre}, las barras de progreso se distinguen de su pista (3:1)`, () => {
-      // Objetos gráficos: WCAG 1.4.11 pide 3:1. Se leen las opacidades que usan las barras.
-      const opacidades = new Set<number>();
+    it(`en el tema ${nombre}, las barras de las gráficas se distinguen de su fondo (3:1)`, () => {
+      // Objetos gráficos: WCAG 1.4.11 pide 3:1. Antes las barras eran `bg-lime/NN` sobre una
+      // pista; desde FIX5 son marcas `bg-viz-*` a color pleno sobre la tarjeta o la superficie.
+      // Se leen las marcas que de verdad usa el código. Los categóricos `viz-c*` no entran:
+      // van siempre con nombre y cifra al lado (ver src/components/charts/SegmentedBar.tsx).
+      const marcas = new Set<string>();
       for (const texto of Object.values(fuentes)) {
-        for (const m of texto.matchAll(/h-full rounded-full bg-lime\/(\d+)/g)) opacidades.add(Number(m[1]));
+        for (const m of texto.matchAll(/\bbg-(viz-(?:main|pos|neg))\b(?!-)/g)) marcas.add(m[1]!);
       }
-      expect(opacidades.size).toBeGreaterThan(0);
-      const flojas = [...opacidades]
-        .map((o) => [o, contrast(mezcla(tema.lime!, tema.ink!, o / 100), tema.ink!)] as const)
-        .filter(([, r]) => r < 3);
-      expect(flojas.map(([o, r]) => `bg-lime/${o}: ${r.toFixed(2)}`)).toEqual([]);
+      expect([...marcas].sort()).toEqual(["viz-main", "viz-neg", "viz-pos"]);
+      const flojas: string[] = [];
+      for (const marca of marcas) {
+        for (const fondo of ["card", "surface"]) {
+          const r = contrast(tema[marca]!, tema[fondo]!);
+          if (r < 3) flojas.push(`${marca} sobre ${fondo}: ${r.toFixed(2)}`);
+        }
+      }
+      expect(flojas).toEqual([]);
     });
 
     it(`en el tema ${nombre}, los estados hover siguen legibles`, () => {

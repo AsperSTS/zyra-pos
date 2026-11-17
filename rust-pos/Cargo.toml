@@ -2,6 +2,14 @@
 members = ["crates/pos-core", "crates/pos-import", "crates/pos-print", "src-tauri"]
 resolver = "2"
 
+# Desarrollo: sin símbolos de depuración en las dependencias. La carpeta `target`
+# llegó a pesar cerca de 100 GB entre escritorio, pruebas e iOS.
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = false
+
 [profile.release]
 codegen-units = 1
 lto = true

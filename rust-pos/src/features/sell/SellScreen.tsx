@@ -3,11 +3,12 @@ import { Camera, Search, ShoppingCart, User } from "lucide-react";
 import { AppError, api } from "../../api";
 import { OpenCashModal } from "../cash/OpenCashModal";
 import type { Customer, Product, SaleDetail } from "../../bindings";
-import { money } from "../../lib/format";
+import { money, qty } from "../../lib/format";
+import { usePhone } from "../../lib/usePhone";
 import { BarcodeScannerHandler } from "../../lib/scanner";
 import { Receipt } from "../receipt";
 import { Scanner } from "../../components/LazyScanner";
-import { Button, Empty, Input, Select, useToast } from "../../components/ui";
+import { Button, Empty, Input, Select, cn, useToast } from "../../components/ui";
 import { CartLine } from "./CartLine";
 import { CartTabs } from "./CartTabs";
 import { ConflictModal } from "./ConflictModal";
@@ -42,6 +43,8 @@ export function SellScreen({
       notify("No se pudieron recuperar los carritos guardados. Los de esta sesión no se guardarán hasta reiniciar; los anteriores no se tocan.", "error");
     }
   }, [carts.loadFailed, notify]);
+  // Los atajos de teclado solo se anuncian donde hay teclado.
+  const phone = usePhone();
   const [query, setQuery] = useState("");
   const searchRef = useRef<HTMLInputElement>(null);
   const [searchResults, setSearchResults] = useState<Product[]>([]);
@@ -244,10 +247,15 @@ export function SellScreen({
                     setQuery("");
                     setSearchResults([]);
                   }}
-                  className="flex w-full items-center justify-between rounded-lg p-2 text-left text-xs hover:bg-card"
+                  className="flex w-full items-center justify-between gap-3 rounded-lg p-2 text-left text-[13px] hover:bg-card"
                 >
-                  <span className="truncate font-semibold text-paper">{p.name}</span>
-                  <span className="font-mono tabular-nums text-lime">{money(p.price_cents)}</span>
+                  <span className="min-w-0">
+                    <span className="block truncate font-semibold text-paper">{p.name}</span>
+                    <span className={cn("block truncate text-[11px]", p.stock_milli <= 0 ? "text-danger" : "text-muted")}>
+                      {p.barcode || p.internal_code || "sin código"} · {qty(p.stock_milli)} {p.unit} en existencia
+                    </span>
+                  </span>
+                  <span className="shrink-0 font-semibold tabular-nums text-paper">{money(p.price_cents)}</span>
                 </button>
               ))}
             </div>
@@ -299,7 +307,7 @@ export function SellScreen({
             disabled={!canCharge}
             className="h-14 min-w-36 px-6 text-base font-bold md:min-w-48 md:px-8"
           >
-            Cobrar (F5)
+            {phone ? "Cobrar" : "Cobrar (F5)"}
           </Button>
           </div>
         </div>

@@ -165,3 +165,43 @@ fn la_migracion_recupera_los_cierres_sin_conteo_perdidos() {
     assert_eq!(expected, 7000);
     assert_eq!(closed_at, 900);
 }
+
+// M008: ningún índice repite las columnas de otro ni es su prefijo; los nuevos existen.
+#[test]
+fn ningun_indice_repite_a_otro_ni_es_su_prefijo() {
+    let conn = Connection::open_in_memory().unwrap();
+    migrate(&conn).unwrap();
+
+    let mut stmt = conn
+        .prepare(
+            "SELECT m.tbl_name, m.name,
+                    (SELECT group_concat(name, ',') FROM pragma_index_info(m.name))
+             FROM sqlite_master m
+             WHERE m.type = 'index' AND m.sql IS NOT NULL AND m.sql NOT LIKE '%UNIQUE%'",
+        )
+        .unwrap();
+    let indices: Vec<(String, String, String)> = stmt
+        .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
+        .unwrap()
+        .map(|row| row.unwrap())
+        .collect();
+
+    for (table, name, cols) in &indices {
+        for (other_table, other, other_cols) in &indices {
+            if name == other || table != other_table {
+                continue;
+            }
+            let covered = other_cols == cols || other_cols.starts_with(&format!("{cols},"));
+            assert!(
+                !covered,
+                "{name}({cols}) sobra: lo cubre {other}({other_cols})"
+            );
+        }
+    }
+    for wanted in ["ix_credits_sale", "ix_credit_adj_customer"] {
+        assert!(
+            indices.iter().any(|(_, name, _)| name == wanted),
+            "falta el índice {wanted}"
+        );
+    }
+}

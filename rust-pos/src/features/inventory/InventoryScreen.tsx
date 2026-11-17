@@ -9,7 +9,10 @@ import { ProductModal } from "./ProductModal";
 import { StockEntryModal } from "./StockEntryModal";
 import { ConflictResolutionModal } from "./ConflictResolutionModal";
 import { LabelsModal } from "./LabelsModal";
-import { Badge, Button, Card, Empty, Input, Spinner, Stat, cn } from "../../components/ui";
+import { Badge, Button, Card, Empty, Input, Spinner, cn } from "../../components/ui";
+import { PhoneAction, StatRow } from "../../components/phone";
+import { usePhone } from "../../lib/usePhone";
+import { ProductActionsSheet, ProductRowPhone } from "./ProductRowPhone";
 import { RowSkeletons } from "../../components/Skeleton";
 
 type Filter = "todos" | "bajo" | "sobregiro" | "conflictos" | "inactivos";
@@ -20,6 +23,12 @@ export function InventoryScreen({ products: initialProducts, reload }: { product
   const [productModalOpen, setProductModalOpen] = useState(false);
   const [editingProduct, setEditingProduct] = useState<Product | null>(null);
   const [stockProduct, setStockProduct] = useState<Product | null>(null);
+  const [actionsProduct, setActionsProduct] = useState<Product | null>(null);
+  const phone = usePhone();
+  const newProduct = () => {
+    setEditingProduct(null);
+    setProductModalOpen(true);
+  };
   const [labelsModalOpen, setLabelsModalOpen] = useState(false);
   const [conflicts, setConflicts] = useState<Array<{ barcode: string; product_count: number }>>([]);
   const [conflictsError, setConflictsError] = useState("");
@@ -84,20 +93,22 @@ export function InventoryScreen({ products: initialProducts, reload }: { product
   }, [virtualItems, filtered.length, hasNextPage, isFetchingNextPage, fetchNextPage]);
 
   return (
-    <div className="flex h-full min-h-0 flex-col">
-      <div className="border-b border-line px-4 pb-4 pt-5 md:px-6">
+    <div className="relative flex h-full min-h-0 flex-col">
+      <div className="border-b border-line px-4 pb-3 pt-3 md:px-6 md:pb-4 md:pt-5">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <h1 className="text-lg font-semibold tracking-tight">Inventario</h1>
-            <p className="text-xs text-muted">El stock se deriva de movimientos; nunca se edita a mano.</p>
+            <p className="hidden text-xs text-muted md:block">El stock se deriva de movimientos; nunca se edita a mano.</p>
           </div>
           <div className="flex items-center gap-2">
             <Button variant="secondary" onClick={() => setLabelsModalOpen(true)}>
               <Barcode size={16} /> Etiquetas y códigos
             </Button>
-            <Button onClick={() => { setEditingProduct(null); setProductModalOpen(true); }}>
-              <Plus size={16} /> Nuevo producto
-            </Button>
+            {!phone && (
+              <Button onClick={newProduct}>
+                <Plus size={16} /> Nuevo producto
+              </Button>
+            )}
           </div>
         </div>
 
@@ -112,14 +123,19 @@ export function InventoryScreen({ products: initialProducts, reload }: { product
           </div>
         )}
 
-        <div className="mt-4 grid grid-cols-2 gap-2.5 lg:grid-cols-4">
-          <Stat label="Productos activos" value={totals.count} />
-          <Stat label="Valor a costo" value={totals.value} hint="costo × stock" />
-          <Stat label="Bajo mínimo" value={totals.low} tone={typeof totals.low === "number" && totals.low > 0 ? "warn" : undefined} />
-          <Stat label="En sobregiro" value={totals.oversold} tone={typeof totals.oversold === "number" && totals.oversold > 0 ? "danger" : undefined} />
+        <div className="mt-3 md:mt-4">
+          <StatRow
+            className="grid-cols-2 lg:grid-cols-4"
+            stats={[
+              { label: "Productos activos", value: totals.count },
+              { label: "Valor a costo", value: totals.value, hint: "costo × stock" },
+              { label: "Bajo mínimo", value: totals.low, tone: typeof totals.low === "number" && totals.low > 0 ? "warn" : undefined },
+              { label: "En sobregiro", value: totals.oversold, tone: typeof totals.oversold === "number" && totals.oversold > 0 ? "danger" : undefined },
+            ]}
+          />
         </div>
 
-        <div className="mt-4 flex flex-col gap-2 sm:flex-row sm:items-center">
+        <div className="mt-3 flex flex-col md:mt-4 gap-2 sm:flex-row sm:items-center">
           <div className="relative flex-1">
             <Search size={16} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted" />
             <Input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Buscar por nombre, código o categoría…" className="pl-9" />
@@ -141,7 +157,7 @@ export function InventoryScreen({ products: initialProducts, reload }: { product
         </div>
       </div>
 
-      <div ref={parentRef} className="flex-1 overflow-y-auto px-4 py-4 md:px-6">
+      <div ref={parentRef} className="flex-1 overflow-y-auto px-4 pb-24 pt-3 md:px-6 md:py-4">
         {filter === "conflictos" ? (
           <div className="space-y-3">
             {conflictsError ? (
@@ -181,7 +197,7 @@ export function InventoryScreen({ products: initialProducts, reload }: { product
             icon={<Boxes size={20} />}
             title="Sin productos que mostrar"
             hint={query ? "Ningún producto coincide con la búsqueda." : "Crea el primer producto para empezar a vender."}
-            action={!query ? <Button onClick={() => { setEditingProduct(null); setProductModalOpen(true); }}><Plus size={16} /> Nuevo producto</Button> : undefined}
+            action={!query && !phone ? <Button onClick={newProduct}><Plus size={16} /> Nuevo producto</Button> : undefined}
           />
         ) : (
           <div style={{ height: `${virtualizer.getTotalSize()}px`, width: "100%", position: "relative" }}>
@@ -192,6 +208,9 @@ export function InventoryScreen({ products: initialProducts, reload }: { product
               const oversold = product.stock_milli < 0;
               return (
                 <div key={product.id || vRow.key} data-index={vRow.index} ref={virtualizer.measureElement} style={{ position: "absolute", top: 0, left: 0, width: "100%", transform: `translateY(${vRow.start}px)`, paddingBottom: "8px" }}>
+                  {phone ? (
+                    <ProductRowPhone product={product} onOpen={setActionsProduct} />
+                  ) : (
                   <Card className="px-3 py-2.5">
                     <div className="flex items-center gap-3">
                       <div className="grid h-10 w-10 shrink-0 place-items-center rounded-xl border border-line bg-ink text-[11px] font-bold text-muted">
@@ -228,6 +247,7 @@ export function InventoryScreen({ products: initialProducts, reload }: { product
                       </div>
                     </div>
                   </Card>
+                  )}
                 </div>
               );
             })}
@@ -236,6 +256,13 @@ export function InventoryScreen({ products: initialProducts, reload }: { product
         {isFetchingNextPage && <div className="py-2 text-center text-xs text-muted"><Spinner /> Cargando más productos…</div>}
       </div>
 
+      <PhoneAction onClick={newProduct} icon={<Plus size={20} />}>Nuevo producto</PhoneAction>
+      <ProductActionsSheet
+        product={actionsProduct}
+        onClose={() => setActionsProduct(null)}
+        onStock={setStockProduct}
+        onEdit={(p) => { setEditingProduct(p); setProductModalOpen(true); }}
+      />
       <ProductModal open={productModalOpen} onClose={() => setProductModalOpen(false)} product={editingProduct} onSaved={() => void reload()} />
       <StockEntryModal open={Boolean(stockProduct)} onClose={() => setStockProduct(null)} product={stockProduct} onSaved={() => void reload()} />
       <ConflictResolutionModal open={Boolean(selectedConflictBarcode)} onClose={() => setSelectedConflictBarcode(null)} barcode={selectedConflictBarcode} onResolved={() => { loadConflicts(); void reload(); }} />

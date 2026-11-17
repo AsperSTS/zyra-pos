@@ -4,7 +4,9 @@ import { AlertCircle, Clock, Plus, Search } from "lucide-react";
 import { api, type OrderDetail } from "../../api";
 import type { Customer, Product } from "../../bindings";
 import { RowSkeletons } from "../../components/Skeleton";
-import { Button, Empty, Input, Stat, cn, useToast } from "../../components/ui";
+import { Button, Empty, Input, cn, useToast } from "../../components/ui";
+import { PhoneAction, StatRow } from "../../components/phone";
+import { usePhone } from "../../lib/usePhone";
 import { countLabel } from "../../lib/format";
 import { AddDepositModal } from "./AddDepositModal";
 import { CancelOrderModal } from "./CancelOrderModal";
@@ -69,28 +71,37 @@ export function OrdersScreen({
     { id: "cancelados", label: "Cancelados", tone: "bg-lime text-ink" },
   ];
 
+  const phone = usePhone();
+
   return (
-    <div className="flex h-full min-h-0 flex-col">
-      <div className="border-b border-line px-4 pb-4 pt-5 md:px-6">
+    <div className="relative flex h-full min-h-0 flex-col">
+      <div className="border-b border-line px-4 pb-3 pt-3 md:px-6 md:pb-4 md:pt-5">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <h1 className="text-xl font-bold tracking-tight">Pedidos y apartados</h1>
-            <p className="text-xs text-muted">Control de mercancía apartada y encargos especiales de clientes</p>
+            <p className="hidden text-xs text-muted md:block">Control de mercancía apartada y encargos especiales de clientes</p>
           </div>
-          <Button onClick={() => setShowNew(true)}>
-            <Plus size={16} /> Nuevo pedido
-          </Button>
+          {!phone && (
+            <Button onClick={() => setShowNew(true)}>
+              <Plus size={16} /> Nuevo pedido
+            </Button>
+          )}
         </div>
 
-        <div className="mt-4 grid grid-cols-2 gap-2.5 lg:grid-cols-4">
-          <Stat label="Apartados activos" value={stats.layaways} hint="Mercancía reservada" />
-          <Stat label="Encargos activos" value={stats.specials} hint="Artículos personalizados" />
-          <Stat label="Listos para entrega" value={stats.readyCount} tone="lime" />
-          <Stat
-            label="Por entregar hoy"
-            value={stats.dueToday}
-            tone={stats.dueToday > 0 ? "danger" : undefined}
-            hint={stats.dueToday > 0 ? "Atención prioritaria" : "Al corriente"}
+        <div className="mt-3 md:mt-4">
+          <StatRow
+            className="grid-cols-2 lg:grid-cols-4"
+            stats={[
+              { label: "Apartados activos", value: stats.layaways, hint: "Mercancía reservada" },
+              { label: "Encargos activos", value: stats.specials, hint: "Artículos personalizados" },
+              { label: "Listos para entrega", value: stats.readyCount, tone: "lime" },
+              {
+                label: "Por entregar hoy",
+                value: stats.dueToday,
+                tone: stats.dueToday > 0 ? "danger" : undefined,
+                hint: stats.dueToday > 0 ? "Atención prioritaria" : "Al corriente",
+              },
+            ]}
           />
         </div>
 
@@ -110,8 +121,8 @@ export function OrdersScreen({
           </button>
         )}
 
-        <div className="mt-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-          <div role="tablist" aria-label="Estado de los pedidos" className="flex flex-wrap items-center gap-1.5 overflow-x-auto pb-1 text-xs">
+        <div className="mt-3 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between md:mt-4">
+          <div role="tablist" aria-label="Estado de los pedidos" className="no-scrollbar flex items-center gap-1.5 overflow-x-auto pb-1 text-xs md:flex-wrap">
             {tabs.map((t) => (
               <button
                 key={t.id}
@@ -119,7 +130,7 @@ export function OrdersScreen({
                 aria-selected={tab === t.id}
                 onClick={() => setTab(t.id)}
                 className={cn(
-                  "min-h-10 rounded-lg px-3 font-medium transition-colors",
+                  "min-h-10 shrink-0 rounded-lg px-3 font-medium transition-colors",
                   tab === t.id ? t.tone : "bg-card text-muted hover:text-paper",
                 )}
               >
@@ -140,14 +151,14 @@ export function OrdersScreen({
         </div>
       </div>
 
-      <div className="flex-1 overflow-y-auto p-4 md:p-6">
+      <div className="flex-1 overflow-y-auto px-4 pb-24 pt-3 md:p-6">
         {ordersQuery.isPending ? (
           <RowSkeletons rows={5} />
         ) : filtered.length === 0 ? (
           <Empty
             icon={<Clock size={32} />}
             title="Sin pedidos registrados"
-            hint={query ? "No hay resultados para la búsqueda" : "Crea un apartado o encargo con el botón superior"}
+            hint={query ? "No hay resultados para la búsqueda" : "Crea un apartado o encargo con el botón Nuevo pedido"}
           />
         ) : (
           <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
@@ -167,6 +178,7 @@ export function OrdersScreen({
         )}
       </div>
 
+      <PhoneAction onClick={() => setShowNew(true)} icon={<Plus size={20} />}>Nuevo pedido</PhoneAction>
       <NewOrderModal
         open={showNew}
         onClose={() => setShowNew(false)}

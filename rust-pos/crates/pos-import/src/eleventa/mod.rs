@@ -6,6 +6,7 @@ pub mod changes;
 pub mod controls;
 pub mod convert;
 pub mod normalize;
+mod open_shifts;
 pub mod report;
 pub mod sales;
 pub mod source;

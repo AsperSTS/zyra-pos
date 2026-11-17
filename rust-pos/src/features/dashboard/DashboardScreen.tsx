@@ -3,12 +3,12 @@ import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { api } from "../../api";
 import type { DashboardData } from "../../bindings/DashboardData";
 import type { Insight } from "../../bindings/Insight";
-import type { Metric } from "../../bindings/Metric";
 import type { SeasonProfile } from "../../bindings/SeasonProfile";
-import { Badge, Card, Empty, Spinner, Stat, cn } from "../../components/ui";
-import { money, paymentLabel, periodBounds, severityLabel } from "../../lib/format";
+import { Badge, Card, Spinner, cn } from "../../components/ui";
+import { usePhone } from "../../lib/usePhone";
+import { periodBounds, severityLabel } from "../../lib/format";
 import { PeriodPicker } from "../../components/PeriodPicker";
-import { SeriesBars } from "./SeriesBars";
+import { Overview, Seasons, Section } from "./Overview";
 import { Skeleton, StatSkeletons } from "../../components/Skeleton";
 
 type Period = "hoy" | "semana" | "mes" | "anio";
@@ -21,22 +21,6 @@ const PERIODS: { id: Period; label: string; previous: string }[] = [
 ];
 
 const SEVERITY_TONE = { urgente: "danger", atencion: "warn", info: "info", bueno: "lime" } as const;
-
-/** Tendencia honesta: sin porcentaje cuando antes fue cero o el registro anterior está incompleto. */
-function trend(metric: Metric, previousLabel: string): string {
-  if (metric.changePct === null) return "Sin comparación disponible";
-  const sign = metric.changePct >= 0 ? "+" : "";
-  return `${sign}${metric.changePct.toFixed(0)}% vs ${previousLabel}`;
-}
-
-function Section({ title, children }: { title: string; children: React.ReactNode }) {
-  return (
-    <Card className="space-y-3 p-4">
-      <h2 className="text-sm font-semibold">{title}</h2>
-      {children}
-    </Card>
-  );
-}
 
 export function DashboardScreen() {
   const [period, setPeriod] = useState<Period>("hoy");
@@ -76,18 +60,9 @@ export function DashboardScreen() {
       : "el año anterior"
     : (PERIODS.find((p) => p.id === period)?.previous ?? "");
 
-  return (
-    <div className="flex h-full min-h-0 flex-col">
-      <div className="border-b border-line px-4 pb-4 pt-5 md:px-6">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <h1 className="text-lg font-semibold tracking-tight">Panel</h1>
-            <p className="flex items-center gap-1.5 text-xs text-muted">
-              Cómo va el negocio comparado con {label}.
-              {dashboard.isFetching && data && <Spinner className="h-3 w-3" />}
-            </p>
-          </div>
-          <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Periodo">
+  const phone = usePhone();
+  const periodControls = (
+    <>
             <PeriodPicker value={picked} onChange={setPicked} />
             {PERIODS.map((p) => (
               <button
@@ -98,7 +73,7 @@ export function DashboardScreen() {
                   setPeriod(p.id);
                 }}
                 className={cn(
-                  "min-h-10 rounded-lg border px-3 text-[13px] font-semibold transition-colors",
+                  "min-h-10 shrink-0 rounded-lg border px-3 text-[13px] font-semibold transition-colors",
                   !picked && period === p.id
                     ? "border-lime/40 bg-lime/10 text-lime"
                     : "border-line bg-card text-muted hover:text-paper",
@@ -107,11 +82,29 @@ export function DashboardScreen() {
                 {p.label}
               </button>
             ))}
+    </>
+  );
+
+  return (
+    <div className="flex h-full min-h-0 flex-col">
+      <div className="border-b border-line px-4 pb-3 pt-3 md:px-6 md:pb-4 md:pt-5">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h1 className="text-lg font-semibold tracking-tight">Panel</h1>
+            <p className="flex items-center gap-1.5 text-xs text-muted">
+              Cómo va el negocio comparado con {label}.
+              {dashboard.isFetching && data && <Spinner className="h-3 w-3" />}
+            </p>
           </div>
+          {!phone && (
+            <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Periodo">
+              {periodControls}
+            </div>
+          )}
         </div>
       </div>
 
-      <div className="flex-1 space-y-4 overflow-y-auto px-4 py-4 md:px-6">
+      <div className="flex-1 space-y-4 overflow-y-auto overflow-x-hidden px-4 py-4 md:px-6">
       {error && (
         <p role="alert" className="text-sm text-danger">
           No se pudo cargar el panel: {error}
@@ -133,62 +126,10 @@ export function DashboardScreen() {
               <Badge tone="warn">{a.title}</Badge> <span className="text-muted">{a.detail}</span>
             </Card>
           ))}
-          <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-            <Stat label="Ventas" value={money(data.revenue.value)} hint={trend(data.revenue, label)} />
-            <Stat label="Tickets" value={String(data.tickets.value)} hint={trend(data.tickets, label)} />
-            <Stat label="Ticket promedio" value={money(data.avgTicket.value)} hint={trend(data.avgTicket, label)} />
-            {data.profit && (
-              <Stat
-                label="Utilidad"
-                value={money(data.profit.value)}
-                hint={
-                  data.costCoveragePct !== null && data.costCoveragePct < 100
-                    ? `Costo conocido en ${data.costCoveragePct.toFixed(0)}% de las ventas`
-                    : trend(data.profit, label)
-                }
-              />
-            )}
+          {/* Al cambiar de periodo se queda lo anterior a la vista, atenuado, sin saltos. */}
+          <div className={cn("space-y-4", dashboard.isPlaceholderData && "opacity-60")}>
+            <Overview data={data} kind={shownPeriod} against={label} />
           </div>
-          {data.tickets.value === 0 && data.refundsCents === 0 ? (
-            <Empty title="Sin ventas en este periodo" hint="Cuando haya ventas aparecerán aquí." />
-          ) : (
-            <div className="grid gap-4 lg:grid-cols-2">
-              <Section title="Ventas">
-                <SeriesBars points={data.series} />
-                {data.busiestHour && <p className="text-xs text-muted">Hora más fuerte: {data.busiestHour}</p>}
-              </Section>
-              <Section title="Productos que más venden">
-                <ul className="space-y-2 text-sm">
-                  {data.topProducts.map((p) => (
-                    <li key={`${p.productId}-${p.name}`} className="flex justify-between gap-3">
-                      <span className="truncate">{p.name}</span>
-                      <span className="tabular-nums">{money(p.revenueCents)}</span>
-                    </li>
-                  ))}
-                </ul>
-              </Section>
-              <Section title="Categorías">
-                <ul className="space-y-2 text-sm">
-                  {data.categories.map((c) => (
-                    <li key={c.name} className="flex justify-between gap-3">
-                      <span>{c.name}</span>
-                      <span className="tabular-nums">{c.sharePct.toFixed(0)}%</span>
-                    </li>
-                  ))}
-                </ul>
-              </Section>
-              <Section title="Formas de pago">
-                <ul className="space-y-2 text-sm">
-                  {data.payments.map((p) => (
-                    <li key={p.method} className="flex justify-between gap-3">
-                      <span>{paymentLabel(p.method)}</span>
-                      <span className="tabular-nums">{money(p.totalCents)}</span>
-                    </li>
-                  ))}
-                </ul>
-              </Section>
-            </div>
-          )}
         </>
       )}
 
@@ -209,26 +150,13 @@ export function DashboardScreen() {
         </Section>
       )}
 
-      {seasons && seasons.completeMonths > 0 && (
-        <Section title="Temporadas">
-          <ul className="grid grid-cols-2 gap-2 text-sm sm:grid-cols-3">
-            {seasons.months.map((m) => (
-              <li key={m.month} className="flex justify-between gap-2">
-                <span>{m.name}</span>
-                <span className={cn("tabular-nums", m.kind === "fuerte" && "font-semibold text-paper", m.kind === "flojo" && "text-warn")}>
-                  {m.index === null ? "—" : `${m.index.toFixed(0)}${m.kind === "normal" ? "" : ` ${m.kind}`}`}
-                </span>
-              </li>
-            ))}
-          </ul>
-          {seasons.notes.map((n) => (
-            <p key={n} className="text-xs text-muted">
-              {n}
-            </p>
-          ))}
-        </Section>
-      )}
+      {seasons && seasons.completeMonths > 0 && <Seasons seasons={seasons} />}
       </div>
+      {phone && (
+        <div role="group" aria-label="Periodo" className="no-scrollbar flex items-center gap-1.5 overflow-x-auto border-t border-line bg-surface px-4 py-2">
+          {periodControls}
+        </div>
+      )}
     </div>
   );
 }
