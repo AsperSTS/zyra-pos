@@ -43,7 +43,7 @@ export function ConflictResolutionModal({
 
   const handleResolve = async () => {
     if (!selectedId) {
-      setError("Selecciona el producto que conservará el código.");
+      setError("Seleccione el producto que conservará el código.");
       return;
     }
     setResolving(true);
@@ -85,7 +85,7 @@ export function ConflictResolutionModal({
         )}
 
         <p className="text-xs text-muted">
-          Elige qué producto conservará este código de barras. Los demás productos usarán su código interno.
+          Elija qué producto conservará este código de barras. Los demás productos usarán su código interno.
         </p>
 
         <div className="space-y-2">
@@ -100,7 +100,7 @@ export function ConflictResolutionModal({
                 className={`w-full rounded-xl border p-3 text-left transition-colors ${
                   isSelected
                     ? "border-lime/50 bg-lime/10"
-                    : "border-line bg-card hover:border-line/80"
+                    : "border-control-line bg-surface hover:border-line/80"
                 }`}
               >
                 <div className="flex items-start justify-between">

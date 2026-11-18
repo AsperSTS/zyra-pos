@@ -22,4 +22,10 @@ describe("escalas de las gráficas", () => {
     expect(labelIndexes(5, 7)).toEqual([0, 1, 2, 3, 4]);
     expect(labelIndexes(31, 4)).toEqual([0, 10, 20, 30]);
   });
+
+  it("las etiquetas de los días del mes van a la misma distancia", () => {
+    // Días 1, 6, 11, 16, 21, 26 y 30: antes salían 1, 4, 6, 9, 12, 14…
+    expect(labelIndexes(30, 12)).toEqual([0, 5, 10, 15, 20, 25, 29]);
+    expect(labelIndexes(30, 5)).toEqual([0, 10, 20, 29]);
+  });
 });

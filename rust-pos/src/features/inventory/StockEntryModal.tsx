@@ -136,13 +136,13 @@ export function StockEntryModal({
         {/* Resumen Antes -> Después */}
         <div className="grid grid-cols-2 gap-2 rounded-xl border border-line bg-ink p-3 text-center">
           <div>
-            <div className="text-[10px] uppercase tracking-wider text-muted">Stock antes → después</div>
+            <div className="text-xs uppercase tracking-wider text-muted">Stock antes → después</div>
             <div className="mt-0.5 text-sm font-semibold tabular-nums">
               {qty(product.stock_milli)} → <span className="text-lime">{qty(stockAfter)}</span>
             </div>
           </div>
           <div>
-            <div className="text-[10px] uppercase tracking-wider text-muted">Precio de venta</div>
+            <div className="text-xs uppercase tracking-wider text-muted">Precio de venta</div>
             <div className="mt-0.5 text-sm font-semibold tabular-nums">
               {strategy === "KEEP" ? (
                 money(product.price_cents)

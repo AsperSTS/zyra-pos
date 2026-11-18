@@ -6,6 +6,7 @@ import { CustomerModal } from "./CustomerModal";
 import { PaymentModal } from "./PaymentModal";
 import { PaymentScheduleModal } from "./PaymentScheduleModal";
 import { Badge, Button, Card, Empty, Input, cn } from "../../components/ui";
+import { FilterChips, ScreenHeader } from "../../components/ScreenHeader";
 import { PhoneAction, StatRow } from "../../components/phone";
 import { usePhone } from "../../lib/usePhone";
 
@@ -58,58 +59,54 @@ export function CustomersScreen({
 
   return (
     <div className="relative flex h-full min-h-0 flex-col">
-      <div className="border-b border-line px-4 pb-3 pt-3 md:px-6 md:pb-4 md:pt-5">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <h1 className="text-lg font-semibold tracking-tight">Clientes y créditos</h1>
-            <p className="hidden text-xs text-muted md:block">Fiados, calendario de abonos y saldo a favor visible.</p>
-          </div>
-          {!phone && (
+      <ScreenHeader
+        title="Clientes y créditos"
+        subtitle="Fiados, calendario de abonos y saldo a favor visible."
+        actions={
+          !phone && (
             <Button onClick={() => setModalCustomer(null)}>
               <Plus size={16} /> Nuevo cliente
             </Button>
-          )}
-        </div>
+          )
+        }
+      >
+        {customers.length > 0 && (
+          <div className="mt-3 md:mt-4">
+            <StatRow
+              className="grid-cols-2 lg:grid-cols-3"
+              stats={[
+                { label: "Total por cobrar", value: money(stats.owed), tone: stats.owed > 0 ? "warn" : undefined, hint: `${stats.debtors} con deuda` },
+                { label: "Saldo a favor clientes", value: money(stats.inFavor), tone: stats.inFavor > 0 ? "lime" : undefined, hint: `${stats.favored} con saldo a favor` },
+                { label: "Total clientes", value: customers.length },
+              ]}
+            />
+          </div>
+        )}
 
-        <div className="mt-3 md:mt-4">
-          <StatRow
-            className="grid-cols-2 lg:grid-cols-3"
-            stats={[
-              { label: "Total por cobrar", value: money(stats.owed), tone: stats.owed > 0 ? "warn" : undefined, hint: `${stats.debtors} con deuda` },
-              { label: "Saldo a favor clientes", value: money(stats.inFavor), tone: stats.inFavor > 0 ? "lime" : undefined, hint: `${stats.favored} con saldo a favor` },
-              { label: "Total clientes", value: customers.length },
-            ]}
-          />
-        </div>
-
-        <div className="mt-3 flex flex-col md:mt-4 gap-2 sm:flex-row sm:items-center">
-          <div className="relative flex-1">
+        <div className="mt-3 flex flex-col gap-2 sm:flex-row sm:items-center md:mt-4">
+          <div className="relative flex-1 sm:max-w-md">
             <Search size={16} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted" />
             <Input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Buscar por nombre, teléfono o RFC…" className="pl-9" />
           </div>
-          <div className="flex gap-1.5">
-            {(["todos", "deuda", "favor"] as CustomerFilter[]).map((f) => (
-              <button
-                key={f}
-                onClick={() => setFilter(f)}
-                className={cn(
-                  "rounded-lg border px-2.5 py-2 text-[12px] font-semibold transition-colors",
-                  filter === f ? "border-lime/40 bg-lime/10 text-lime" : "border-line bg-card text-muted hover:text-paper"
-                )}
-              >
-                {f === "todos" ? "Todos" : f === "deuda" ? `Con deuda (${stats.debtors})` : `Saldo a favor (${stats.favored})`}
-              </button>
-            ))}
-          </div>
+          <FilterChips
+            label="Filtrar clientes"
+            value={filter}
+            onChange={setFilter}
+            items={[
+              { id: "todos", label: "Todos" },
+              { id: "deuda", label: `Con deuda (${stats.debtors})` },
+              { id: "favor", label: `Saldo a favor (${stats.favored})` },
+            ]}
+          />
         </div>
-      </div>
+      </ScreenHeader>
 
       <div className="flex-1 overflow-y-auto px-4 pb-24 pt-3 md:px-6 md:py-4">
         {filtered.length === 0 ? (
           <Empty
             icon={<UserRound size={20} />}
             title="Sin clientes"
-            hint={query ? "Ningún cliente coincide con la búsqueda." : "Registra tu primer cliente para vender fiado y registrar abonos."}
+            hint={query ? "Ningún cliente coincide con la búsqueda." : "Registre el primer cliente para vender fiado y registrar abonos."}
             action={!query && !phone ? <Button onClick={() => setModalCustomer(null)}><Plus size={16} /> Nuevo cliente</Button> : undefined}
           />
         ) : (
@@ -130,15 +127,15 @@ export function CustomersScreen({
                         {hasFavor && <Badge tone="lime">Saldo a favor {money(Math.abs(c.balance_cents))}</Badge>}
                         {c.tax_id && <Badge>RFC: {c.tax_id}</Badge>}
                       </div>
-                      <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-muted">
+                      <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted">
                         {c.phone && <span className="inline-flex items-center gap-1"><Phone size={11} /> {c.phone}</span>}
                         {c.last_sale && <span>Última compra {dateTime(c.last_sale)}</span>}
                         {c.note && <span className="truncate italic">{c.note}</span>}
                       </div>
                     </div>
                     <div className="text-right">
-                      <div className="text-[10px] uppercase tracking-wider text-muted">Estado</div>
-                      <div className={cn("text-base font-bold tabular-nums", owes ? "text-warn" : hasFavor ? "text-lime" : "text-muted")}>
+                      <div className="text-xs uppercase tracking-wider text-muted">Estado</div>
+                      <div className={cn("text-base font-bold tabular-nums", owes ? "text-warn" : hasFavor ? "text-good" : "text-muted")}>
                         {owes ? money(c.balance_cents) : hasFavor ? `+${money(Math.abs(c.balance_cents))}` : "$0.00"}
                       </div>
                     </div>

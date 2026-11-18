@@ -18,8 +18,8 @@ const base: PromotionDraft = {
 // R71: las promociones se validan antes de guardarse y los precios viajan en centavos
 describe("asistente de promociones", () => {
   it("exige producto y, en precio de cliente, también cliente", () => {
-    expect(stepProblem(2, { ...base, selectedProductIds: [] })).toBe("Selecciona al menos un producto.");
-    expect(stepProblem(2, { ...base, promoType: "precio_cliente" })).toBe("Selecciona un cliente para esta promoción.");
+    expect(stepProblem(2, { ...base, selectedProductIds: [] })).toBe("Seleccione al menos un producto.");
+    expect(stepProblem(2, { ...base, promoType: "precio_cliente" })).toBe("Seleccione un cliente para esta promoción.");
     expect(stepProblem(2, base)).toBeNull();
   });
 

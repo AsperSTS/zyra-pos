@@ -53,11 +53,11 @@ export function CombinedCashModal({ open, onClose }: CombinedCashModalProps) {
           <>
             <div className="grid grid-cols-2 gap-2 rounded-xl border border-line bg-ink p-3 text-center">
               <div>
-                <div className="text-[10px] uppercase text-muted">Cajas activas</div>
+                <div className="text-xs uppercase text-muted">Cajas activas</div>
                 <div className="text-xl font-bold text-lime">{data.open_boxes_count}</div>
               </div>
               <div>
-                <div className="text-[10px] uppercase text-muted">Total efectivo global</div>
+                <div className="text-xs uppercase text-muted">Total efectivo global</div>
                 <div className="text-xl font-bold text-paper tabular-nums">
                   {money(data.total_expected_cents)}
                 </div>
@@ -78,7 +78,7 @@ export function CombinedCashModal({ open, onClose }: CombinedCashModalProps) {
                         </div>
                         <div>
                           <div className="text-xs font-bold">{devId}</div>
-                          <div className="text-[10px] text-muted">
+                          <div className="text-xs text-muted">
                             Abrió: {box.opened_at ? dateTime(box.opened_at) : "En turno"}
                           </div>
                         </div>
@@ -87,7 +87,7 @@ export function CombinedCashModal({ open, onClose }: CombinedCashModalProps) {
                         <div className="text-sm font-bold text-lime tabular-nums">
                           {money(box.expected_cents || 0)}
                         </div>
-                        <div className="text-[10px] text-muted">
+                        <div className="text-xs text-muted">
                           Fondo: {money(box.opening_cents || 0)}
                         </div>
                       </div>

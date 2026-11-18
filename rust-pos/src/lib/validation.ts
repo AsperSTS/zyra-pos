@@ -12,7 +12,7 @@ export function validatePin(pin: string): { valid: boolean; error?: string } {
     return { valid: false, error: "El PIN debe tener exactamente 4 números." };
   }
   if (WEAK_PINS.includes(trimmed)) {
-    return { valid: false, error: "Ese PIN es demasiado obvio. Elige uno que no sea fácil de adivinar." };
+    return { valid: false, error: "Ese PIN es demasiado obvio. Elija uno que no sea fácil de adivinar." };
   }
   return { valid: true };
 }

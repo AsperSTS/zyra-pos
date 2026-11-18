@@ -31,8 +31,8 @@ const text = (message: string) => z.string().trim().min(1, message);
 const filled = (message: string) => z.string().refine((s) => s.trim() !== "", message);
 
 const productShape = z.object({
-  name: text("Escribe el nombre del producto."),
-  priceCents: positive("Escribe un precio mayor que cero."),
+  name: text("Escriba el nombre del producto."),
+  priceCents: positive("Escriba un precio mayor que cero."),
   costCents: notNegative("El costo unitario no puede ser negativo.").nullish(),
   stockMinMilli: notNegative("El stock mínimo no puede ser negativo.").optional(),
   initialStockMilli: notNegative("El stock inicial no puede ser negativo.").optional(),
@@ -42,7 +42,7 @@ export type ProductFormInput = z.input<typeof productShape>;
 export const productSchema = form(productShape);
 
 const customerShape = z.object({
-  name: text("Escribe el nombre del cliente."),
+  name: text("Escriba el nombre del cliente."),
   phone: z.string().optional(),
   taxId: z.string().nullish(),
   taxZip: z
@@ -87,7 +87,7 @@ export const stockReceiveSchema = form(stockReceiveShape);
 
 const paymentShape = z.object({
   customerId: filled("Seleccione un cliente."),
-  amountCents: positive("Escribe un monto mayor que cero."),
+  amountCents: positive("Escriba un monto mayor que cero."),
   method: filled("Seleccione un método de pago."),
 });
 export type PaymentFormInput = z.input<typeof paymentShape>;
@@ -110,9 +110,9 @@ export const setupSchema = form(setupShape);
 // ── Respaldo en Google Drive (T7.5) ─────────────────────────────────────
 
 const driveConfigShape = z.object({
-  clientId: z.string().trim().min(10, "Pega el ID de cliente de Google completo."),
-  clientSecret: text("Pega el secreto de cliente de Google."),
-  frequency: z.enum(["daily", "weekly", "monthly"], { error: "Elige la frecuencia del respaldo." }),
+  clientId: z.string().trim().min(10, "Pegue el ID de cliente de Google completo."),
+  clientSecret: text("Pegue el secreto de cliente de Google."),
+  frequency: z.enum(["daily", "weekly", "monthly"], { error: "Elija la frecuencia del respaldo." }),
   enabled: z.boolean(),
 });
 export type DriveConfigFormInput = z.input<typeof driveConfigShape>;
@@ -124,7 +124,7 @@ const REQUIRED_COLUMNS = { catalog: ["name", "price"], customers: ["name"] } as 
 
 const importTableShape = z
   .object({
-    fileName: z.string().regex(/\.(csv|txt|tsv|xlsx)$/i, "Usa un archivo .csv o .xlsx."),
+    fileName: z.string().regex(/\.(csv|txt|tsv|xlsx)$/i, "Use un archivo .csv o .xlsx."),
     fileBase64: z.string().min(1, "El archivo está vacío."),
     kind: z.enum(["catalog", "customers"]),
     mapping: z.record(z.string(), z.number().int().min(0)).optional(),

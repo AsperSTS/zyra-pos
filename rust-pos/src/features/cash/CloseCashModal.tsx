@@ -84,7 +84,7 @@ export function CloseCashModal({
             className={`flex-1 rounded-xl border p-2.5 text-xs font-semibold transition-colors ${
               !skipCount
                 ? "border-lime/40 bg-lime/10 text-lime"
-                : "border-line bg-card text-muted hover:text-paper"
+                : "border-control-line bg-surface text-muted hover:text-paper"
             }`}
           >
             Con conteo (Corte a ciegas)
@@ -95,7 +95,7 @@ export function CloseCashModal({
             className={`flex-1 rounded-xl border p-2.5 text-xs font-semibold transition-colors ${
               skipCount
                 ? "border-lime/40 bg-lime/10 text-lime"
-                : "border-line bg-card text-muted hover:text-paper"
+                : "border-control-line bg-surface text-muted hover:text-paper"
             }`}
           >
             Cerrar sin conteo
@@ -138,7 +138,7 @@ export function CloseCashModal({
               {revealed && difference != null && (
                 <div className="mt-2 flex items-center justify-between border-t border-line/60 pt-2 font-semibold">
                   <span>Diferencia:</span>
-                  <span className={difference === 0 ? "text-lime" : difference > 0 ? "text-lime" : "text-danger"}>
+                  <span className={difference < 0 ? "text-danger" : "text-good"}>
                     {difference > 0 ? `+${money(difference)}` : money(difference)}
                   </span>
                 </div>

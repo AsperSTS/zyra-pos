@@ -118,3 +118,23 @@ describe("Reportes: periodo, tickets y detalle", () => {
     expect(await screen.findByText("$300.00")).not.toBeNull();
   });
 });
+
+describe("Reportes: periodo sin ventas", () => {
+  beforeEach(() => vi.mocked(invoke).mockReset());
+  afterEach(cleanup);
+
+  it("con historia anterior ofrece ir al último mes con ventas y lo abre", async () => {
+    const user = userEvent.setup();
+    const vacio = { ...informe, tickets: 0, total_cents: 0, profit_cents: 0, expenses_cents: 0, net_cents: 0, average_ticket_cents: 0, top_products: [], by_method: [], by_day: [] };
+    abrir({
+      sales_months: () => [{ month: "2026-03", tickets: 40 }, { month: "2026-04", tickets: 17 }],
+      // Hoy (un día) no tiene ventas; un mes completo sí.
+      report: (a) => ((a.to as number) - (a.from as number) > 20 * 86_400_000 ? informe : vacio),
+    });
+    // Hoy no hay ventas: en lugar de tarjetas en cero se ofrece el último mes con ventas.
+    const boton = await screen.findByRole("button", { name: "Ver el último mes con ventas" });
+    expect(screen.queryByText("Utilidad neta")).toBeNull();
+    await user.click(boton);
+    await waitFor(() => expect(calls.some((c) => c.cmd === "report" && new Date(c.args.from as number).getMonth() === 3)).toBe(true));
+  });
+});

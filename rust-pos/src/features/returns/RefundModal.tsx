@@ -165,7 +165,7 @@ export function RefundModal({ open, saleId, onClose, onSaved }: RefundModalProps
                     <div className="mt-1 flex items-center justify-between text-muted">
                       <span>Disponible para devolver: {qty(item.available_qty_milli)}</span>
                       <div className="flex items-center gap-2">
-                        <label htmlFor={`devolver-${item.id}`} className="text-[11px]">Devolver:</label>
+                        <label htmlFor={`devolver-${item.id}`} className="text-xs">Devolver:</label>
                         <Input
                           id={`devolver-${item.id}`}
                           aria-label={`Devolver ${item.name}`}
@@ -184,7 +184,7 @@ export function RefundModal({ open, saleId, onClose, onSaved }: RefundModalProps
                       </div>
                     </div>
                     {currentQty > 0 && (
-                      <div className="mt-2 flex items-center justify-between border-t border-line/60 pt-2 text-[11px]">
+                      <div className="mt-2 flex items-center justify-between border-t border-line/60 pt-2 text-xs">
                         <label className="flex items-center gap-1.5 cursor-pointer">
                           <input
                             type="checkbox"

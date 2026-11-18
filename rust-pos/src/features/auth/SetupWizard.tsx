@@ -73,7 +73,7 @@ export function SetupWizard() {
     }
     setSubmitting(true);
     setErrors({});
-    setProgress(fromEleventa ? "Preparando tu negocio…" : "Creando tu negocio…");
+    setProgress(fromEleventa ? "Preparando el negocio…" : "Creando el negocio…");
     try {
       await completeSetup(
         {
@@ -133,7 +133,7 @@ export function SetupWizard() {
               "flex items-center gap-3 rounded-xl border p-3 text-left transition-colors sm:flex-col sm:items-start sm:gap-2 sm:p-3.5",
               choice === "zero"
                 ? "border-lime/50 bg-lime/10"
-                : "border-line bg-card text-muted hover:border-line hover:text-paper",
+                : "border-control-line bg-surface text-muted hover:border-line hover:text-paper",
             )}
           >
             <div className={cn("grid h-7 w-7 shrink-0 place-items-center rounded-lg", choice === "zero" ? "bg-lime text-ink" : "bg-surface text-muted")}>
@@ -141,7 +141,7 @@ export function SetupWizard() {
             </div>
             <div>
               <div className="text-xs font-bold text-paper">Empezar de cero</div>
-              <div className="mt-0.5 text-[11px] text-muted">Nuevo negocio o catálogo limpio</div>
+              <div className="mt-0.5 text-xs text-muted">Nuevo negocio o catálogo limpio</div>
             </div>
           </button>
 
@@ -153,7 +153,7 @@ export function SetupWizard() {
               "flex items-center gap-3 rounded-xl border p-3 text-left transition-colors sm:flex-col sm:items-start sm:gap-2 sm:p-3.5",
               choice === "eleventa"
                 ? "border-lime/50 bg-lime/10"
-                : "border-line bg-card text-muted hover:border-line hover:text-paper",
+                : "border-control-line bg-surface text-muted hover:border-line hover:text-paper",
             )}
           >
             <div className={cn("grid h-7 w-7 shrink-0 place-items-center rounded-lg", choice === "eleventa" ? "bg-lime text-ink" : "bg-surface text-muted")}>
@@ -161,7 +161,7 @@ export function SetupWizard() {
             </div>
             <div>
               <div className="text-xs font-bold text-paper">Traer datos de Eleventa</div>
-              <div className="mt-0.5 text-[11px] text-muted">Importar catálogo, ventas y cortes</div>
+              <div className="mt-0.5 text-xs text-muted">Importar catálogo, ventas y cortes</div>
             </div>
           </button>
 
@@ -173,7 +173,7 @@ export function SetupWizard() {
               "flex items-center gap-3 rounded-xl border p-3 text-left transition-colors sm:flex-col sm:items-start sm:gap-2 sm:p-3.5",
               choice === "join"
                 ? "border-lime/50 bg-lime/10"
-                : "border-line bg-card text-muted hover:border-line hover:text-paper",
+                : "border-control-line bg-surface text-muted hover:border-line hover:text-paper",
             )}
           >
             <div className={cn("grid h-7 w-7 shrink-0 place-items-center rounded-lg", choice === "join" ? "bg-lime text-ink" : "bg-surface text-muted")}>
@@ -181,7 +181,7 @@ export function SetupWizard() {
             </div>
             <div>
               <div className="text-xs font-bold text-paper">Unirme a una tienda</div>
-              <div className="mt-0.5 text-[11px] text-muted">Otro equipo ya usa Zyra</div>
+              <div className="mt-0.5 text-xs text-muted">Otro equipo ya usa Zyra</div>
             </div>
           </button>
         </div>
@@ -213,7 +213,7 @@ export function SetupWizard() {
                 >
                   Examinar archivo…
                 </label>
-                <span className="truncate text-[11px] text-paper">
+                <span className="truncate text-xs text-paper">
                   {eleventaFile ?? "Ningún archivo seleccionado"}
                 </span>
               </div>

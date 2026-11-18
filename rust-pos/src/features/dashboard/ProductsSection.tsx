@@ -18,13 +18,13 @@ export function ProductsSection({ range }: { range: [number, number] }) {
         <>
           {p.costCoveragePct !== null && p.costCoveragePct < 100 && (
             <Notice tone="warn" lead={`Costo registrado en ${p.costCoveragePct.toFixed(0)}% de las ventas.`}>
-              Los productos sin costo no aparecen porque no es posible medir su ganancia.
+              Los productos sin costo no aparecen.
             </Notice>
           )}
           <div className="grid gap-4 lg:grid-cols-2 lg:items-start">
             <Section
               title="Los que más dejaron"
-              note="Ordenados por ganancia: venta menos costo."
+              note="Ganancia: venta menos costo"
               help={<p>Un producto puede venderse mucho y dejar poco. Se listan los quince con mayor ganancia, con su margen.</p>}
             >
               <RankedBars
@@ -38,7 +38,7 @@ export function ProductsSection({ range }: { range: [number, number] }) {
                 }))}
               />
             </Section>
-            <Section title="Tipos de producto" note="Ganancia por categoría.">
+            <Section title="Tipos de producto" note="Ganancia por categoría">
               <RankedBars
                 empty="Sin categorías con costo registrado."
                 rows={p.categories.map((c) => ({
@@ -54,7 +54,7 @@ export function ProductsSection({ range }: { range: [number, number] }) {
           <div className="grid gap-4 lg:grid-cols-2 lg:items-start">
             <Section
               title="Los que más se repiten"
-              note="Número de ventas en que aparece cada producto."
+              note="Ventas en que aparece cada producto"
               help={<p>Son los productos de compra más frecuente. «Cada N días» indica la frecuencia promedio de venta dentro del periodo.</p>}
             >
               <RankedBars
@@ -70,7 +70,7 @@ export function ProductsSection({ range }: { range: [number, number] }) {
             </Section>
             <Section
               title="Lo que se compra junto"
-              note="Productos que van en el mismo ticket."
+              note="Parejas en el mismo ticket"
               help={<p>Cuando dos productos se compran juntos con frecuencia, conviene exhibirlos cerca u ofrecerlos en conjunto. El porcentaje se calcula sobre las ventas del producto menos vendido de la pareja.</p>}
             >
               <RankedBars
@@ -80,7 +80,7 @@ export function ProductsSection({ range }: { range: [number, number] }) {
                   name: `${x.first} + ${x.second}`,
                   value: x.together,
                   figure: countLabel(x.together, "vez", "veces"),
-                  detail: `${x.shareOfRarerPct.toFixed(0)}% de las ventas del menos vendido`,
+                  detail: `En ${x.shareOfRarerPct.toFixed(0)}% de las ventas del menos vendido`,
                 }))}
               />
             </Section>

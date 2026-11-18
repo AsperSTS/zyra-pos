@@ -218,7 +218,7 @@ export function ProductModal({ open, onClose, product, onSaved }: ProductModalPr
                 <button
                   type="button"
                   onClick={() => void handleAssignEan13()}
-                  className="mt-1 text-[11px] text-lime hover:underline font-medium cursor-pointer"
+                  className="mt-1 text-xs text-lime hover:underline font-medium cursor-pointer"
                 >
                   Asignar EAN-13 interno
                 </button>
@@ -237,7 +237,7 @@ export function ProductModal({ open, onClose, product, onSaved }: ProductModalPr
               </Button>
             </div>
             {altCodeNote && (
-              <p role="status" className="mt-1.5 text-[11px] text-warn">
+              <p role="status" className="mt-1.5 text-xs text-warn">
                 {altCodeNote}
               </p>
             )}

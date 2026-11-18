@@ -81,7 +81,7 @@ describe("Promociones: el asistente de nueva promoción", () => {
     // Paso 2: sin producto no avanza y lo dice.
     expect(screen.getByText("Paso 2 de 4: Productos y alcance")).not.toBeNull();
     await user.click(screen.getByRole("button", { name: "Siguiente" }));
-    expect(await screen.findByText("Selecciona al menos un producto.")).not.toBeNull();
+    expect(await screen.findByText("Seleccione al menos un producto.")).not.toBeNull();
     expect(screen.getByText("Paso 2 de 4: Productos y alcance")).not.toBeNull();
 
     // La búsqueda ignora acentos: "pinata" encuentra "PIÑATA GRANDE".
@@ -125,7 +125,7 @@ describe("Promociones: el asistente de nueva promoción", () => {
 
     // Sin precio no avanza; con "1,234.50" queda en 123450 centavos.
     await user.click(screen.getByRole("button", { name: "Siguiente" }));
-    expect(await screen.findByText("Ingresa un precio de mayoreo válido.")).not.toBeNull();
+    expect(await screen.findByText("Ingrese un precio de mayoreo válido.")).not.toBeNull();
     await user.type(screen.getByLabelText("Precio unitario de mayoreo ($)"), "1,234.50");
     await user.click(screen.getByRole("button", { name: "Siguiente" }));
     await user.click(screen.getByRole("button", { name: /Confirmar y guardar/ }));
@@ -197,6 +197,6 @@ describe("Pedidos: lista, pestañas y acciones", () => {
     nucleo({ list_orders: () => [] });
     abrir();
     const vacio = await screen.findByText("Sin pedidos registrados");
-    expect(within(vacio.parentElement as HTMLElement).getByText(/Crea un apartado o encargo/)).not.toBeNull();
+    expect(within(vacio.parentElement as HTMLElement).getByText(/Cree un apartado o encargo/)).not.toBeNull();
   });
 });

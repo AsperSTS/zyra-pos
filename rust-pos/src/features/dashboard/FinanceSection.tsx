@@ -13,10 +13,10 @@ function Cascade({ f }: { f: FinanceAnalysis }) {
   return (
     <Section
       title="De la venta al resultado"
-      note="A las ventas se restan el costo de la mercancía y los gastos de la tienda."
+      note="Ventas, menos costo y gastos"
       help={
         <>
-          <p>Todas las barras usan la misma escala. Las rojas indican lo que se resta; las verdes, lo que permanece.</p>
+          <p>Todas las barras usan la misma escala. Verde: lo que queda. Gris: lo que se resta. Gris claro: lo vendido sin costo registrado. Rojo: pérdida.</p>
           <p>Solo se resta el costo de los productos que lo tienen registrado. Las ventas sin costo registrado se muestran aparte: no representan ganancia ni pérdida, sino una parte sin medir.</p>
         </>
       }
@@ -26,7 +26,7 @@ function Cascade({ f }: { f: FinanceAnalysis }) {
         steps={[
           { label: "Ventas netas", value: w.netSalesCents, kind: "total", note: w.refundsCents > 0 ? `Descontadas las devoluciones (${money(w.refundsCents)})` : undefined },
           ...(w.unknownCostSalesCents > 0
-            ? [{ label: "Sin costo registrado", value: w.unknownCostSalesCents, kind: "down" as const, note: "Ganancia no medible" }]
+            ? [{ label: "Sin costo registrado", value: w.unknownCostSalesCents, kind: "unknown" as const, note: "Ganancia no medible" }]
             : []),
           { label: "Costo de la mercancía", value: w.costCents, kind: "down", note: "Solo productos con costo registrado" },
           { label: "Utilidad", value: w.profitCents, kind: "total" },
@@ -41,11 +41,9 @@ function Cascade({ f }: { f: FinanceAnalysis }) {
 function Breakeven({ f }: { f: FinanceAnalysis }) {
   if (f.breakevenCents === null || f.monthlyExpensesCents === 0) {
     return (
-      <Section title="Punto de equilibrio" note="Venta mensual necesaria para cubrir los gastos.">
-        <p className="text-sm text-muted">
-          {f.monthlyExpensesCents === 0
-            ? "No hay gastos registrados en este periodo. Registre los gastos de la tienda (renta, luz, sueldos) en Caja para calcular la venta necesaria."
-            : "Se requiere un margen conocido para calcularlo."}
+      <Section title="Punto de equilibrio" note="Venta mensual que cubre los gastos">
+        <p className="text-[13px] text-muted">
+          {f.monthlyExpensesCents === 0 ? "No hay gastos registrados en este periodo. Regístrelos en Caja para calcularlo." : "Se requiere un margen conocido para calcularlo."}
         </p>
       </Section>
     );
@@ -54,14 +52,15 @@ function Breakeven({ f }: { f: FinanceAnalysis }) {
   return (
     <Section
       title="Punto de equilibrio"
-      note="Venta mensual necesaria para cubrir los gastos con el margen actual."
+      note="Venta mensual que cubre los gastos"
       help={<p>Se divide el gasto mensual entre el margen. Con ventas menores a esa cifra, los gastos superan la utilidad.</p>}
     >
       <RankedBars
         empty=""
         rows={[
-          { key: "now", name: "Venta mensual promedio", value: f.monthlySalesCents, figure: money(f.monthlySalesCents) },
-          { key: "eq", name: "Venta mensual necesaria", value: f.breakevenCents, figure: money(f.breakevenCents), detail: `Gastos: ${money(f.monthlyExpensesCents)} al mes` },
+          // Lo que se vende en verde si alcanza y en rojo si no; lo necesario es la referencia (gris).
+          { key: "now", name: "Venta mensual promedio", value: f.monthlySalesCents, figure: money(f.monthlySalesCents), tone: enough ? "good" : "bad" },
+          { key: "eq", name: "Venta mensual necesaria", value: f.breakevenCents, figure: money(f.breakevenCents), detail: `Gastos: ${money(f.monthlyExpensesCents)} al mes`, tone: "neutral" },
         ]}
       />
       <p className="mt-3 text-[13px]">
@@ -87,14 +86,15 @@ export function FinanceSection({ range }: { range: [number, number] }) {
           <>
             {coverage !== null && coverage < 100 && (
               <Notice tone="warn" lead={`Costo registrado en ${coverage.toFixed(0)}% de las ventas.`}>
-                La utilidad mostrada corresponde solo a esa parte. Registre el costo de más productos para obtener cifras completas.
+                La utilidad cubre solo esa parte.
               </Notice>
             )}
             <Cascade f={f} />
             <div className="grid gap-4 lg:grid-cols-2 lg:items-start">
               <Breakeven f={f} />
-              <Section title="Gastos de la tienda" note="Distribución de los gastos por categoría.">
+              <Section title="Gastos de la tienda" note="Por categoría">
                 <RankedBars
+                  tone="neutral"
                   empty="Sin gastos registrados en este periodo."
                   rows={f.expenses.map((e) => ({ key: e.category, name: e.category, value: e.cents, figure: money(e.cents) }))}
                 />
@@ -102,7 +102,7 @@ export function FinanceSection({ range }: { range: [number, number] }) {
             </div>
             <Section
               title="Faltantes al cerrar caja"
-              note="Faltante acumulado por mes en los cierres con conteo."
+              note="Por mes, en los cierres con conteo"
               help={
                 <p>
                   Solo se incluyen los cierres con conteo. Un cierre sin conteo no permite medir faltantes, y el historial importado de Eleventa no incluye los suyos.

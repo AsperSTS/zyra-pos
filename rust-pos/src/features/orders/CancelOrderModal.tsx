@@ -84,7 +84,7 @@ export function CancelOrderModal({
                 className={`flex items-start gap-3 rounded-xl border p-3 cursor-pointer transition-colors ${
                   refundCash
                     ? "border-lime bg-lime/5 text-paper"
-                    : "border-line bg-card text-muted hover:border-line-soft"
+                    : "border-control-line bg-surface text-muted hover:border-line-soft"
                 }`}
               >
                 <input
@@ -108,7 +108,7 @@ export function CancelOrderModal({
                 className={`flex items-start gap-3 rounded-xl border p-3 cursor-pointer transition-colors ${
                   !refundCash
                     ? "border-lime bg-lime/5 text-paper"
-                    : "border-line bg-card text-muted hover:border-line-soft"
+                    : "border-control-line bg-surface text-muted hover:border-line-soft"
                 }`}
               >
                 <input

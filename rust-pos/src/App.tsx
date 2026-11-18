@@ -15,7 +15,7 @@ import {
 } from "lucide-react";
 import { api } from "./api";
 import type { Bootstrap } from "./bindings";
-import { ToastProvider, Badge, Button, Spinner, cn } from "./components/ui";
+import { ToastProvider, Button, Spinner, cn } from "./components/ui";
 import { ActivityToasts } from "./components/Activity";
 import { MobileNav } from "./components/MobileNav";
 import { moneyShort, roleLabel } from "./lib/format";
@@ -46,7 +46,7 @@ type Tab = "panel" | "vender" | "inventario" | "pedidos" | "promociones" | "clie
 const NAV: { id: Tab; label: string; short: string; icon: typeof ShoppingCart; needs: string }[] = [
   { id: "panel", label: "Panel", short: "Panel", icon: LayoutDashboard, needs: "vender" },
   { id: "vender", label: "Vender", short: "Vender", icon: ShoppingCart, needs: "vender" },
-  { id: "inventario", label: "Inventario", short: "Stock", icon: Package, needs: "alta_rapida_producto" },
+  { id: "inventario", label: "Inventario", short: "Inventario", icon: Package, needs: "alta_rapida_producto" },
   { id: "pedidos", label: "Pedidos", short: "Pedidos", icon: ClipboardList, needs: "vender" },
   { id: "promociones", label: "Promociones", short: "Promos", icon: Tag, needs: "cambiar_precio" },
   { id: "clientes", label: "Clientes", short: "Clientes", icon: Users, needs: "vender" },
@@ -229,14 +229,15 @@ export default function App() {
       <StepUpHost />
       <div className="flex h-full bg-ink text-paper">
         {/* Navegación de escritorio */}
-        <aside className="hidden w-[220px] shrink-0 flex-col border-r border-line bg-surface md:flex">
+        {/* Barra lateral oscura en ambos temas (marca): texto claro y el lima como acento. */}
+        <aside className="hidden w-[220px] shrink-0 flex-col bg-rail text-white md:flex">
           <div className="flex items-center gap-2.5 px-5 py-5">
-            <div className="grid h-9 w-9 place-items-center rounded-xl bg-lime text-ink">
+            <div className="grid h-9 w-9 place-items-center rounded-xl bg-accent text-rail">
               <ShoppingCart size={17} strokeWidth={2.5} />
             </div>
             <div>
               <div className="text-sm font-bold tracking-[0.14em]">ZYRA</div>
-              <div className="text-[10px] uppercase tracking-wider text-muted">
+              <div className="text-xs uppercase tracking-wider text-rail-text">
                 Punto de venta
               </div>
             </div>
@@ -249,23 +250,21 @@ export default function App() {
                 onClick={() => setTab(id)}
                 className={cn(
                   "flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-[13px] font-semibold transition-colors",
-                  tab === id
-                    ? "bg-lime/10 text-lime"
-                    : "text-muted hover:bg-card hover:text-paper",
+                  tab === id ? "bg-white/10 text-white" : "text-rail-text hover:bg-white/5 hover:text-white",
                 )}
               >
-                <Icon size={17} />
+                <Icon size={17} className={tab === id ? "text-accent" : undefined} />
                 {label}
                 {id === "caja" && (
                   <span
                     className={cn(
                       "ml-auto h-1.5 w-1.5 rounded-full",
-                      cashOpen ? "bg-lime" : "bg-muted/40",
+                      cashOpen ? "bg-accent" : "bg-white/25",
                     )}
                   />
                 )}
                 {id === "clientes" && debt > 0 && (
-                  <span className="ml-auto text-[10px] tabular-nums text-warn" title="Total fiado por cobrar">
+                  <span className="ml-auto text-xs tabular-nums text-amber-300" title="Total fiado por cobrar">
                     {moneyShort(debt)}
                   </span>
                 )}
@@ -273,32 +272,34 @@ export default function App() {
             ))}
           </nav>
 
-          <div className="border-t border-line px-4 py-3.5">
+          <div className="border-t border-rail-line px-4 py-3.5">
             <div className="flex items-center justify-between">
               <div className="min-w-0 flex-1">
-                <div className="truncate text-xs font-semibold text-paper">
+                <div className="truncate text-xs font-semibold text-white">
                   {user.name}
                 </div>
-                <div className="text-[10px] text-muted">
+                <div className="text-xs text-rail-text">
                   {roleLabel(user.role)} · {data.device.name}
                 </div>
               </div>
               <button
                 onClick={() => void logout()}
                 title="Cerrar sesión"
-                className="grid h-8 w-8 shrink-0 place-items-center rounded-lg text-muted hover:bg-card hover:text-danger"
+                className="grid h-8 w-8 shrink-0 place-items-center rounded-lg text-rail-text hover:bg-white/5 hover:text-white"
               >
                 <LogOut size={15} />
               </button>
             </div>
-            <div className="mt-2 flex items-center justify-between">
-              <span className="text-[10px] text-muted font-mono">
-                Equipo {data.device.short_code}
-              </span>
-              <Badge tone={cashOpen ? "lime" : "muted"}>
-                {cashOpen ? "caja abierta" : "caja cerrada"}
-              </Badge>
-            </div>
+            <button
+              type="button"
+              onClick={() => setTab("caja")}
+              title="Ir a Caja"
+              className="mt-2 flex w-full items-center gap-2 rounded-lg px-1 py-1 text-left text-xs font-semibold text-rail-text hover:bg-white/5 hover:text-white"
+            >
+              <span className={cn("h-2 w-2 shrink-0 rounded-full", cashOpen ? "bg-accent" : "bg-white/25")} aria-hidden="true" />
+              {cashOpen ? "Caja abierta" : "Caja cerrada"}
+              <span className="ml-auto font-mono font-normal">{data.device.short_code}</span>
+            </button>
           </div>
         </aside>
 
@@ -320,6 +321,7 @@ export default function App() {
               customers={data.customers}
               reload={load}
               ticket={ticket}
+              canChangePrice={user.permissions.includes("cambiar_precio")}
             />
           )}
           {tab === "inventario" && (

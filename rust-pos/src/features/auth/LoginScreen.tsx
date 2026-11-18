@@ -170,7 +170,7 @@ export function LoginScreen() {
                     "flex min-w-[90px] flex-1 flex-col items-center gap-1.5 rounded-xl border p-2.5 text-xs transition-colors",
                     active
                       ? "border-lime/40 bg-lime/10 text-paper font-semibold"
-                      : "border-line bg-card text-muted hover:text-paper",
+                      : "border-control-line bg-surface text-muted hover:text-paper",
                   )}
                 >
                   <User size={18} className={active ? "text-lime" : "text-muted"} />
@@ -214,27 +214,27 @@ export function LoginScreen() {
             <button
               key={num}
               onClick={() => handleDigit(num)}
-              className="h-13 rounded-xl border border-line bg-card text-lg font-bold text-paper transition-colors hover:bg-line-soft active:scale-[0.97]"
+              className="h-13 rounded-xl border border-control-line bg-surface text-lg font-bold text-paper transition-colors hover:bg-line-soft active:scale-[0.97]"
             >
               {num}
             </button>
           ))}
           <button
             onClick={handleClear}
-            className="h-13 rounded-xl border border-line bg-card text-xs font-semibold text-muted hover:bg-line-soft hover:text-paper"
+            className="h-13 rounded-xl border border-control-line bg-surface text-xs font-semibold text-muted hover:bg-line-soft hover:text-paper"
           >
             Limpiar
           </button>
           <button
             onClick={() => handleDigit("0")}
-            className="h-13 rounded-xl border border-line bg-card text-lg font-bold text-paper hover:bg-line-soft active:scale-[0.97]"
+            className="h-13 rounded-xl border border-control-line bg-surface text-lg font-bold text-paper hover:bg-line-soft active:scale-[0.97]"
           >
             0
           </button>
           <button
             onClick={handleBackspace}
             aria-label="Borrar dígito"
-            className="grid h-13 place-items-center rounded-xl border border-line bg-card text-muted hover:bg-line-soft hover:text-paper"
+            className="grid h-13 place-items-center rounded-xl border border-control-line bg-surface text-muted hover:bg-line-soft hover:text-paper"
           >
             <Delete size={20} />
           </button>

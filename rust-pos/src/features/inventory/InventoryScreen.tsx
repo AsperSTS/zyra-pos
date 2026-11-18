@@ -10,10 +10,14 @@ import { StockEntryModal } from "./StockEntryModal";
 import { ConflictResolutionModal } from "./ConflictResolutionModal";
 import { LabelsModal } from "./LabelsModal";
 import { Badge, Button, Card, Empty, Input, Spinner, cn } from "../../components/ui";
+import { FilterChips, ScreenHeader } from "../../components/ScreenHeader";
 import { PhoneAction, StatRow } from "../../components/phone";
 import { usePhone } from "../../lib/usePhone";
 import { ProductActionsSheet, ProductRowPhone } from "./ProductRowPhone";
 import { RowSkeletons } from "../../components/Skeleton";
+
+/** Columnas de la tabla de escritorio; el encabezado y cada fila usan la misma rejilla. */
+const COLUMNS = "grid grid-cols-[9rem_minmax(0,1fr)_9rem_6rem_6rem_7rem_4.5rem] items-center gap-3";
 
 type Filter = "todos" | "bajo" | "sobregiro" | "conflictos" | "inactivos";
 
@@ -80,7 +84,7 @@ export function InventoryScreen({ products: initialProducts, reload }: { product
   const virtualizer = useVirtualizer({
     count: filtered.length,
     getScrollElement: () => parentRef.current,
-    estimateSize: () => 76,
+    estimateSize: () => (phone ? 76 : 44),
     overscan: 5,
   });
 
@@ -94,13 +98,11 @@ export function InventoryScreen({ products: initialProducts, reload }: { product
 
   return (
     <div className="relative flex h-full min-h-0 flex-col">
-      <div className="border-b border-line px-4 pb-3 pt-3 md:px-6 md:pb-4 md:pt-5">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <h1 className="text-lg font-semibold tracking-tight">Inventario</h1>
-            <p className="hidden text-xs text-muted md:block">El stock se deriva de movimientos; nunca se edita a mano.</p>
-          </div>
-          <div className="flex items-center gap-2">
+      <ScreenHeader
+        title="Inventario"
+        subtitle="Existencias, costos y precios de los productos."
+        actions={
+          <>
             <Button variant="secondary" onClick={() => setLabelsModalOpen(true)}>
               <Barcode size={16} /> Etiquetas y códigos
             </Button>
@@ -109,13 +111,13 @@ export function InventoryScreen({ products: initialProducts, reload }: { product
                 <Plus size={16} /> Nuevo producto
               </Button>
             )}
-          </div>
-        </div>
-
+          </>
+        }
+      >
         {conflicts.length > 0 && (
           <div className="mt-3 flex items-center justify-between rounded-xl border border-danger/40 bg-danger/10 px-3 py-2 text-xs text-danger">
             <span className="flex items-center gap-1.5 font-semibold">
-              <AlertTriangle size={14} /> Hay {conflicts.length} código(s) en conflicto
+              <AlertTriangle size={14} /> {conflicts.length === 1 ? "Hay 1 código en conflicto" : `Hay ${conflicts.length} códigos en conflicto`}
             </span>
             <Button size="sm" variant="secondary" onClick={() => setFilter("conflictos")}>
               Ver conflictos
@@ -125,37 +127,48 @@ export function InventoryScreen({ products: initialProducts, reload }: { product
 
         <div className="mt-3 md:mt-4">
           <StatRow
+            compact
             className="grid-cols-2 lg:grid-cols-4"
             stats={[
               { label: "Productos activos", value: totals.count },
-              { label: "Valor a costo", value: totals.value, hint: "costo × stock" },
+              { label: "Valor a costo", value: totals.value, hint: "costo × existencia" },
               { label: "Bajo mínimo", value: totals.low, tone: typeof totals.low === "number" && totals.low > 0 ? "warn" : undefined },
               { label: "En sobregiro", value: totals.oversold, tone: typeof totals.oversold === "number" && totals.oversold > 0 ? "danger" : undefined },
             ]}
           />
         </div>
 
-        <div className="mt-3 flex flex-col md:mt-4 gap-2 sm:flex-row sm:items-center">
-          <div className="relative flex-1">
+        <div className="mt-3 flex flex-col gap-2 sm:flex-row sm:items-center md:mt-4">
+          <div className="relative flex-1 sm:max-w-md">
             <Search size={16} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted" />
             <Input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Buscar por nombre, código o categoría…" className="pl-9" />
           </div>
-          <div className="no-scrollbar -mx-1 flex gap-1.5 overflow-x-auto px-1">
-            {(["todos", "bajo", "sobregiro", "conflictos", "inactivos"] as Filter[]).map((f) => (
-              <button
-                key={f}
-                onClick={() => setFilter(f)}
-                className={cn(
-                  "shrink-0 rounded-lg border px-2.5 py-2 text-[12px] font-semibold transition-colors",
-                  filter === f ? "border-lime/40 bg-lime/10 text-lime" : "border-line bg-card text-muted hover:text-paper"
-                )}
-              >
-                {f === "todos" ? "Todos" : f === "bajo" ? "Bajo mínimo" : f === "sobregiro" ? "Sobregiro" : f === "conflictos" ? `Conflictos (${conflicts.length})` : "Inactivos"}
-              </button>
-            ))}
-          </div>
+          <FilterChips
+            label="Filtrar productos"
+            value={filter}
+            onChange={setFilter}
+            items={[
+              { id: "todos", label: "Todos" },
+              { id: "bajo", label: "Bajo mínimo" },
+              { id: "sobregiro", label: "Sobregiro" },
+              { id: "conflictos", label: `Conflictos (${conflicts.length})` },
+              { id: "inactivos", label: "Inactivos" },
+            ]}
+          />
         </div>
-      </div>
+      </ScreenHeader>
+
+      {!phone && filter !== "conflictos" && filtered.length > 0 && (
+        <div className={cn(COLUMNS, "border-b border-line px-6 py-2 text-xs font-semibold text-muted")} aria-hidden="true">
+          <span>Código</span>
+          <span>Producto</span>
+          <span>Categoría</span>
+          <span className="text-right">Costo</span>
+          <span className="text-right">Precio</span>
+          <span className="text-right">Existencia</span>
+          <span />
+        </div>
+      )}
 
       <div ref={parentRef} className="flex-1 overflow-y-auto px-4 pb-24 pt-3 md:px-6 md:py-4">
         {filter === "conflictos" ? (
@@ -196,7 +209,7 @@ export function InventoryScreen({ products: initialProducts, reload }: { product
           <Empty
             icon={<Boxes size={20} />}
             title="Sin productos que mostrar"
-            hint={query ? "Ningún producto coincide con la búsqueda." : "Crea el primer producto para empezar a vender."}
+            hint={query ? "Ningún producto coincide con la búsqueda." : "Cree el primer producto para empezar a vender."}
             action={!query && !phone ? <Button onClick={newProduct}><Plus size={16} /> Nuevo producto</Button> : undefined}
           />
         ) : (
@@ -207,46 +220,45 @@ export function InventoryScreen({ products: initialProducts, reload }: { product
               const low = product.stock_milli >= 0 && product.stock_milli < product.stock_min_milli;
               const oversold = product.stock_milli < 0;
               return (
-                <div key={product.id || vRow.key} data-index={vRow.index} ref={virtualizer.measureElement} style={{ position: "absolute", top: 0, left: 0, width: "100%", transform: `translateY(${vRow.start}px)`, paddingBottom: "8px" }}>
+                <div key={product.id || vRow.key} data-index={vRow.index} ref={virtualizer.measureElement} style={{ position: "absolute", top: 0, left: 0, width: "100%", transform: `translateY(${vRow.start}px)`, paddingBottom: phone ? "8px" : 0 }}>
                   {phone ? (
                     <ProductRowPhone product={product} onOpen={setActionsProduct} />
                   ) : (
-                  <Card className="px-3 py-2.5">
-                    <div className="flex items-center gap-3">
-                      <div className="grid h-10 w-10 shrink-0 place-items-center rounded-xl border border-line bg-ink text-[11px] font-bold text-muted">
-                        {product.internal_code || "—"}
-                      </div>
-                      <div className="min-w-0 flex-1">
-                        <div className="flex flex-wrap items-center gap-2">
-                          <span className="truncate text-sm font-semibold">{product.name}</span>
-                          {!product.active && <Badge>Inactivo</Badge>}
-                          {oversold && <Badge tone="danger"><AlertTriangle size={10} /> Sobregiro</Badge>}
-                          {low && <Badge tone="warn">Bajo mínimo</Badge>}
-                        </div>
-                        <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-muted">
-                          <span className="font-mono">{product.barcode || "sin código"}</span>
-                          {product.category && <span>{product.category}</span>}
-                          <span>mín. {qty(product.stock_min_milli)}</span>
-                          {product.cost_cents != null && <span>costo {money(product.cost_cents)}</span>}
-                        </div>
-                      </div>
-                      <div className="text-right">
-                        <div className="text-sm font-semibold tabular-nums">{money(product.price_cents)}</div>
-                        <div className={cn("text-[13px] font-semibold tabular-nums", oversold ? "text-danger" : low ? "text-warn" : "text-muted")}>
-                          {qty(product.stock_milli)} {product.unit}
-                        </div>
-                      </div>
-                      {/* Acciones en el mismo renglón: caben el doble de productos en 1366×768. */}
-                      <div className="flex shrink-0 flex-col gap-1 sm:flex-row sm:items-center">
-                        <Button variant="ghost" size="sm" onClick={() => setStockProduct(product)} title="Entrada de stock">
-                          <ArrowDownUp size={14} /> <span className="hidden lg:inline">Entrada</span>
-                        </Button>
-                        <Button variant="ghost" size="sm" onClick={() => { setEditingProduct(product); setProductModalOpen(true); }} title="Editar producto">
-                          <Pencil size={14} /> <span className="hidden lg:inline">Editar</span>
-                        </Button>
-                      </div>
+                    <div className={cn(COLUMNS, "h-11 rounded-lg border-b border-line-soft px-1 hover:bg-card")}>
+                      <span className="truncate font-mono text-xs text-muted">{product.barcode || product.internal_code || "—"}</span>
+                      <span className="flex min-w-0 items-center gap-2">
+                        <span className="truncate text-sm font-semibold">{product.name}</span>
+                        {!product.active && <Badge>Inactivo</Badge>}
+                        {oversold && <Badge tone="danger"><AlertTriangle size={10} /> Sobregiro</Badge>}
+                        {low && <Badge tone="warn">Bajo mínimo</Badge>}
+                      </span>
+                      <span className="truncate text-[13px] text-muted">{product.category || "—"}</span>
+                      <span className="text-right text-[13px] tabular-nums text-muted">{product.cost_cents == null ? "—" : money(product.cost_cents)}</span>
+                      <span className="text-right text-sm font-semibold tabular-nums">{money(product.price_cents)}</span>
+                      <span className={cn("text-right text-[13px] font-semibold tabular-nums", oversold ? "text-danger" : low ? "text-warn" : "text-paper")}>
+                        {qty(product.stock_milli)} <span className="font-normal text-muted">{product.unit}</span>
+                      </span>
+                      <span className="flex justify-end gap-0.5">
+                        <button
+                          type="button"
+                          onClick={() => setStockProduct(product)}
+                          title="Entrada de stock"
+                          aria-label={`Entrada de stock de ${product.name}`}
+                          className="grid h-8 w-8 place-items-center rounded-lg text-muted hover:bg-surface hover:text-paper"
+                        >
+                          <ArrowDownUp size={15} />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => { setEditingProduct(product); setProductModalOpen(true); }}
+                          title="Editar producto"
+                          aria-label={`Editar ${product.name}`}
+                          className="grid h-8 w-8 place-items-center rounded-lg text-muted hover:bg-surface hover:text-paper"
+                        >
+                          <Pencil size={15} />
+                        </button>
+                      </span>
                     </div>
-                  </Card>
                   )}
                 </div>
               );

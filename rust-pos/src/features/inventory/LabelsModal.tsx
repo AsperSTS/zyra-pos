@@ -225,14 +225,14 @@ export function LabelsModal({
                 className={`flex flex-col items-start p-2.5 rounded-xl border text-left transition-colors ${
                   selectedLayoutKey === l.key
                     ? "border-lime/50 bg-lime/10 text-lime"
-                    : "border-line bg-card text-paper hover:border-line-soft"
+                    : "border-control-line bg-surface text-paper hover:border-line-soft"
                 }`}
               >
                 <span className="text-xs font-semibold">{l.name}</span>
-                <span className="text-[11px] text-muted mt-0.5">
+                <span className="text-xs text-muted mt-0.5">
                   {l.columns > 1 ? `${l.columns}×${l.rows} (${l.columns * l.rows}/hoja)` : "1 col continuo"}
                 </span>
-                <span className="text-[10px] text-muted">
+                <span className="text-xs text-muted">
                   {l.labelWidthMm}×{l.labelHeightMm} mm
                 </span>
               </button>
@@ -253,7 +253,7 @@ export function LabelsModal({
                 className={`px-2.5 py-1 text-xs rounded-lg font-medium border ${
                   scope === "all"
                     ? "border-lime/40 bg-lime/10 text-lime"
-                    : "border-line bg-card text-muted hover:text-paper"
+                    : "border-control-line bg-surface text-muted hover:text-paper"
                 }`}
               >
                 Todos ({activeProducts.length})
@@ -265,7 +265,7 @@ export function LabelsModal({
                 className={`px-2.5 py-1 text-xs rounded-lg font-medium border ${
                   scope === "missing_barcode"
                     ? "border-lime/40 bg-lime/10 text-lime"
-                    : "border-line bg-card text-muted hover:text-paper"
+                    : "border-control-line bg-surface text-muted hover:text-paper"
                 }`}
               >
                 Sin código ({missingBarcodeProducts.length})
@@ -277,7 +277,7 @@ export function LabelsModal({
                 className={`px-2.5 py-1 text-xs rounded-lg font-medium border ${
                   scope === "manual"
                     ? "border-lime/40 bg-lime/10 text-lime"
-                    : "border-line bg-card text-muted hover:text-paper"
+                    : "border-control-line bg-surface text-muted hover:text-paper"
                 }`}
               >
                 Manual ({selectedProductIds.size})
@@ -292,7 +292,7 @@ export function LabelsModal({
                   <div className="text-xs font-semibold">
                     {missingBarcodeProducts.length} producto(s) no tienen código de barras
                   </div>
-                  <div className="text-[11px] text-muted">
+                  <div className="text-xs text-muted">
                     Asigna automáticamente un código EAN-13 privado (prefijo 2) con dígito verificador GS1.
                   </div>
                 </div>
@@ -326,7 +326,7 @@ export function LabelsModal({
           <div className="rounded-xl border border-line bg-card p-3 flex items-center justify-between">
             <div>
               <div className="text-xs font-semibold">Copias por producto</div>
-              <div className="text-[11px] text-muted">Repeticiones en la hoja</div>
+              <div className="text-xs text-muted">Repeticiones en la hoja</div>
             </div>
             <div className="flex items-center gap-1.5">
               {[1, 2, 5].map((num) => (
@@ -360,7 +360,7 @@ export function LabelsModal({
           <div className="rounded-xl border border-line bg-card p-3 flex items-center justify-between">
             <div>
               <div className="text-xs font-semibold">Mostrar precio de venta</div>
-              <div className="text-[11px] text-muted">Imprime $ en la parte inferior</div>
+              <div className="text-xs text-muted">Imprime $ en la parte inferior</div>
             </div>
             <label className="relative inline-flex items-center cursor-pointer">
               <input

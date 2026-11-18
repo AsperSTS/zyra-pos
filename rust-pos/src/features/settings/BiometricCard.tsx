@@ -47,8 +47,8 @@ export function BiometricCard() {
             <div className="text-sm font-semibold">{status ? sensorName(status.kind) : "Huella"}</div>
             <div className="text-xs text-muted">
               {status.enabled
-                ? "Activada en este teléfono. La app no guarda tus datos biométricos: los valida el sistema."
-                : `Apagada. Se activa al entrar con tu PIN y marcar la casilla de ${sensorName(status.kind)}.`}
+                ? "Activada en este teléfono. La app no guarda los datos biométricos: los valida el sistema."
+                : `Apagada. Se activa al entrar con su PIN y marcar la casilla de ${sensorName(status.kind)}.`}
             </div>
           </div>
         </div>

@@ -90,7 +90,7 @@ export function QuarantineModal({ open, onClose, onResolved }: QuarantineModalPr
                         <ShieldAlert size={14} className="text-warn" />
                         <span>Equipo: {item.device_name}</span>
                       </div>
-                      <div className="mt-0.5 text-[11px] text-muted">
+                      <div className="mt-0.5 text-xs text-muted">
                         {dateTime(item.quarantined_at)} · {quarantineReasonLabel(item.reason)}
                       </div>
                     </div>
@@ -103,7 +103,7 @@ export function QuarantineModal({ open, onClose, onResolved }: QuarantineModalPr
                     <div className="mt-2.5 flex items-center justify-end gap-2 border-t border-line/60 pt-2">
                       {confirmingId === item.quarantine_id ? (
                         <>
-                          <p className="mr-auto text-[11px] text-warn">Lo de este equipo ya contará en el negocio. ¿Seguro?</p>
+                          <p className="mr-auto text-xs text-warn">Lo de este equipo ya contará en el negocio. ¿Seguro?</p>
                           <Button size="sm" variant="secondary" onClick={() => setConfirmingId(null)}>
                             No aceptar
                           </Button>

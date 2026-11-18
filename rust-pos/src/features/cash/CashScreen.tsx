@@ -9,6 +9,7 @@ import { CloseCashModal } from "./CloseCashModal";
 import { CashMoveModal } from "./CashMoveModal";
 import { CombinedCashModal } from "./CombinedCashModal";
 import { Badge, Button, Card, Empty } from "../../components/ui";
+import { FilterChips, ScreenHeader } from "../../components/ScreenHeader";
 import { PhoneAction, StatRow } from "../../components/phone";
 import { usePhone } from "../../lib/usePhone";
 
@@ -54,13 +55,11 @@ export function CashScreen({ cash, reload }: { cash: CashStatus; reload: () => P
 
   return (
     <div className="relative flex h-full min-h-0 flex-col">
-      <div className="border-b border-line px-4 pb-3 pt-3 md:px-6 md:pb-4 md:pt-5">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <h1 className="text-lg font-semibold tracking-tight">Caja y arqueo</h1>
-            <p className="hidden text-xs text-muted md:block">Control de turno local, corte a ciegas y arqueo.</p>
-          </div>
-          <div className="flex items-center gap-2">
+      <ScreenHeader
+        title="Caja y arqueo"
+        subtitle="Control de turno local, corte a ciegas y arqueo."
+        actions={
+          <>
             {isOwner && (
               <Button size="sm" variant="secondary" onClick={() => setCombinedModal(true)}>
                 <Layers size={14} /> Vista combinada
@@ -71,28 +70,20 @@ export function CashScreen({ cash, reload }: { cash: CashStatus; reload: () => P
             ) : (
               <Badge><LockKeyhole size={10} /> Cerrada</Badge>
             )}
-          </div>
-        </div>
-
-        <div className="mt-3 flex gap-1.5 md:mt-4">
-          <button
-            onClick={() => setView("turno")}
-            className={`rounded-lg border px-3 py-1.5 text-xs font-semibold transition-colors ${
-              view === "turno" ? "border-lime/40 bg-lime/10 text-lime" : "border-line bg-card text-muted hover:text-paper"
-            }`}
-          >
-            Turno actual
-          </button>
-          <button
-            onClick={() => setView("historial")}
-            className={`rounded-lg border px-3 py-1.5 text-xs font-semibold transition-colors ${
-              view === "historial" ? "border-lime/40 bg-lime/10 text-lime" : "border-line bg-card text-muted hover:text-paper"
-            }`}
-          >
-            <History size={12} className="mr-1 inline" /> Historial de cortes
-          </button>
-        </div>
-      </div>
+          </>
+        }
+      >
+        <FilterChips
+          label="Vista de caja"
+          value={view}
+          onChange={setView}
+          className="mt-3 md:mt-4"
+          items={[
+            { id: "turno", label: "Turno actual" },
+            { id: "historial", label: "Historial de cortes", icon: History },
+          ]}
+        />
+      </ScreenHeader>
 
       <div className="flex-1 overflow-y-auto px-4 pb-24 pt-3 md:px-6 md:py-4">
         {view === "historial" ? (
@@ -116,23 +107,23 @@ export function CashScreen({ cash, reload }: { cash: CashStatus; reload: () => P
                     <div className="flex items-start justify-between">
                       <div>
                         <div className="text-xs font-bold">Corte cerrado {dateTime(c.closed_at)}</div>
-                        <div className="mt-1 flex flex-wrap gap-x-3 text-[11px] text-muted">
+                        <div className="mt-1 flex flex-wrap gap-x-3 text-xs text-muted">
                           <span>Abrió: {dateTime(c.opened_at)}</span>
                           <span>Fondo: {money(c.opening_cents)}</span>
                           <span>Esperado: {money(c.expected_cents ?? 0)}</span>
                         </div>
-                        {c.note && <div className="mt-1 text-[11px] italic text-muted">{c.note}</div>}
+                        {c.note && <div className="mt-1 text-xs italic text-muted">{c.note}</div>}
                       </div>
                       <div className="text-right">
                         {wasBlindOrSkipped ? (
                           <Badge>Sin conteo</Badge>
                         ) : (
                           <div>
-                            <div className="text-[10px] uppercase text-muted">Diferencia</div>
-                            <div className={`text-sm font-bold tabular-nums ${diff === 0 ? "text-lime" : diff > 0 ? "text-lime" : "text-danger"}`}>
+                            <div className="text-xs uppercase text-muted">Diferencia</div>
+                            <div className={`text-sm font-bold tabular-nums ${diff < 0 ? "text-danger" : "text-good"}`}>
                               {diff > 0 ? `+${money(diff)}` : money(diff)}
                             </div>
-                            <div className="text-[10px] text-muted">Contado: {money(c.declared_cents ?? 0)}</div>
+                            <div className="text-xs text-muted">Contado: {money(c.declared_cents ?? 0)}</div>
                           </div>
                         )}
                       </div>
@@ -161,7 +152,7 @@ export function CashScreen({ cash, reload }: { cash: CashStatus; reload: () => P
             <Card className="overflow-hidden">
               <div className="border-b border-line px-4 py-3">
                 <div className="text-sm font-semibold">Movimientos del turno</div>
-                <div className="text-[11px] text-muted">Ingresos y retiros de efectivo con motivo registrado.</div>
+                <div className="text-xs text-muted">Ingresos y retiros de efectivo con motivo registrado.</div>
               </div>
               {cash.moves.length === 0 ? (
                 <Empty icon={<Wallet size={20} />} title="Sin movimientos de efectivo" hint="Las ventas en efectivo y movimientos se reflejan automáticamente." />
@@ -173,7 +164,7 @@ export function CashScreen({ cash, reload }: { cash: CashStatus; reload: () => P
                         <div className="font-semibold text-paper">{m.reason}</div>
                         <div className="text-muted">{dateTime(m.created_at)}</div>
                       </div>
-                      <div className={`font-bold tabular-nums ${m.kind === "in" ? "text-lime" : "text-danger"}`}>
+                      <div className={`font-bold tabular-nums ${m.kind === "in" ? "text-good" : "text-danger"}`}>
                         {m.kind === "in" ? "+" : "-"}{money(m.amount_cents)}
                       </div>
                     </div>
@@ -190,7 +181,7 @@ export function CashScreen({ cash, reload }: { cash: CashStatus; reload: () => P
               </div>
               <div className="mt-3 text-base font-semibold">Caja cerrada</div>
               <p className="mx-auto mt-1 max-w-sm text-xs text-muted">
-                Abre caja para registrar el fondo inicial y habilitar cobros en efectivo con arqueo al final del turno.
+                Abra la caja para registrar el fondo inicial. Al cerrar el turno se cuenta el efectivo.
               </p>
               {!phone && (
                 <Button className="mt-4" onClick={() => setOpenModal(true)}>
@@ -201,16 +192,21 @@ export function CashScreen({ cash, reload }: { cash: CashStatus; reload: () => P
 
             {cash.last && (
               <Card className="p-4">
-                <div className="text-xs font-semibold uppercase tracking-wider text-muted">Último corte registrado</div>
-                <div className="mt-2 grid grid-cols-2 gap-3 text-xs sm:grid-cols-4">
+                <div className="text-sm font-semibold">Último corte</div>
+                <div className="mt-2 grid grid-cols-2 gap-3 text-[13px] sm:grid-cols-4">
                   <div><div className="text-muted">Abrió</div><div>{dateTime(cash.last.opened_at)}</div></div>
                   <div><div className="text-muted">Cerró</div><div>{cash.last.closed_at ? dateTime(cash.last.closed_at) : "—"}</div></div>
-                  <div><div className="text-muted">Esperado</div><div className="font-semibold">{money(cash.last.expected_cents ?? 0)}</div></div>
+                  <div><div className="text-muted">Esperado</div><div className="font-semibold tabular-nums">{money(cash.last.expected_cents ?? 0)}</div></div>
                   <div>
                     <div className="text-muted">Diferencia</div>
-                    <div className={(cash.last.difference_cents ?? 0) === 0 ? "font-semibold text-lime" : "font-semibold text-danger"}>
-                      {money(cash.last.difference_cents ?? 0)}
-                    </div>
+                    {/* Un turno cerrado sin contar (p. ej. el que Eleventa dejó abierto) no tiene diferencia. */}
+                    {cash.last.counted_cents == null ? (
+                      <Badge>Sin conteo</Badge>
+                    ) : (
+                      <div className={`font-semibold tabular-nums ${(cash.last.difference_cents ?? 0) < 0 ? "text-danger" : "text-paper"}`}>
+                        {money(cash.last.difference_cents ?? 0)}
+                      </div>
+                    )}
                   </div>
                 </div>
               </Card>

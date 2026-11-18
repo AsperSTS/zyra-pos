@@ -30,7 +30,18 @@ export function moneyCompact(cents: number): string {
 /** Índices de las etiquetas que caben bajo el eje: todas si son pocas; si no, repartidas. */
 export function labelIndexes(count: number, room: number): number[] {
   if (count <= room) return Array.from({ length: count }, (_, i) => i);
-  const picks = new Set<number>();
-  for (let i = 0; i < room; i += 1) picks.add(Math.round((i * (count - 1)) / (room - 1)));
-  return [...picks];
+  // Paso redondo (1, 2, 5, 10, 20…) para que las etiquetas queden a la misma distancia.
+  const need = (count - 1) / Math.max(1, room - 1);
+  let step = 1;
+  for (let base = 1; step < need; base *= 10) step = [base, base * 2, base * 5, base * 10].find((s) => s >= need) ?? base * 10;
+  const picks: number[] = [];
+  for (let i = 0; i < count; i += step) picks.push(i);
+  const last = count - 1;
+  const prev = picks[picks.length - 1] ?? 0;
+  // La última se agrega si no queda pegada a la anterior; si queda pegada, la reemplaza.
+  if (prev !== last) {
+    if (last - prev >= step * 0.6) picks.push(last);
+    else picks[picks.length - 1] = last;
+  }
+  return picks;
 }

@@ -38,11 +38,11 @@ export function Heatmap({ heat, exact }: { heat: number[]; exact: (cents: number
             <span className="ml-2 text-muted">{label(active)}</span>
           </>
         ) : (
-          <span className="text-muted">Seleccione un cuadro para ver la venta de esa hora.</span>
+          <span className="text-muted">Seleccione un cuadro para ver su venta.</span>
         )}
       </div>
       <div className="flex gap-2" onPointerLeave={() => setActive(null)}>
-        <div className="flex w-9 shrink-0 flex-col pt-5 text-[11px] text-muted" aria-hidden="true">
+        <div className="flex w-9 shrink-0 flex-col pt-10 text-xs text-muted" aria-hidden="true">
           {SHORT.map((d) => (
             <span key={d} className="flex h-6 items-center md:h-7">
               {d}
@@ -50,7 +50,11 @@ export function Heatmap({ heat, exact }: { heat: number[]; exact: (cents: number
           ))}
         </div>
         <div className="min-w-0 flex-1">
-          <div className="flex h-5 text-[11px] text-muted" aria-hidden="true">
+          {/* Qué son los números de arriba: horas del día, no días ni cantidades. */}
+          <div className="h-5 text-center text-xs font-semibold text-paper" aria-hidden="true">
+            Hora del día
+          </div>
+          <div className="flex h-5 text-xs text-muted" aria-hidden="true">
             {hours.map((h, i) => (
               <span key={h} className="min-w-0 flex-1 text-center">
                 {i % (hours.length > 12 ? 3 : 2) === 0 ? h : ""}
@@ -68,7 +72,7 @@ export function Heatmap({ heat, exact }: { heat: number[]; exact: (cents: number
                     onPointerEnter={() => setActive({ day: d, hour: h, value })}
                     onPointerDown={() => setActive({ day: d, hour: h, value })}
                     className={cn("m-px block h-[22px] min-w-0 flex-1 rounded-[3px] md:h-[26px]", on && "outline outline-2 outline-paper")}
-                    style={{ backgroundColor: `color-mix(in srgb, var(--color-viz-main) ${shade(value)}%, var(--color-card))` }}
+                    style={{ backgroundColor: `color-mix(in srgb, var(--color-viz-brand) ${shade(value)}%, var(--color-card))` }}
                   />
                 );
               })}
@@ -76,10 +80,10 @@ export function Heatmap({ heat, exact }: { heat: number[]; exact: (cents: number
           ))}
         </div>
       </div>
-      <div className="mt-2 flex items-center justify-end gap-1.5 text-[11px] text-muted" aria-hidden="true">
+      <div className="mt-2 flex items-center justify-end gap-1.5 text-xs text-muted" aria-hidden="true">
         menos
         {[10, 32, 55, 78, 100].map((p) => (
-          <span key={p} className="h-3 w-5 rounded-[3px]" style={{ backgroundColor: `color-mix(in srgb, var(--color-viz-main) ${p}%, var(--color-card))` }} />
+          <span key={p} className="h-3 w-5 rounded-[3px]" style={{ backgroundColor: `color-mix(in srgb, var(--color-viz-brand) ${p}%, var(--color-card))` }} />
         ))}
         más
       </div>

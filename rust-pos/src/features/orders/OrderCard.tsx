@@ -41,7 +41,7 @@ export function OrderCard({
             {dueToday && open && <Badge tone="danger">Vence hoy</Badge>}
             {overdue && <Badge tone="danger">Vencido</Badge>}
           </div>
-          <span className="font-mono text-[10px] text-muted">{dateTime(order.created_at)}</span>
+          <span className="font-mono text-xs text-muted">{dateTime(order.created_at)}</span>
         </div>
 
         <div className="mb-2 flex items-baseline justify-between gap-2">
@@ -112,7 +112,7 @@ export function OrderCard({
 function Amount({ label, cents, className }: { label: string; cents: number; className: string }) {
   return (
     <div>
-      <div className="text-[10px] text-muted">{label}</div>
+      <div className="text-xs text-muted">{label}</div>
       <div className={`font-semibold ${className}`}>{money(cents)}</div>
     </div>
   );

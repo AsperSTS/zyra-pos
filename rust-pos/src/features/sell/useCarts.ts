@@ -3,28 +3,51 @@ import { api, type QuoteCartResponse, type QuoteLineResult } from "../../api";
 import type { Product } from "../../bindings";
 import type { CartSlotSummary } from "./CartTabs";
 
+/** Descuento por porcentaje o por monto (nunca los dos). */
+export type Discount = { percent?: number; amountCents?: number };
+
 export interface CartItem {
   product: Product;
   qtyMilli: number;
+  /** Descuento manual del renglón (R21). */
+  discount?: Discount;
+  /** Precio unitario fijado a mano y su motivo (R25). */
+  priceCents?: number;
+  priceReason?: string;
+}
+
+/** Lo que se puede cambiar de un renglón; `null` en un campo lo quita. */
+export type ItemAdjust = { discount?: Discount | null; price?: { cents: number; reason: string } | null };
+
+/** Un descuento válido: porcentaje entre 0 y 100 (sin llegar a 100) o un monto mayor que cero. */
+export function cleanDiscount(value: unknown): Discount | undefined {
+  if (!value || typeof value !== "object") return undefined;
+  const { percent, amountCents } = value as Discount;
+  if (typeof percent === "number" && percent > 0 && percent < 100) return { percent };
+  if (typeof amountCents === "number" && amountCents > 0) return { amountCents: Math.round(amountCents) };
+  return undefined;
 }
 
 const SLOTS = [1, 2, 3, 4];
 const emptyCarts = (): Record<number, CartItem[]> => ({ 1: [], 2: [], 3: [], 4: [] });
 type CartCustomers = Record<number, string | null>;
 const noCustomers = (): CartCustomers => ({ 1: null, 2: null, 3: null, 4: null });
+type CartDiscounts = Record<number, Discount | null>;
+const noDiscounts = (): CartDiscounts => ({ 1: null, 2: null, 3: null, 4: null });
 
 /**
  * Lo guardado de una ranura. Antes era solo la lista de artículos; ahora lleva también el
  * cliente del carrito. Se aceptan las dos formas para no perder carritos ya guardados.
  */
-export function readSavedCart(saved: unknown): { items: CartItem[]; customerId: string | null } {
+export function readSavedCart(saved: unknown): { items: CartItem[]; customerId: string | null; discount: Discount | null } {
   const record = saved && typeof saved === "object" && !Array.isArray(saved) ? (saved as Record<string, unknown>) : null;
   const rawItems: unknown = record ? record.items : saved;
   const items = (Array.isArray(rawItems) ? (rawItems as CartItem[]) : []).filter(
     (i) => i && typeof i.qtyMilli === "number" && i.qtyMilli > 0 && i.product?.id,
   );
   const customerId = record && typeof record.customerId === "string" && record.customerId ? record.customerId : null;
-  return { items, customerId };
+  const discount = cleanDiscount(record?.discount) ?? null;
+  return { items: items.map((i) => ({ ...i, discount: cleanDiscount(i.discount) })), customerId, discount };
 }
 
 /**
@@ -54,17 +77,19 @@ export function refreshCarts(
 }
 
 /** Lee los 4 carritos guardados (R27) con su cliente, descartando renglones dañados. */
-async function loadSavedCarts(): Promise<{ carts: Record<number, CartItem[]>; customers: CartCustomers }> {
+async function loadSavedCarts(): Promise<{ carts: Record<number, CartItem[]>; customers: CartCustomers; discounts: CartDiscounts }> {
   const entries = await Promise.all(
     SLOTS.map(async (slot) => [slot, readSavedCart((await api.getPendingCart(slot - 1))?.cart)] as const),
   );
   const carts = emptyCarts();
   const customers = noCustomers();
+  const discounts = noDiscounts();
   for (const [slot, saved] of entries) {
     carts[slot] = saved.items;
     customers[slot] = saved.customerId;
+    discounts[slot] = saved.discount;
   }
-  return { carts, customers };
+  return { carts, customers, discounts };
 }
 
 /**
@@ -77,6 +102,8 @@ export function useCarts(products: Product[]) {
   const [carts, setCarts] = useState<Record<number, CartItem[]>>(emptyCarts);
   // Cliente de cada carrito: con él la cotización aplica su precio especial (R71) antes de cobrar.
   const [customerIds, setCustomerIds] = useState<CartCustomers>(noCustomers);
+  // Descuento a toda la venta de cada carrito (se reparte en los renglones al cotizar y cobrar).
+  const [discounts, setDiscounts] = useState<CartDiscounts>(noDiscounts);
   const [quotes, setQuotes] = useState<Record<number, QuoteCartResponse | null>>({ 1: null, 2: null, 3: null, 4: null });
   const [quoting, setQuoting] = useState(false);
   const [quoteError, setQuoteError] = useState("");
@@ -97,6 +124,7 @@ export function useCarts(products: Product[]) {
         loadedRef.current = true;
         setCarts(saved.carts);
         setCustomerIds(saved.customers);
+        setDiscounts(saved.discounts);
       })
       .catch(() => {
         loadedRef.current = true;
@@ -122,9 +150,10 @@ export function useCarts(products: Product[]) {
     let cancelled = false;
     const items = carts[activeSlot] ?? [];
     const slotCustomerId = customerIds[activeSlot] ?? null;
+    const slotDiscount = discounts[activeSlot] ?? null;
     if (saveEnabledRef.current) {
       void api
-        .savePendingCart(activeSlot - 1, `Carrito ${activeSlot}`, JSON.stringify({ items, customerId: slotCustomerId }))
+        .savePendingCart(activeSlot - 1, `Carrito ${activeSlot}`, JSON.stringify({ items, customerId: slotCustomerId, discount: slotDiscount }))
         .catch(() => undefined);
     }
 
@@ -144,7 +173,10 @@ export function useCarts(products: Product[]) {
           name: i.product.name,
           qtyMilli: i.qtyMilli,
           unit: i.product.unit,
+          priceOverrideCents: i.priceCents ?? null,
+          discount: i.discount ?? null,
         })),
+        cartDiscount: slotDiscount,
         customerId: slotCustomerId,
       })
       .then((res) => {
@@ -162,7 +194,7 @@ export function useCarts(products: Product[]) {
     return () => {
       cancelled = true;
     };
-  }, [activeSlot, carts, customerIds]);
+  }, [activeSlot, carts, customerIds, discounts]);
 
   const lineQuoteByProductId = useMemo(() => {
     const map = new Map<string, QuoteLineResult>();
@@ -209,12 +241,33 @@ export function useCarts(products: Product[]) {
           : current.map((i) => (i.product.id === productId ? { ...i, qtyMilli: milli } : i));
       return { ...prev, [activeSlot]: next };
     });
+    // Sin renglones no queda descuento a la venta: no debe reaparecer en la venta siguiente.
+    if (milli <= 0 && cart.length === 1 && cart[0]?.product.id === productId) setDiscounts((prev) => ({ ...prev, [activeSlot]: null }));
   };
 
-  /** Vacía el carrito activo y suelta su cliente: la siguiente venta empieza como público general. */
+  /** Descuento o precio manual de un renglón (`null` lo quita). Una cantidad nueva conserva el ajuste. */
+  const adjustItem = (productId: string, change: ItemAdjust) => {
+    setCarts((prev) => ({
+      ...prev,
+      [activeSlot]: (prev[activeSlot] ?? []).map((item) => {
+        if (item.product.id !== productId) return item;
+        const next = { ...item };
+        if (change.discount !== undefined) next.discount = cleanDiscount(change.discount);
+        if (change.price !== undefined) {
+          next.priceCents = change.price?.cents;
+          next.priceReason = change.price?.reason;
+        }
+        return next;
+      }),
+    }));
+  };
+  const setCartDiscount = (discount: Discount | null) => setDiscounts((prev) => ({ ...prev, [activeSlot]: cleanDiscount(discount) ?? null }));
+
+  /** Vacía el carrito activo y suelta su cliente y su descuento: la siguiente venta empieza limpia. */
   const clearActive = () => {
     setCarts((prev) => ({ ...prev, [activeSlot]: [] }));
     setCustomerIds((prev) => ({ ...prev, [activeSlot]: null }));
+    setDiscounts((prev) => ({ ...prev, [activeSlot]: null }));
   };
   const setCustomer = (id: string | null) => setCustomerIds((prev) => ({ ...prev, [activeSlot]: id }));
 
@@ -235,6 +288,9 @@ export function useCarts(products: Product[]) {
     slotSummaries,
     addToCart,
     setQty,
+    adjustItem,
+    cartDiscount: discounts[activeSlot] ?? null,
+    setCartDiscount,
     removeItem: (productId: string) => setQty(productId, 0),
     clearActive,
   };

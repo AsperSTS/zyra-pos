@@ -15,7 +15,7 @@ const TYPES: { id: PromoType; title: string; hint: string }[] = [
 export function StepType({ form }: { form: PromotionForm }) {
   return (
     <div className="space-y-3">
-      <p className="text-xs text-muted">Selecciona el tipo de beneficio comercial que deseas activar:</p>
+      <p className="text-xs text-muted">Seleccione el tipo de beneficio comercial que desea activar:</p>
       <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2" role="radiogroup" aria-label="Tipo de promoción">
         {TYPES.map((t) => {
           const selected = form.promoType === t.id;
@@ -27,7 +27,7 @@ export function StepType({ form }: { form: PromotionForm }) {
               aria-checked={selected}
               onClick={() => form.selectType(t.id)}
               className={`flex min-h-12 flex-col items-start rounded-xl border p-3.5 text-left transition-colors ${
-                selected ? "border-lime/50 bg-lime/10 text-paper" : "border-line bg-card text-paper hover:border-lime/30"
+                selected ? "border-lime/50 bg-lime/10 text-paper" : "border-control-line bg-surface text-paper hover:border-lime/30"
               }`}
             >
               <div className="text-sm font-bold">{t.title}</div>
@@ -47,7 +47,7 @@ export function StepProducts({ form, customers }: { form: PromotionForm; custome
       {form.promoType === "precio_cliente" && (
         <Field label="Cliente beneficiado">
           <Select value={form.selectedCustomerId} onChange={(e) => form.setSelectedCustomerId(e.target.value)}>
-            <option value="">Selecciona un cliente…</option>
+            <option value="">Seleccione un cliente…</option>
             {customers.map((c) => (
               <option key={c.id} value={c.id}>
                 {c.name} {c.phone ? `(${c.phone})` : ""}
@@ -62,6 +62,7 @@ export function StepProducts({ form, customers }: { form: PromotionForm; custome
           value={form.productQuery}
           onChange={(e) => form.setProductQuery(e.target.value)}
           placeholder="Buscar por nombre o código…"
+          data-enter="none"
           className="mb-2"
         />
       </Field>
@@ -81,7 +82,7 @@ export function StepProducts({ form, customers }: { form: PromotionForm; custome
             >
               <div>
                 <div className="font-semibold">{p.name}</div>
-                <div className="text-[10px] text-muted">
+                <div className="text-xs text-muted">
                   {p.barcode} · {money(p.price_cents)}
                 </div>
               </div>

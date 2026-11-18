@@ -123,7 +123,7 @@ export function CompatModal({
                       ? "Equipo compatible con observaciones técnicas."
                       : "Requisitos no cumplidos. La app puede fallar."}
                 </span>
-                <div className="text-[11px] text-muted">
+                <div className="text-xs text-muted">
                   {report.osName} · RAM {megabytes(report.ramMb)} · {megabytes(report.diskFreeMb)} libres
                 </div>
               </div>
@@ -136,7 +136,7 @@ export function CompatModal({
                   <Sparkles size={16} className="text-lime" />
                   <div>
                     <div className="text-xs font-semibold text-paper">Modo ligero de interfaz</div>
-                    <div className="text-[11px] text-muted">
+                    <div className="text-xs text-muted">
                       Desactiva desenfoques y animaciones (ideal para PCs con gráficos integrados Intel HD)
                     </div>
                   </div>
@@ -166,9 +166,9 @@ export function CompatModal({
                     <div className="min-w-0 flex-1">
                       <div className="flex items-center justify-between">
                         <span className="font-semibold text-paper">{chk.label}</span>
-                        <span className="text-[11px] font-mono text-muted">{chk.value}</span>
+                        <span className="text-xs font-mono text-muted">{chk.value}</span>
                       </div>
-                      <div className="text-[11px] text-muted">{chk.message}</div>
+                      <div className="text-xs text-muted">{chk.message}</div>
                     </div>
                   </div>
                 ))}

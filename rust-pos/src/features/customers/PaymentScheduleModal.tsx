@@ -182,15 +182,15 @@ export function PaymentScheduleModal({
                       ? "border-lime/40 bg-lime/10"
                       : isOverdue
                         ? "border-danger/40 bg-danger/5"
-                        : "border-line bg-card hover:border-line/80"
+                        : "border-control-line bg-surface hover:border-line/80"
                   }`}
                 >
                   <div className="flex items-start justify-between">
                     <div>
                       <div className="flex items-center gap-2">
                         <span className="text-sm font-semibold">{money(loan.amount_cents)}</span>
-                        <span className={`rounded-md px-1.5 py-0.5 text-[10px] font-bold uppercase ${
-                          isPaid ? "bg-card text-muted" : isOverdue ? "bg-danger/20 text-danger" : "bg-lime/20 text-lime"
+                        <span className={`rounded-md px-1.5 py-0.5 text-xs font-bold uppercase ${
+                          isPaid ? "bg-card text-muted" : isOverdue ? "bg-danger/20 text-danger" : "bg-good-soft text-good"
                         }`}>
                           {loan.status}
                         </span>
@@ -201,7 +201,7 @@ export function PaymentScheduleModal({
                       </div>
                     </div>
                     <div className="text-right">
-                      <div className="text-[10px] uppercase text-muted">Resta</div>
+                      <div className="text-xs uppercase text-muted">Resta</div>
                       <div className="text-sm font-bold tabular-nums text-paper">
                         {money(loan.balance_cents)}
                       </div>
@@ -219,7 +219,7 @@ export function PaymentScheduleModal({
                           {selectedLoan.payments.map((p, idx) => (
                             <div key={idx} className="flex justify-between rounded-md bg-ink px-2 py-1 tabular-nums">
                               <span className="text-muted">{dateTime(p.created_at)}</span>
-                              <span className="font-semibold text-lime">+{money(p.amount_cents)}</span>
+                              <span className="font-semibold text-good">+{money(p.amount_cents)}</span>
                             </div>
                           ))}
                         </div>

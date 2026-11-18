@@ -25,7 +25,7 @@ export function GeneralSection({ status, onChanged }: { status: SyncStatus | und
         <h2 className="text-sm font-semibold">Este equipo</h2>
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <div className="text-[11px] font-semibold uppercase tracking-wider text-muted">Nombre</div>
+            <div className="text-xs font-semibold uppercase tracking-wider text-muted">Nombre</div>
             <div className="text-base font-bold">{status?.device.name ?? "…"}</div>
           </div>
           <Button size="sm" variant="secondary" onClick={() => setRenameOpen(true)} disabled={!status}>
@@ -34,9 +34,9 @@ export function GeneralSection({ status, onChanged }: { status: SyncStatus | und
         </div>
         {status && (
           <div>
-            <div className="text-[11px] font-semibold uppercase tracking-wider text-muted">Código</div>
+            <div className="text-xs font-semibold uppercase tracking-wider text-muted">Código</div>
             <div className="font-mono text-sm font-bold text-lime">{status.device.short_code}</div>
-            <p className="mt-0.5 text-[11px] text-muted">Va al inicio del número de cada ticket de este equipo.</p>
+            <p className="mt-0.5 text-xs text-muted">Va al inicio del número de cada ticket de este equipo.</p>
           </div>
         )}
       </Card>
@@ -57,7 +57,7 @@ export function GeneralSection({ status, onChanged }: { status: SyncStatus | und
               onClick={() => choose(id)}
               className={
                 "inline-flex min-h-10 items-center gap-1.5 rounded-lg border px-3 text-[13px] font-semibold transition-colors " +
-                (theme === id ? "border-lime/40 bg-lime/10 text-lime" : "border-line bg-card text-muted hover:text-paper")
+                (theme === id ? "border-lime/40 bg-lime/10 text-lime" : "border-control-line bg-surface text-muted hover:text-paper")
               }
             >
               <Icon size={14} /> {label}

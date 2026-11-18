@@ -31,6 +31,7 @@ export function ProductSelectorList({
             value={searchQuery}
             onChange={(e) => onSearchChange(e.target.value)}
             placeholder="Buscar producto por nombre o código…"
+            data-enter="none"
             className="pl-8 text-xs h-8"
           />
         </div>
@@ -44,7 +45,7 @@ export function ProductSelectorList({
 
       <div className="max-h-44 overflow-y-auto space-y-1 pr-1">
         {products.length === 0 ? (
-          <Empty title="Sin coincidencias" hint="Prueba con otro término de búsqueda." />
+          <Empty title="Sin coincidencias" hint="Pruebe con otro término de búsqueda." />
         ) : (
           products.map((p) => {
             const isSelected = p.id ? selectedIds.has(p.id) : false;
@@ -55,7 +56,7 @@ export function ProductSelectorList({
                 className={`flex items-center justify-between p-2 rounded-lg border cursor-pointer text-xs transition-colors ${
                   isSelected
                     ? "border-lime/40 bg-lime/5 text-paper"
-                    : "border-line bg-card hover:border-line-soft text-muted"
+                    : "border-control-line bg-surface hover:border-line-soft text-muted"
                 }`}
               >
                 <div className="flex items-center gap-2 min-w-0">
@@ -67,7 +68,7 @@ export function ProductSelectorList({
                     {isSelected && <Check size={12} strokeWidth={3} />}
                   </div>
                   <span className="font-medium truncate text-paper">{p.name}</span>
-                  <span className="font-mono text-[11px] text-muted">
+                  <span className="font-mono text-xs text-muted">
                     {p.barcode || "sin código"}
                   </span>
                 </div>

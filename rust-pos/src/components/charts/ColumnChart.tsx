@@ -3,7 +3,7 @@ import { usePhone } from "../../lib/usePhone";
 import { cn } from "../ui";
 import { axisTicks, labelIndexes, moneyCompact, niceMax } from "./scale";
 
-export type ColumnTone = "main" | "forecast" | "partial";
+export type ColumnTone = "main" | "forecast" | "partial" | "up" | "down";
 
 export type ColumnPoint = {
   /** Etiqueta corta del eje ("9", "lun", "abr 2026"). */
@@ -11,7 +11,10 @@ export type ColumnPoint = {
   value: number;
   /** El tramo en curso (la hora, el día o el mes de ahora). */
   current?: boolean;
-  /** `main` datos, `forecast` estimación, `partial` tramo que aún no termina. */
+  /**
+   * `main` datos, `forecast` estimación, `partial` tramo que aún no termina; `up` y `down`
+   * cuando la columna se juzga contra su referencia (verde si la alcanza, rojo si no).
+   */
   tone?: ColumnTone;
   /** Una rayita a esta altura: por ejemplo, lo vendido el mismo mes del año anterior. */
   reference?: number;
@@ -19,20 +22,25 @@ export type ColumnPoint = {
   range?: [number, number];
 };
 
-type LegendKind = "main" | "forecast" | "partial" | "reference" | "average";
+type LegendKind = "main" | "forecast" | "partial" | "reference" | "average" | "up" | "down";
 
 const SWATCH: Record<LegendKind, string> = {
   main: "h-2.5 w-2.5 rounded-[3px] bg-viz-main",
-  forecast: "h-2.5 w-2.5 rounded-[3px] bg-viz-pos",
+  forecast: "h-2.5 w-2.5 rounded-[3px] bg-viz-main-soft",
   partial: "h-2.5 w-2.5 rounded-[3px] bg-viz-main-soft",
-  reference: "h-0.5 w-3 bg-paper",
+  reference: "h-0.5 w-4 rounded-full bg-paper",
   average: "w-3 border-t border-muted/60",
+  up: "h-2.5 w-2.5 rounded-[3px] bg-viz-pos",
+  down: "h-2.5 w-2.5 rounded-[3px] bg-viz-neg",
 };
 
 const TONE: Record<ColumnTone, { soft: string; strong: string }> = {
   main: { soft: "bg-viz-main-soft", strong: "bg-viz-main" },
-  forecast: { soft: "bg-viz-pos", strong: "bg-viz-pos" },
+  forecast: { soft: "bg-viz-main-soft", strong: "bg-viz-main" },
   partial: { soft: "bg-viz-main-soft opacity-60", strong: "bg-viz-main-soft opacity-60" },
+  // Juzgadas contra la referencia: el color ya dice algo, no se atenúan.
+  up: { soft: "bg-viz-pos", strong: "bg-viz-pos" },
+  down: { soft: "bg-viz-neg", strong: "bg-viz-neg" },
 };
 
 const PLOT = "h-40 md:h-44";
@@ -51,6 +59,7 @@ export function ColumnChart({
   average = true,
   legend = [],
   empty = "Sin ventas en este periodo.",
+  axis,
 }: {
   points: ColumnPoint[];
   /** Qué se mide, para el nombre accesible y la tabla ("Ventas por día"). */
@@ -63,6 +72,11 @@ export function ColumnChart({
   /** Qué significa cada marca que no sea la columna principal. */
   legend?: { kind: LegendKind; text: string }[];
   empty?: string;
+  /**
+   * Qué es el eje horizontal, centrado bajo sus etiquetas («Abril 2026» bajo 1…30, «Hora del
+   * día» bajo 0…23). Sin él, «1, 6, 11» no dice si son días, horas o semanas.
+   */
+  axis?: string;
 }) {
   const phone = usePhone();
   const [active, setActive] = useState<number | null>(null);
@@ -79,11 +93,18 @@ export function ColumnChart({
   const withSales = real.filter((p) => p.value > 0);
   const mean = withSales.length ? withSales.reduce((sum, p) => sum + p.value, 0) / withSales.length : 0;
   // Pocas columnas llevan todas su etiqueta; con muchas, se reparten las que caben.
-  const shown = new Set(labelIndexes(points.length, points.length <= 12 ? points.length : phone ? 5 : 12));
+  // En el teléfono caben unas 7 etiquetas cortas («Lun») o 5 largas («May 25») sin encimarse.
+  const longest = Math.max(...points.map((p) => p.label.length));
+  const room = phone ? (longest <= 3 ? 7 : 5) : 12;
+  const shown = new Set(labelIndexes(points.length, room));
   const labelled = active ?? peak;
   const at = points[labelled];
   // La cifra flotante se alinea hacia dentro en las orillas para no salirse de la tarjeta.
   const side = labelled < points.length * 0.2 ? "left" : labelled > points.length * 0.8 ? "right" : "center";
+  // Puntos de la línea de meta en coordenadas 0–100 de la zona de columnas (centro de cada una).
+  const targets = points.flatMap((p, i) =>
+    p.reference !== undefined && p.reference > 0 ? [[((i + 0.5) / points.length) * 100, (1 - p.reference / top) * 100] as const] : [],
+  );
   const keys: { kind: LegendKind; text: string }[] = [
     ...legend,
     ...(average && mean > 0 ? [{ kind: "average" as const, text: `Promedio ${format(Math.round(mean))}` }] : []),
@@ -122,7 +143,7 @@ export function ColumnChart({
   return (
     <figure aria-label={`${name}. Máximo ${exact(tallest)} en ${points[peak]?.label}.${mean > 0 ? ` Promedio ${exact(Math.round(mean))}.` : ""}`}>
       {keys.length > 0 && (
-        <ul className="mb-9 flex flex-wrap items-center justify-end gap-x-3 gap-y-1 text-[11px] text-muted">
+        <ul className="mb-9 flex flex-wrap items-center justify-end gap-x-3 gap-y-1 text-xs text-muted">
           {keys.map((k) => (
             <li key={k.text} className="inline-flex items-center gap-1.5">
               <span className={SWATCH[k.kind]} aria-hidden="true" />
@@ -132,7 +153,7 @@ export function ColumnChart({
         </ul>
       )}
       <div className="flex gap-2">
-        <div className={cn(PLOT, "relative w-12 shrink-0 text-right text-[11px] tabular-nums text-muted")} aria-hidden="true">
+        <div className={cn(PLOT, "relative w-12 shrink-0 text-right text-xs tabular-nums text-muted")} aria-hidden="true">
           {axisTicks(top).map((tick) => (
             <span key={tick} className="absolute right-0 -translate-y-1/2" style={{ top: `${(1 - tick / top) * 100}%` }}>
               {format(tick)}
@@ -161,12 +182,6 @@ export function ColumnChart({
                     className={cn("block w-[72%] max-w-6 min-w-[3px] rounded-t-[4px]", i === labelled ? tone.strong : tone.soft)}
                     style={{ height: `${(p.value / top) * 100}%`, minHeight: p.value > 0 ? 2 : 0 }}
                   />
-                  {p.reference !== undefined && p.reference > 0 && (
-                    <span
-                      className="absolute left-1/2 h-0.5 w-[88%] max-w-7 -translate-x-1/2 bg-paper"
-                      style={{ bottom: `${(p.reference / top) * 100}%` }}
-                    />
-                  )}
                   {p.range && (
                     <span
                       className="absolute left-1/2 w-px -translate-x-1/2 bg-muted"
@@ -177,10 +192,24 @@ export function ColumnChart({
               );
             })}
           </div>
+          {/* La meta es una línea continua que une la referencia de cada columna (no rayitas sueltas). */}
+          {targets.length > 1 && (
+            <svg className="pointer-events-none absolute inset-0 h-full w-full overflow-visible" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
+              <polyline
+                points={targets.map(([x, y]) => `${x},${y}`).join(" ")}
+                fill="none"
+                stroke="var(--color-paper)"
+                strokeWidth={2}
+                strokeLinejoin="round"
+                strokeLinecap="round"
+                vectorEffect="non-scaling-stroke"
+              />
+            </svg>
+          )}
           {at && (
             <div
               className={cn(
-                "pointer-events-none absolute z-10 mb-1.5 whitespace-nowrap text-[11px] leading-tight",
+                "pointer-events-none absolute z-10 mb-1.5 whitespace-nowrap text-xs leading-tight",
                 side === "center" && "-translate-x-1/2 text-center",
                 side === "right" && "-translate-x-full text-right",
               )}
@@ -198,13 +227,22 @@ export function ColumnChart({
           )}
         </div>
       </div>
-      <div className="ml-14 mt-1.5 flex text-[11px] text-muted" aria-hidden="true">
+      <div className="ml-14 mt-1.5 flex text-xs text-muted" aria-hidden="true">
         {points.map((p, i) => (
-          <span key={`${p.label}-${i}`} className={cn("min-w-0 flex-1 text-center", p.current && "font-semibold text-paper")}>
+          // La primera y la última etiqueta se alinean hacia dentro: centradas se salían de la tarjeta.
+          <span
+            key={`${p.label}-${i}`}
+            className={cn(
+              "flex min-w-0 flex-1",
+              i === 0 ? "justify-start" : i === points.length - 1 ? "justify-end" : "justify-center",
+              p.current && "font-semibold text-paper",
+            )}
+          >
             {shown.has(i) || p.current ? <span className="whitespace-nowrap">{p.label}</span> : null}
           </span>
         ))}
       </div>
+      {axis && <div className="ml-14 mt-1 text-center text-xs font-semibold text-paper">{axis}</div>}
       <ViewToggle onClick={() => setTable(true)} />
     </figure>
   );

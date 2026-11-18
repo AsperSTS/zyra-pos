@@ -46,10 +46,10 @@ export function SegmentedBar({ segments, order, empty }: { segments: Segment[]; 
             <span className={cn("h-2.5 w-2.5 shrink-0 translate-y-px rounded-[3px]", SLOTS[i])} aria-hidden="true" />
             <span className="min-w-0 flex-1 truncate">
               {p.name}
-              {p.detail && <span className="ml-2 text-[11px] text-muted">{p.detail}</span>}
+              {p.detail && <span className="ml-2 text-xs text-muted">{p.detail}</span>}
             </span>
             {p.figure && <span className="shrink-0 font-semibold tabular-nums">{p.figure}</span>}
-            <span className="w-9 shrink-0 text-right text-[11px] tabular-nums text-muted">{share(p.value)}%</span>
+            <span className="w-9 shrink-0 text-right text-xs tabular-nums text-muted">{share(p.value)}%</span>
           </li>
         ))}
       </ul>

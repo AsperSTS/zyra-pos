@@ -25,14 +25,16 @@ function PayDaysCard({ a }: { a: SalesAnalysis }) {
   return (
     <Section
       title="¿Se vende más en la quincena?"
-      note="Promedio de un día con ventas."
+      note="Promedio de un día con ventas"
       help={<p>Se consideran días de quincena el 14, 15 y 16, y del 29 al 2, cuando se concentran los pagos. Útil para planear existencias y personal.</p>}
     >
       <RankedBars
         empty="Sin ventas en este periodo."
         rows={[
-          { key: "pay", name: "Días de quincena", value: q.payAvgCents, figure: money(q.payAvgCents), detail: countLabel(q.payDays, "día", "días") },
-          { key: "other", name: "Los demás días", value: q.otherAvgCents, figure: money(q.otherAvgCents), detail: countLabel(q.otherDays, "día", "días") },
+          // La quincena es lo que se pregunta; los demás días son la referencia (gris).
+          // Verde si en quincena se vende más; rojo si menos.
+          { key: "pay", name: "Días de quincena", value: q.payAvgCents, figure: money(q.payAvgCents), detail: countLabel(q.payDays, "día", "días"), tone: q.payAvgCents >= q.otherAvgCents ? "good" : "bad" },
+          { key: "other", name: "Los demás días", value: q.otherAvgCents, figure: money(q.otherAvgCents), detail: countLabel(q.otherDays, "día", "días"), tone: "neutral" },
         ]}
       />
       <p className="mt-3 text-[13px]">{reading}</p>
@@ -57,7 +59,7 @@ export function WhenSection({ range }: { range: [number, number] }) {
               <div className="space-y-4">
               <Section
                 title="Promedio por día de la semana"
-                note="Venta promedio de cada día de la semana."
+                note={best && best.avgCents > 0 ? `El día más fuerte es el ${best.name.toLowerCase()}` : undefined}
                 help={<p>Promedio de los días con ventas. La columna más alta muestra su cifra; seleccione otra para ver la suya.</p>}
               >
                 <ColumnChart
@@ -66,19 +68,18 @@ export function WhenSection({ range }: { range: [number, number] }) {
                   average={false}
                   points={a.weekdays.map((d, i) => ({ label: SHORT[i] ?? d.name, value: d.avgCents }))}
                 />
-                {best && best.avgCents > 0 && <p className="mt-2 text-[13px]">El mejor día es el {best.name.toLowerCase()}.</p>}
               </Section>
                 <PayDaysCard a={a} />
               </div>
               <div className="space-y-4">
               <Section
                 title="Horas y días"
-                note="Venta por día y hora."
+                note="Más oscuro, más venta"
                 help={<p>Cuanto más oscuro el cuadro, mayor la venta. Útil para asignar personal en caja según la hora.</p>}
               >
                 <Heatmap heat={a.heat} exact={money} />
               </Section>
-              <Section title="Los mejores días" note="Los diez días con más ventas del periodo.">
+              <Section title="Los mejores días" note="Los diez con más venta del periodo">
                 <RankedBars
                   empty="Sin ventas en este periodo."
                   rows={a.bestDays.map((d) => ({
@@ -93,9 +94,7 @@ export function WhenSection({ range }: { range: [number, number] }) {
               </div>
             </div>
             {a.bestDays.length > 0 && (
-              <Notice lead="Uso recomendado:">
-                los días de mayor venta suelen repetirse cada año. Verifique si coinciden con fechas especiales y programe el surtido con anticipación.
-              </Notice>
+              <Notice lead="Surtido:">los días fuertes suelen repetirse cada año. Surta con anticipación.</Notice>
             )}
           </>
         );

@@ -1,8 +1,9 @@
 import { useEffect, useState } from "react";
-import { Minus, Plus, Trash2 } from "lucide-react";
+import { Minus, Plus, SlidersHorizontal, Trash2 } from "lucide-react";
 import type { QuoteLineResult } from "../../api";
 import { money, parseQty, qty } from "../../lib/format";
 import { Card } from "../../components/ui";
+import { discountText } from "./AdjustModals";
 import type { CartItem } from "./useCarts";
 
 /** Un renglón del carrito: nombre, precio vigente, promoción, cantidad y total de la línea. */
@@ -11,11 +12,14 @@ export function CartLine({
   quote,
   onQty,
   onRemove,
+  onAdjust,
 }: {
   item: CartItem;
   quote: QuoteLineResult | undefined;
   onQty: (milli: number) => void;
   onRemove: () => void;
+  /** Abre el descuento y el precio del renglón; sin él, el renglón no se ajusta. */
+  onAdjust?: () => void;
 }) {
   const { product, qtyMilli } = item;
   // Los productos por peso o volumen suben de a medio; los de pieza, de a uno.
@@ -40,23 +44,39 @@ export function CartLine({
   return (
     <Card className="p-3">
       {/* En el teléfono el nombre ocupa su propio renglón: junto a los controles quedaba en "C…". */}
-      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
-        <div className="min-w-0 basis-full sm:flex-1 sm:basis-0">
-          <div className="truncate text-sm font-semibold text-paper">{product.name}</div>
-          <div className="flex flex-wrap items-center gap-2 text-xs tabular-nums text-muted">
-            <span>
-              {money(quote?.unitPriceCents ?? product.price_cents)} /{product.unit}
-            </span>
-            {quote?.promoName && (
-              <span className="rounded bg-lime/15 px-1.5 py-0.5 text-[10px] font-bold text-lime">
-                {quote.promoName} (-{money(quote.discountCents)})
+      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 md:grid md:grid-cols-[minmax(0,1fr)_11rem_6rem_2rem] md:gap-3">
+        <button
+          type="button"
+          onClick={onAdjust}
+          disabled={!onAdjust}
+          aria-label={`Ajustar descuento o precio de ${product.name}`}
+          className="flex min-h-12 min-w-0 basis-full items-center gap-2 rounded-lg text-left disabled:cursor-default sm:flex-1 sm:basis-0"
+        >
+          <span className="min-w-0 flex-1">
+            <span className="block truncate text-sm font-semibold text-paper">{product.name}</span>
+            <span className="flex flex-wrap items-center gap-2 text-xs tabular-nums text-muted">
+              <span>
+                {money(quote?.unitPriceCents ?? product.price_cents)} /{product.unit}
               </span>
-            )}
-          </div>
-        </div>
+              {item.priceCents !== undefined && <span className="rounded bg-warn/15 px-1.5 py-0.5 font-bold text-warn">Precio manual</span>}
+              {quote?.promoName ? (
+                <span className="rounded bg-lime/15 px-1.5 py-0.5 text-xs font-bold text-lime">
+                  {quote.promoName} (-{money(quote.discountCents)})
+                </span>
+              ) : (
+                item.discount && (
+                  <span className="rounded bg-lime/15 px-1.5 py-0.5 text-xs font-bold text-lime">
+                    Descuento {discountText(item.discount)} (-{money(quote?.discountCents ?? 0)})
+                  </span>
+                )
+              )}
+            </span>
+          </span>
+          {onAdjust && <SlidersHorizontal size={16} className="shrink-0 text-muted" aria-hidden="true" />}
+        </button>
         {/* Teléfono: la cantidad va a la derecha (pulgar) y quitar el renglón, a la izquierda,
             lejos del pulgar para no borrarlo sin querer. En escritorio, el orden de siempre. */}
-        <div className="order-3 ml-auto flex items-center gap-2 sm:order-none sm:ml-0">
+        <div className="order-3 ml-auto flex items-center gap-2 sm:order-none sm:ml-0 md:justify-center">
           <button type="button" aria-label={`Quitar uno de ${product.name}`} onClick={() => onQty(qtyMilli - step)} className={stepButton}>
             <Minus size={14} />
           </button>

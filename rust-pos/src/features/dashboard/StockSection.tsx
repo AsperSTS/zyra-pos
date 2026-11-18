@@ -22,7 +22,7 @@ export function StockSection() {
           <p className="text-xs text-muted">{dataUntil(s.asOf)}</p>
           <Section
             title="Dinero parado por antigüedad"
-            note="Existencia a precio de costo, según el tiempo sin venderse."
+            note="A costo, según el tiempo sin venderse"
             help={
               <p>
                 El tiempo se cuenta desde la última venta de cada producto. La mercancía con más de seis meses sin venderse es capital inmovilizado.
@@ -32,19 +32,29 @@ export function StockSection() {
           >
             <RankedBars
               empty="Sin existencias."
-              rows={s.buckets.map((b) => ({ key: b.label, name: b.label, value: b.cents, figure: money(b.cents), detail: countLabel(b.products, "producto", "productos") }))}
+              // El color sigue a la antigüedad: verde lo que se mueve, gris lo que se frena y amarillo
+              // lo que lleva más de seis meses parado (los dos últimos grupos).
+              rows={s.buckets.map((b, i) => ({
+                key: b.label,
+                name: b.label,
+                value: b.cents,
+                figure: money(b.cents),
+                detail: countLabel(b.products, "producto", "productos"),
+                tone: i === 0 ? "good" : i >= s.buckets.length - 2 ? "warn" : "neutral",
+              }))}
             />
             {s.parkedTotalCents > 0 && (
               <div className="mt-3">
-                <Notice tone="warn" lead={`${money(s.parkedTotalCents)} en mercancía sin venderse en más de seis meses.`}>
-                  {s.uncostedProducts > 0 && `Además, ${countLabel(s.uncostedProducts, "producto con existencia no tiene", "productos con existencia no tienen")} costo registrado y no se valuó.`}
+                <Notice tone="warn" lead={`${money(s.parkedTotalCents)} parados más de seis meses.`}>
+                  {s.uncostedProducts > 0 && `${countLabel(s.uncostedProducts, "producto sin costo no se valuó", "productos sin costo no se valuaron")}.`}
                 </Notice>
               </div>
             )}
           </Section>
           <div className="grid gap-4 lg:grid-cols-2 lg:items-start">
-            <Section title="Mercancía que no se mueve" note="Mayor capital inmovilizado: más de seis meses sin venderse.">
+            <Section title="Mercancía que no se mueve" note="Más de seis meses sin venderse">
               <RankedBars
+                tone="warn"
                 empty="No hay mercancía parada."
                 rows={s.parked.map((p) => ({
                   key: p.productId,
@@ -57,17 +67,22 @@ export function StockSection() {
             </Section>
             <Section
               title="Para reponer primero"
-              note="Productos con venta que se están agotando. Barra más larga, mayor urgencia."
+              note="Lo que se agota primero va arriba"
               help={<p>Se calcula la salida diaria de los últimos tres meses. Se incluye el producto cuando la existencia alcanza para menos de dos semanas, y se sugiere pedir lo necesario para un mes.</p>}
             >
+              {/* Sin barras: casi todo está en cero y el largo no distinguía nada. Lo útil es qué y cuánto pedir. */}
               <RankedBars
+                bars={false}
                 empty="Sin urgencias: los productos con venta tienen existencia para más de dos semanas."
                 rows={s.reorder.map((r) => ({
                   key: r.productId,
                   name: r.name,
                   value: Math.max(0.5, 14 - (r.coverDays ?? 0)),
                   figure: r.suggestedMilli > 0 ? `Pedir ${qty(r.suggestedMilli)}` : "Revisar",
-                  detail: `existencia ${qty(r.stockMilli)} ${r.unit}${r.coverDays === null ? "" : ` · alcanza para ${r.coverDays < 1 ? "menos de 1 día" : `${r.coverDays.toFixed(0)} días`}`}`,
+                  detail:
+                    r.stockMilli <= 0
+                      ? "Sin existencia"
+                      : `Quedan ${qty(r.stockMilli)} ${r.unit}${r.coverDays === null ? "" : ` · ${r.coverDays < 1 ? "menos de 1 día" : `${r.coverDays.toFixed(0)} días`}`}`,
                 }))}
               />
             </Section>

@@ -1,67 +1,98 @@
 @import "tailwindcss";
 
 @theme {
-  --color-ink: #f8faf8;
+  /* Marca (dueño, 17 nov 2026): página gris claro, tarjetas blancas, barra lateral casi negra,
+     violeta para la acción principal, negro para lo seleccionado y lima como acento sobre la
+     barra oscura. El token `lime` conserva su nombre (lo usan cientos de clases) pero ahora es
+     el violeta de la acción principal; el lima de la marca es `accent`. */
+  --color-ink: #f2f2f4;
   --color-surface: #ffffff;
-  --color-card: #f0f4f1;
-  --color-line: #d4ded9;
-  --color-line-soft: #e4ebe7;
-  --color-lime: #346808;
-  --color-lime-dim: #2f5e08;
-  --color-muted: #52635b;
-  --color-paper: #0f1714;
-  --color-danger: #aa2323;
-  --color-warn: #954407;
+  --color-card: #ffffff;
+  --color-line: #e2e2e8;
+  --color-line-soft: #ececf0;
+  /* Borde de lo que se puede tocar (botones, fichas, campos): más marcado que el de una
+     tarjeta, para que un botón no se confunda con una etiqueta. */
+  --color-control-line: #cfcfd8;
+  --color-lime: #4c30cc;
+  --color-lime-dim: #3f26b0;
+  --color-accent: #c6f24e;
+  --color-rail: #141416;
+  --color-rail-line: #26262b;
+  --color-rail-text: #a1a1aa;
+  --color-good: #0f7a45;
+  --color-good-soft: #dcf5e7;
+  --color-muted: #62626b;
+  --color-paper: #111114;
+  --color-danger: #a61f1f;
+  --color-warn: #8a3f06;
   --color-info: #025f92;
-  --color-hot-lime: #346808;
+  --color-hot-lime: #4c30cc;
   --color-hot-cyan: #025f92;
-  --color-hot-amber: #954407;
+  --color-hot-amber: #8a3f06;
   --color-hot-red: #dc2626;
-  /* Gráficas (skill dataviz). Serie principal en el verde de la marca; el tono suave es el
-     contexto cuando una barra se resalta. Categóricos en orden fijo, validados con
-     validate_palette.js contra las superficies clara y oscura. Divergente azul y rojo. */
-  --color-viz-main: #346808;
-  --color-viz-main-soft: #a9c690;
+  /* Gráficas (skill dataviz y dueño, 17 nov 2026): el color dice algo, no adorna.
+     `main` gris oscuro para la magnitud (cuánto), `main-soft` su contexto; `pos` verde para lo
+     que sube o está bien, `neg` rojo para pérdida o lo que baja, `warn` amarillo para lo que
+     pide atención; `brand` violeta solo para intensidad (mapa de horas). Categóricos en orden
+     fijo, validados con validate_palette.js contra las superficies clara y oscura. */
+  --color-viz-main: #52525b;
+  --color-viz-main-soft: #c9c9d1;
+  --color-viz-warn: #d99100;
+  --color-viz-brand: #4c30cc;
   --color-viz-c1: #2a78d6;
   --color-viz-c2: #eb6834;
   --color-viz-c3: #1baf7a;
   --color-viz-c4: #eda100;
   --color-viz-c5: #e87ba4;
   --color-viz-c6: #008300;
-  --color-viz-pos: #2a78d6;
+  --color-viz-pos: #17955a;
   --color-viz-neg: #e34948;
-  --color-viz-track: #dfe7e2;
+  --color-viz-track: #e8e8ee;
 }
 
 :root[data-theme="dark"],
 .dark {
-  --color-ink: #070b0a;
-  --color-surface: #0d1311;
-  --color-card: #121a17;
-  --color-line: #1f2b26;
-  --color-line-soft: #17211d;
-  --color-lime: #c6f24e;
-  --color-lime-dim: #9ec93a;
-  --color-muted: #8a9a93;
-  --color-paper: #e8f0ec;
-  --color-danger: #ff6b6b;
+  --color-ink: #141417;
+  --color-surface: #1b1b1f;
+  --color-card: #1e1e23;
+  --color-line: #2e2e35;
+  --color-line-soft: #24242a;
+  --color-control-line: #3a3a43;
+  --color-lime: #ab9dff;
+  --color-lime-dim: #9a8af7;
+  --color-accent: #c6f24e;
+  --color-rail: #0b0b0d;
+  --color-rail-line: #1f1f24;
+  --color-rail-text: #9a9aa5;
+  --color-good: #4ade80;
+  --color-good-soft: #123222;
+  --color-muted: #9a9aa5;
+  --color-paper: #f2f2f5;
+  --color-danger: #ff7a7a;
   --color-warn: #ffb84d;
-  --color-info: #6fc3ff;
-  --color-hot-lime: #d4ff3a;
-  --color-hot-cyan: #22e4ff;
+  --color-info: #7fb2ff;
+  --color-hot-lime: #ab9dff;
+  --color-hot-cyan: #7fb2ff;
   --color-hot-amber: #ffc20e;
   --color-hot-red: #ff2e63;
-  --color-viz-main: #c6f24e;
-  --color-viz-main-soft: #56702a;
+  --color-viz-main: #d4d4d8;
+  --color-viz-main-soft: #4b4b55;
+  --color-viz-warn: #e8b03a;
+  --color-viz-brand: #9d8cff;
   --color-viz-c1: #3987e5;
   --color-viz-c2: #d95926;
   --color-viz-c3: #199e70;
   --color-viz-c4: #c98500;
   --color-viz-c5: #d55181;
   --color-viz-c6: #0ca30c;
-  --color-viz-pos: #3987e5;
+  --color-viz-pos: #3ecf7f;
   --color-viz-neg: #e66767;
-  --color-viz-track: #1f2b26;
+  --color-viz-track: #26262c;
+}
+
+/* Controles nativos (casillas, listas) en el esquema del tema de la app. */
+:root[data-theme="dark"] {
+  color-scheme: dark;
 }
 
 * {
@@ -74,9 +105,20 @@ body,
   height: 100%;
 }
 
+/* La barra de título transparente de macOS toma el fondo de `html` y `body`: van en el color de
+   la barra lateral para que quede oscura en ambos temas (dueño). El contenido pinta su fondo
+   en `#root`. */
+html {
+  background: var(--color-rail);
+}
+
+#root {
+  background: var(--color-ink);
+}
+
 body {
   margin: 0;
-  background: var(--color-ink);
+  background: var(--color-rail);
   color: var(--color-paper);
   font-family:
     ui-sans-serif,
@@ -109,7 +151,7 @@ input[type="number"]::-webkit-outer-spin-button {
   background: transparent;
 }
 ::-webkit-scrollbar-thumb {
-  background: #24332d;
+  background: color-mix(in srgb, var(--color-muted) 45%, transparent);
   border-radius: 999px;
   border: 2px solid var(--color-ink);
 }
@@ -332,4 +374,10 @@ body,
 }
 .toast-in {
   animation: toast-in 180ms ease-out both;
+}
+
+/* Tiras de fichas que se desplazan de lado: el borde derecho se desvanece para avisarlo. */
+.fade-edge-x {
+  -webkit-mask-image: linear-gradient(to right, var(--color-ink) calc(100% - 28px), transparent);
+  mask-image: linear-gradient(to right, var(--color-ink) calc(100% - 28px), transparent);
 }

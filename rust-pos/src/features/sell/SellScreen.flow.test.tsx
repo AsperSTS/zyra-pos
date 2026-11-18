@@ -244,3 +244,37 @@ describe("Vender: flujo completo con el núcleo simulado", () => {
     expect(buscador.value).toBe("coca");
   });
 });
+
+describe("Vender: búsqueda con teclado", () => {
+  beforeEach(() => vi.mocked(invoke).mockReset());
+  afterEach(cleanup);
+
+  const leche: Product = { ...coca, id: "P2", name: "COCA-COLA 2 L", barcode: "7501055300099", internal_code: "8432", price_cents: 4200 };
+
+  it("las flechas mueven el resaltado, Enter agrega el resaltado y Esc cierra la lista", async () => {
+    const calls: Call[] = [];
+    fakeCore(calls, { list_products: () => [coca, leche] });
+    const user = userEvent.setup();
+    pantalla();
+
+    const buscador = await screen.findByLabelText("Buscar producto");
+    await user.type(buscador, "coca");
+    const opciones = await screen.findAllByRole("button", { name: /COCA-COLA/ });
+    expect(opciones[0]!.getAttribute("aria-current")).toBe("true");
+
+    await user.keyboard("{ArrowDown}");
+    expect(opciones[1]!.getAttribute("aria-current")).toBe("true");
+    expect(opciones[0]!.getAttribute("aria-current")).toBe("false");
+    await user.keyboard("{ArrowUp}{ArrowUp}");
+    expect(opciones[0]!.getAttribute("aria-current")).toBe("true");
+
+    await user.keyboard("{ArrowDown}{Enter}");
+    await waitFor(() => expect(screen.getByRole("button", { name: /Quitar COCA-COLA 2 L del carrito/ })).toBeTruthy());
+
+    await user.type(buscador, "coca");
+    await screen.findAllByRole("button", { name: /COCA-COLA/ });
+    await user.keyboard("{Escape}");
+    expect(screen.queryAllByRole("button", { name: /existencia/ })).toHaveLength(0);
+    expect((buscador as HTMLInputElement).value).toBe("");
+  });
+});

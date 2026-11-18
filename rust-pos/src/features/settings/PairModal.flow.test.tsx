@@ -82,7 +82,7 @@ describe("Emparejar equipo", () => {
     abrir();
     await user.click(await screen.findByRole("tab", { name: "Escanear código" }));
     await user.click(screen.getByRole("button", { name: "Conectar" }));
-    expect((await screen.findByRole("alert")).textContent).toContain("Escanea o pega el código del otro equipo.");
+    expect((await screen.findByRole("alert")).textContent).toContain("Escanee o pegue el código del otro equipo.");
     expect(calls.some((c) => c.cmd === "pair_with")).toBe(false);
   });
 

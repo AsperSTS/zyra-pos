@@ -115,7 +115,7 @@ export function Scanner({
         const text = String(reason);
         if (text.includes("NotAllowed") || text.includes("Permission")) {
           setError(
-            "No hay permiso para usar la cámara. Revisa los ajustes del sistema o del navegador.",
+            "No hay permiso para usar la cámara. Revise los ajustes del sistema o del navegador.",
           );
         } else if (text.includes("NotFound") || text.includes("Devices")) {
           setError("No se encontró una cámara disponible.");
@@ -173,7 +173,7 @@ export function Scanner({
         ) : (
           <div className="flex items-center gap-2 text-xs text-muted">
             <ScanLine size={14} className="text-lime" />
-            También puedes usar un lector USB: se comporta como teclado.
+            También funciona un lector USB: se comporta como teclado.
           </div>
         )}
 

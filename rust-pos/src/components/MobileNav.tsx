@@ -39,7 +39,7 @@ export function MobileNav<T extends string>({
   const bar = rest.length === 1 ? [...direct, ...rest] : direct;
   const more = rest.length === 1 ? [] : rest;
   const inMore = more.some((item) => item.id === current);
-  const tab = "flex min-h-14 flex-col items-center justify-center gap-1 text-[11px] font-semibold transition-colors";
+  const tab = "flex min-h-14 flex-col items-center justify-center gap-1 text-xs font-semibold transition-colors";
 
   return (
     <nav aria-label="Pantallas" className="safe-bottom fixed inset-x-0 bottom-0 z-30 border-t border-line bg-surface md:hidden">

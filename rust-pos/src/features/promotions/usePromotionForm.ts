@@ -34,12 +34,12 @@ export interface PromotionDraft {
 /** Mensaje de lo que falta en el paso `step`, o `null` si se puede avanzar. */
 export function stepProblem(step: PromoStep, d: PromotionDraft): string | null {
   if (step === 2) {
-    if (d.promoType === "precio_cliente" && !d.selectedCustomerId) return "Selecciona un cliente para esta promoción.";
-    if (d.selectedProductIds.length === 0) return "Selecciona al menos un producto.";
+    if (d.promoType === "precio_cliente" && !d.selectedCustomerId) return "Seleccione un cliente para esta promoción.";
+    if (d.selectedProductIds.length === 0) return "Seleccione al menos un producto.";
   }
   if (step === 3) {
-    if (d.promoType === "mayoreo") return parseMoney(d.wholesalePriceStr) <= 0 ? "Ingresa un precio de mayoreo válido." : null;
-    if (d.promoType === "precio_cliente") return parseMoney(d.specialPriceStr) <= 0 ? "Ingresa un precio especial válido." : null;
+    if (d.promoType === "mayoreo") return parseMoney(d.wholesalePriceStr) <= 0 ? "Ingrese un precio de mayoreo válido." : null;
+    if (d.promoType === "precio_cliente") return parseMoney(d.specialPriceStr) <= 0 ? "Ingrese un precio especial válido." : null;
     if (d.buyQty <= d.payQty || d.payQty < 1) return "La cantidad a llevar debe ser mayor a la cantidad a pagar.";
   }
   return null;

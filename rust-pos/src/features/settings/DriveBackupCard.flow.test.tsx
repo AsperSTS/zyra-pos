@@ -46,7 +46,7 @@ describe("Respaldo en Google Drive", () => {
     expect(screen.getByLabelText("Secreto de cliente").getAttribute("type")).toBe("password");
 
     await user.click(screen.getByRole("button", { name: "Guardar" }));
-    expect(await screen.findByText("Pega el ID de cliente de Google completo.")).not.toBeNull();
+    expect(await screen.findByText("Pegue el ID de cliente de Google completo.")).not.toBeNull();
     expect(calls.some((c) => c.cmd === "drive_configure")).toBe(false);
 
     await user.type(screen.getByLabelText("ID de cliente de Google"), "123456789-abc.apps.googleusercontent.com");

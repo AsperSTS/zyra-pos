@@ -89,7 +89,7 @@ export function DevicesSection({
                 <div key={peer.device_id} className="flex flex-wrap items-center justify-between gap-2 py-2.5 text-xs">
                   <div className="min-w-0">
                     <div className="truncate font-bold">{peer.name}</div>
-                    <div className="text-[11px] text-muted">
+                    <div className="text-xs text-muted">
                       {peer.last_seen ? `Última conexión ${dateTime(peer.last_seen)}` : "Aún no se ha conectado"}
                     </div>
                   </div>
@@ -110,7 +110,7 @@ export function DevicesSection({
           </div>
         )}
         {status && (
-          <p className="text-[11px] text-muted">
+          <p className="text-xs text-muted">
             Dirección de este equipo en la red: <span className="font-mono">{status.ip || "sin red"}{status.ip ? `:${status.port}` : ""}</span>
           </p>
         )}

@@ -3,7 +3,9 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useId,
   useMemo,
+  useRef,
   useState,
   type ButtonHTMLAttributes,
   type ComponentPropsWithRef,
@@ -21,9 +23,9 @@ type ButtonSize = "sm" | "md" | "lg";
 
 const buttonVariants: Record<ButtonVariant, string> = {
   primary:
-    "bg-lime text-ink hover:bg-lime-dim active:scale-[0.98] shadow-[0_0_0_1px_rgba(198,242,78,0.2)]",
+    "bg-lime text-ink hover:bg-lime-dim active:scale-[0.98]",
   secondary:
-    "bg-card text-paper border border-line hover:bg-line-soft active:scale-[0.98]",
+    "bg-surface text-paper border border-control-line hover:bg-line-soft active:scale-[0.98]",
   ghost: "text-muted hover:text-paper hover:bg-card active:scale-[0.98]",
   danger:
     "bg-danger/10 text-danger border border-danger/30 hover:bg-danger/20 active:scale-[0.98]",
@@ -47,6 +49,7 @@ export function Button({
 }) {
   return (
     <button
+      data-variant={variant}
       className={cn(
         "inline-flex items-center justify-center font-semibold transition-all duration-150 disabled:pointer-events-none disabled:opacity-40",
         buttonVariants[variant],
@@ -86,6 +89,16 @@ export function Card({
 /** Ventanas abiertas, de la más vieja a la más nueva. */
 const openModals: symbol[] = [];
 
+const FOCUSABLE = 'a[href], button:not(:disabled), input:not(:disabled):not([type="hidden"]), select:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex="-1"])';
+
+/** Tipos de campo en los que Enter confirma la ventana (no en casillas, botones ni archivos). */
+const ENTER_SUBMITS = new Set(["text", "number", "tel", "email", "password", "date", "time", "url"]);
+
+/**
+ * Ventana modal accesible: `role="dialog"`, foco atrapado dentro, foco devuelto al cerrar,
+ * Esc cierra solo la de arriba y Enter en un campo confirma con el botón principal del pie.
+ * Un campo que usa Enter para otra cosa (buscadores) lleva `data-enter="none"`.
+ */
 export function Modal({
   open,
   onClose,
@@ -103,6 +116,9 @@ export function Modal({
   footer?: ReactNode;
   wide?: boolean;
 }) {
+  const titleId = useId();
+  const dialog = useRef<HTMLDivElement>(null);
+
   useEffect(() => {
     if (!open) return;
     const token = Symbol("modal");
@@ -112,14 +128,49 @@ export function Modal({
       if (event.key === "Escape" && openModals[openModals.length - 1] === token) onClose();
     };
     window.addEventListener("keydown", onKey);
+    // El foco entra a la ventana y, al cerrarla, regresa a donde estaba.
+    const before = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    const box = dialog.current;
+    if (box && !box.contains(document.activeElement)) {
+      const first = box.querySelector<HTMLElement>("[data-modal-body]")?.querySelector<HTMLElement>(FOCUSABLE) ?? box;
+      first.focus({ preventScroll: true });
+    }
     return () => {
       window.removeEventListener("keydown", onKey);
       const index = openModals.indexOf(token);
       if (index >= 0) openModals.splice(index, 1);
+      if (before?.isConnected) before.focus({ preventScroll: true });
     };
   }, [open, onClose]);
 
   if (!open) return null;
+
+  const onKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
+    const box = dialog.current;
+    if (!box || event.defaultPrevented) return;
+    if (event.key === "Tab") {
+      const items = [...box.querySelectorAll<HTMLElement>(FOCUSABLE)];
+      const [first, last] = [items[0], items[items.length - 1]];
+      if (!first || !last) return;
+      if (event.shiftKey && document.activeElement === first) {
+        event.preventDefault();
+        last.focus();
+      } else if (!event.shiftKey && document.activeElement === last) {
+        event.preventDefault();
+        first.focus();
+      }
+      return;
+    }
+    const target = event.target;
+    if (event.key !== "Enter" || event.nativeEvent.isComposing || !(target instanceof HTMLInputElement)) return;
+    if (!ENTER_SUBMITS.has(target.type) || target.dataset.enter === "none") return;
+    const actions = box.querySelectorAll<HTMLButtonElement>('[data-modal-footer] button[data-variant="primary"], [data-modal-footer] button[data-variant="danger"]');
+    const main = actions[actions.length - 1];
+    if (main && !main.disabled) {
+      event.preventDefault();
+      main.click();
+    }
+  };
 
   return (
     <div
@@ -128,14 +179,20 @@ export function Modal({
     >
       <div className="absolute inset-0" onClick={onClose} />
       <div
+        ref={dialog}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={titleId}
+        tabIndex={-1}
+        onKeyDown={onKeyDown}
         className={cn(
-          "animate-slide-up relative flex max-h-[calc(var(--app-height,100dvh)*0.92)] w-full flex-col overflow-hidden rounded-t-3xl border border-line bg-surface shadow-2xl sm:rounded-3xl",
+          "animate-slide-up relative flex max-h-[calc(var(--app-height,100dvh)*0.92)] w-full flex-col overflow-hidden rounded-t-3xl border border-line bg-surface shadow-2xl outline-none sm:rounded-3xl",
           wide ? "sm:max-w-3xl" : "sm:max-w-lg",
         )}
       >
         <div className="flex items-start justify-between gap-4 border-b border-line px-5 py-4">
           <div>
-            <h2 className="text-base font-semibold tracking-tight">{title}</h2>
+            <h2 id={titleId} className="text-base font-semibold tracking-tight">{title}</h2>
             {subtitle && (
               <p className="mt-0.5 text-xs text-muted">{subtitle}</p>
             )}
@@ -148,9 +205,9 @@ export function Modal({
             <X size={18} />
           </button>
         </div>
-        <div className="flex-1 overflow-y-auto px-5 py-4">{children}</div>
+        <div data-modal-body className="flex-1 overflow-y-auto px-5 py-4">{children}</div>
         {footer && (
-          <div className="safe-bottom border-t border-line bg-surface px-5 py-4">
+          <div data-modal-footer className="safe-bottom border-t border-line bg-surface px-5 py-4">
             {footer}
           </div>
         )}
@@ -172,11 +229,11 @@ export function Field({
 }) {
   return (
     <label className={cn("block", className)}>
-      <span className="mb-1.5 block text-[11px] font-semibold uppercase tracking-wider text-muted">
+      <span className="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-muted">
         {label}
       </span>
       {children}
-      {hint && <span className="mt-1 block text-[11px] text-muted">{hint}</span>}
+      {hint && <span className="mt-1 block text-xs text-muted">{hint}</span>}
     </label>
   );
 }
@@ -188,7 +245,7 @@ export function Input({
   return (
     <input
       className={cn(
-        "h-11 w-full rounded-xl border border-line bg-ink px-3.5 text-sm text-paper outline-none transition-colors placeholder:text-muted focus:border-lime/60",
+        "h-11 w-full rounded-xl border border-control-line bg-surface px-3.5 text-sm text-paper outline-none transition-colors placeholder:text-muted focus:border-lime/60",
         className,
       )}
       {...props}
@@ -204,7 +261,7 @@ export function Select({
   return (
     <select
       className={cn(
-        "h-11 w-full appearance-none rounded-xl border border-line bg-ink px-3.5 text-sm text-paper outline-none transition-colors focus:border-lime/60",
+        "h-11 w-full appearance-none rounded-xl border border-control-line bg-surface px-3.5 text-sm text-paper outline-none transition-colors focus:border-lime/60",
         className,
       )}
       {...props}
@@ -217,8 +274,9 @@ export function Select({
 type Tone = "lime" | "muted" | "danger" | "warn" | "info";
 
 const badgeTones: Record<Tone, string> = {
-  lime: "bg-lime/10 text-lime border-lime/20",
-  muted: "bg-white/5 text-muted border-white/10",
+  // `lime` es el estado bueno (abierta, lista, a favor): verde menta, como en la marca.
+  lime: "bg-good-soft text-good border-transparent",
+  muted: "bg-ink text-muted border-line",
   danger: "bg-danger/10 text-danger border-danger/20",
   warn: "bg-warn/10 text-warn border-warn/20",
   info: "bg-info/10 text-info border-info/20",
@@ -236,7 +294,7 @@ export function Badge({
   return (
     <span
       className={cn(
-        "inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide",
+        "inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-xs font-semibold uppercase tracking-wide",
         badgeTones[tone],
         className,
       )}
@@ -259,20 +317,20 @@ export function Stat({
 }) {
   return (
     <div className="rounded-2xl border border-line bg-card px-4 py-3.5">
-      <div className="text-[10px] font-semibold uppercase tracking-wider text-muted">
+      <div className="text-[13px] text-muted">
         {label}
       </div>
       <div
         className={cn(
           "mt-1 text-xl font-semibold tracking-tight tabular-nums",
-          tone === "lime" && "text-lime",
+          tone === "lime" && "text-paper",
           tone === "danger" && "text-danger",
           tone === "warn" && "text-warn",
         )}
       >
         {value}
       </div>
-      {hint && <div className="mt-0.5 text-[11px] text-muted">{hint}</div>}
+      {hint && <div className="mt-0.5 text-xs text-muted">{hint}</div>}
     </div>
   );
 }
@@ -341,7 +399,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
     <ToastContext.Provider value={value}>
       {children}
       {/* Arriba a la derecha: abajo tapaba el botón de cobrar y la barra de navegación móvil. */}
-      <div className="pointer-events-none fixed left-1/2 top-[calc(env(safe-area-inset-top)+3rem)] z-[60] flex w-[min(92vw,420px)] -translate-x-1/2 flex-col gap-2 md:left-auto md:right-6 md:translate-x-0">
+      <div aria-live="polite" className="pointer-events-none fixed left-1/2 top-[calc(env(safe-area-inset-top)+3rem)] z-[60] flex w-[min(92vw,420px)] -translate-x-1/2 flex-col gap-2 md:bottom-6 md:left-[15rem] md:top-auto md:translate-x-0 md:flex-col-reverse">
         {items.map((item) => (
           <div
             key={item.id}
@@ -356,7 +414,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
             )}
           >
             {item.kind === "success" ? (
-              <CheckCircle2 size={17} className="mt-0.5 shrink-0 text-lime" />
+              <CheckCircle2 size={17} className="mt-0.5 shrink-0 text-good" />
             ) : item.kind === "error" ? (
               <XCircle size={17} className="mt-0.5 shrink-0 text-danger" />
             ) : (

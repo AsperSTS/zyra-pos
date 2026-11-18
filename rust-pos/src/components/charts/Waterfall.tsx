@@ -3,8 +3,11 @@ import { cn } from "../ui";
 export type WaterfallStep = {
   label: string;
   value: number;
-  /** `total` parte de cero; `down` resta de lo que va; `info` se muestra aparte y no resta. */
-  kind: "total" | "down" | "info";
+  /**
+   * `total` parte de cero; `down` resta de lo que va; `unknown` también resta, pero en gris:
+   * es una parte sin medir, no una pérdida. `info` se muestra aparte y no resta.
+   */
+  kind: "total" | "down" | "unknown" | "info";
   /** Texto breve bajo el nombre. */
   note?: string;
 };
@@ -19,24 +22,38 @@ export function Waterfall({ steps, format }: { steps: WaterfallStep[]; format: (
   const bars = steps.map((step) => {
     let start = 0;
     let end = step.value;
-    if (step.kind === "down") {
+    const subtracts = step.kind === "down" || step.kind === "unknown";
+    if (subtracts) {
       end = running;
       start = running - step.value;
     }
-    if (step.kind !== "info") running = step.kind === "down" ? start : step.value;
-    return { step, start: Math.min(start, end), end: Math.max(start, end) };
+    if (step.kind !== "info") running = subtracts ? start : step.value;
+    return { step, subtracts, start: Math.min(start, end), end: Math.max(start, end) };
   });
   const scale = Math.max(1, ...bars.map((b) => b.end));
   return (
     <ol className="space-y-3">
-      {bars.map(({ step, start, end }) => {
+      {bars.map(({ step, subtracts, start, end }, index) => {
         const negative = step.value < 0;
-        const tone = step.kind === "down" ? "bg-viz-neg" : step.kind === "info" ? "bg-viz-main-soft" : negative ? "bg-viz-neg" : "bg-viz-main";
+        // La venta en gris oscuro (magnitud); restar costo o gastos es normal: gris. Lo que queda,
+        // en verde si es ganancia y en rojo si es pérdida.
+        const tone =
+          step.kind === "down"
+            ? "bg-muted/45"
+            : step.kind === "unknown"
+              ? "bg-muted/20 outline outline-1 -outline-offset-1 outline-dashed outline-muted/50"
+              : step.kind === "info"
+                ? "bg-viz-main-soft"
+                : negative
+                  ? "bg-viz-neg"
+                  : index === 0
+                    ? "bg-viz-main"
+                    : "bg-viz-pos";
         return (
           <li key={step.label} className="grid grid-cols-[1fr_auto] gap-x-3 gap-y-1 md:grid-cols-[11rem_1fr_auto] md:items-center">
             <div className="min-w-0">
               <div className="text-[13px]">{step.label}</div>
-              {step.note && <div className="text-[11px] text-muted">{step.note}</div>}
+              {step.note && <div className="text-xs text-muted">{step.note}</div>}
             </div>
             <div className="relative order-last col-span-2 h-3 rounded-r-[4px] bg-viz-track/60 md:order-none md:col-span-1" aria-hidden="true">
               {step.value !== 0 && (
@@ -47,9 +64,9 @@ export function Waterfall({ steps, format }: { steps: WaterfallStep[]; format: (
               )}
             </div>
             <div className="text-right text-[13px] font-semibold tabular-nums md:w-28">
-              {step.kind === "down" && step.value > 0 ? "−" : ""}
+              {subtracts && step.value > 0 ? "−" : ""}
               {format(Math.abs(step.value))}
-              {negative && step.kind !== "down" ? " (pérdida)" : ""}
+              {negative && step.kind === "total" ? " (pérdida)" : ""}
             </div>
           </li>
         );

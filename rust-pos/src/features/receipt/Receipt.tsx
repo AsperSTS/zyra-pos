@@ -167,7 +167,7 @@ export function Receipt({
       <div className="receipt-print mx-auto max-w-sm rounded-2xl bg-white p-5 font-mono text-[12px] leading-relaxed text-black">
         <div className="text-center">
           <div className="text-lg font-bold uppercase tracking-[0.2em]">{businessName}</div>
-          <div className="text-[10px] uppercase tracking-widest text-neutral-500">
+          <div className="text-xs uppercase tracking-widest text-neutral-500">
             Punto de venta
           </div>
         </div>
@@ -197,12 +197,12 @@ export function Receipt({
                 <span className="shrink-0">{money(item.subtotal_cents)}</span>
               </div>
               {item.promo_name && (
-                <div className="text-[10px] font-medium text-emerald-700">
+                <div className="text-xs font-medium text-emerald-700">
                   Promoción: {item.promo_name}
                 </div>
               )}
               {item.qty_milli > 1000 && (
-                <div className="text-[10px] text-neutral-500">
+                <div className="text-xs text-neutral-500">
                   {money(item.unit_price_cents)} c/u
                   {item.discount_cents > 0
                     ? ` · desc. ${money(item.discount_cents)}`
@@ -214,7 +214,7 @@ export function Receipt({
         </div>
         <div className="my-3 border-t border-dashed border-neutral-300" />
         {sale.status === "cancelada" && (
-          <div className="mb-2 rounded border border-red-400 bg-red-50 px-2 py-1 text-center text-[10px] font-bold uppercase tracking-widest text-red-600">
+          <div className="mb-2 rounded border border-red-400 bg-red-50 px-2 py-1 text-center text-xs font-bold uppercase tracking-widest text-red-600">
             Cancelado{sale.cancel_reason ? ` · ${sale.cancel_reason}` : ""}
           </div>
         )}
@@ -259,12 +259,12 @@ export function Receipt({
           </>
         )}
         <div className="my-3 border-t border-dashed border-neutral-300" />
-        <div className="text-center text-[10px] text-neutral-500">
+        <div className="text-center text-xs text-neutral-500">
           {footer}
         </div>
       </div>
 
-      <div className="mt-3 flex items-center justify-center gap-1.5 text-[11px] text-muted">
+      <div className="mt-3 flex items-center justify-center gap-1.5 text-xs text-muted">
         <Copy size={12} />
         El ticket se arma en este dispositivo. No se sube a ningún servidor.
       </div>

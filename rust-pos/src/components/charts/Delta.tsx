@@ -7,13 +7,13 @@ import { cn } from "../ui";
  */
 export function Delta({ pct, against, className }: { pct: number | null; against: string; className?: string }) {
   if (pct === null) {
-    return <span className={cn("text-[11px] text-muted", className)}>Sin comparación disponible</span>;
+    return <span className={cn("text-xs text-muted", className)}>Sin comparación disponible</span>;
   }
   const rounded = Math.round(pct);
   const Icon = rounded > 0 ? ArrowUpRight : rounded < 0 ? ArrowDownRight : Minus;
   return (
-    <span className={cn("inline-flex flex-wrap items-center gap-x-1 text-[11px] text-muted", className)}>
-      <span className={cn("inline-flex items-center gap-0.5 font-semibold", rounded > 0 ? "text-lime" : rounded < 0 ? "text-danger" : "text-muted")}>
+    <span className={cn("inline-flex flex-wrap items-center gap-x-1 text-xs text-muted", className)}>
+      <span className={cn("inline-flex items-center gap-0.5 font-semibold", rounded > 0 ? "text-good" : rounded < 0 ? "text-danger" : "text-muted")}>
         <Icon size={13} strokeWidth={2.4} aria-hidden="true" />
         {rounded > 0 ? "+" : ""}
         {rounded}%

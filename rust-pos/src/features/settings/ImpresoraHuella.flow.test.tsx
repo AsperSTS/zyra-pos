@@ -142,7 +142,7 @@ describe("Ajustes › Huella o rostro", () => {
 
   it("apagada explica cómo activarla y no ofrece apagarla", async () => {
     abrir({ available: true, enabled: false, locked: false, kind: "fingerprint" });
-    expect(await screen.findByText(/Apagada\. Se activa al entrar con tu PIN/)).not.toBeNull();
+    expect(await screen.findByText(/Apagada\. Se activa al entrar con su PIN/)).not.toBeNull();
     expect(screen.queryByRole("button", { name: "Desactivar" })).toBeNull();
   });
 

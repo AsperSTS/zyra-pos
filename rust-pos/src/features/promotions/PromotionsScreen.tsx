@@ -1,10 +1,13 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { RowSkeletons } from "../../components/Skeleton";
-import { Plus, Search, Tag, CheckCircle2, Ban } from "lucide-react";
+import { Plus, Search, CheckCircle2, Ban } from "lucide-react";
 import { api, type PromotionItem } from "../../api";
 import type { Customer, Product } from "../../bindings";
-import { Badge, Button, Card, Empty, Input, Stat, cn, useToast } from "../../components/ui";
+import { Badge, Button, Card, Empty, Input, useToast } from "../../components/ui";
+import { FilterChips, ScreenHeader } from "../../components/ScreenHeader";
+import { PhoneAction, StatRow } from "../../components/phone";
+import { usePhone } from "../../lib/usePhone";
 import { countLabel, dateTime, includesFolded, money } from "../../lib/format";
 import { EndPromotionModal } from "./EndPromotionModal";
 import { NewPromotionModal } from "./NewPromotionModal";
@@ -25,6 +28,7 @@ export function PromotionsScreen({
   const promosQuery = useQuery({ queryKey: ["promotions"], queryFn: () => api.listPromotions() });
   const promotions: PromotionItem[] = promosQuery.data ?? [];
   const loading = promosQuery.isPending;
+  const phone = usePhone();
   const [query, setQuery] = useState("");
   const [tab, setTab] = useState<TabFilter>("todas");
 
@@ -100,62 +104,50 @@ export function PromotionsScreen({
   };
 
   return (
-    <div className="min-h-0 w-full flex-1 space-y-5 overflow-y-auto px-4 py-5 md:px-6">
-      {/* Encabezado */}
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <div>
-          <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-paper flex items-center gap-2">
-            <Tag size={24} className="text-muted" />
-            Promociones y Descuentos
-          </h1>
-          <p className="text-xs sm:text-sm text-muted mt-0.5">
-            2×1, 3×2, mayoreo por volumen y precios preferenciales para clientes
-          </p>
-        </div>
-        <Button variant="primary" onClick={() => setShowNew(true)} className="self-start sm:self-auto min-h-[48px]">
-          <Plus size={18} /> Nueva Promoción
-        </Button>
-      </div>
-
-      {/* Métricas */}
-      <div className="grid grid-cols-3 gap-3">
-        <Stat label="Total Promociones" value={stats.total} hint="registradas" />
-        <Stat label="Activas Ahora" value={stats.activas} tone={stats.activas > 0 ? "lime" : undefined} hint="en catálogo" />
-        <Stat label="Finalizadas" value={stats.finalizadas} hint="histórico" />
-      </div>
-
-      {/* Filtros y Búsqueda */}
-      <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
-        <div className="flex items-center gap-1.5 overflow-x-auto pb-1 sm:pb-0">
-          {(["todas", "activas", "finalizadas"] as TabFilter[]).map((t) => (
-            <button
-              key={t}
-              type="button"
-              onClick={() => setTab(t)}
-              className={cn(
-                "rounded-full px-3.5 py-1.5 text-xs font-semibold capitalize transition-colors min-h-[40px]",
-                "border",
-                tab === t
-                  ? "border-lime/40 bg-lime/10 text-lime"
-                  : "border-line bg-card text-muted hover:text-paper",
-              )}
-            >
-              {t}
-            </button>
-          ))}
-        </div>
-
-        <div className="relative w-full sm:w-64">
-          <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-muted" />
-          <Input
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            placeholder="Buscar promoción..."
-            className="pl-9"
+    <div className="relative flex h-full min-h-0 flex-col">
+      <ScreenHeader
+        title="Promociones y descuentos"
+        subtitle="2×1, 3×2, mayoreo por volumen y precios preferenciales para clientes"
+        actions={
+          !phone && (
+            <Button onClick={() => setShowNew(true)}>
+              <Plus size={16} /> Nueva promoción
+            </Button>
+          )
+        }
+      >
+        {promotions.length > 0 && (
+          <div className="mt-3 md:mt-4">
+            <StatRow
+              className="grid-cols-3"
+              stats={[
+                { label: "Total promociones", value: stats.total, hint: "registradas" },
+                { label: "Activas ahora", value: stats.activas, tone: stats.activas > 0 ? "lime" : undefined, hint: "en catálogo" },
+                { label: "Finalizadas", value: stats.finalizadas, hint: "histórico" },
+              ]}
+            />
+          </div>
+        )}
+        <div className="mt-3 flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between md:mt-4">
+          <FilterChips
+            label="Filtrar promociones"
+            value={tab}
+            onChange={setTab}
+            items={[
+              // En minúscula en el texto; la ficha pone la primera letra en mayúscula al dibujarla.
+              { id: "todas", label: "todas" },
+              { id: "activas", label: "activas" },
+              { id: "finalizadas", label: "finalizadas" },
+            ]}
           />
+          <div className="relative w-full sm:w-64">
+            <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-muted" />
+            <Input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Buscar promoción…" className="pl-9" />
+          </div>
         </div>
-      </div>
+      </ScreenHeader>
 
+      <div className="flex-1 space-y-4 overflow-y-auto px-4 pb-24 pt-3 md:px-6 md:py-4">
       {/* Lista de Promociones */}
       {loading ? (
         <RowSkeletons rows={4} />
@@ -165,12 +157,15 @@ export function PromotionsScreen({
           hint={
             query
               ? "No se encontraron promociones que coincidan con la búsqueda."
-              : "Activa una nueva promoción para incentivar las ventas en mostrador."
+              : "Cree una nueva promoción para incentivar las ventas en mostrador."
           }
           action={
-            <Button variant="secondary" onClick={() => setShowNew(true)}>
-              <Plus size={16} /> Crear primera promoción
-            </Button>
+            // En el teléfono ya está «Nueva promoción» abajo a la derecha: no se repite.
+            !phone && !query && (
+              <Button variant="secondary" onClick={() => setShowNew(true)}>
+                <Plus size={16} /> Crear primera promoción
+              </Button>
+            )
           }
         />
       ) : (
@@ -203,7 +198,7 @@ export function PromotionsScreen({
                 </div>
               </div>
 
-              <div className="space-y-2 pt-2 border-t border-line text-[11px] text-muted">
+              <div className="space-y-2 pt-2 border-t border-line text-xs text-muted">
                 <div className="flex justify-between">
                   <span>Creada:</span>
                   <span>{dateTime(p.createdAt)}</span>
@@ -221,7 +216,7 @@ export function PromotionsScreen({
                     className="w-full mt-2"
                     onClick={() => setEndTarget(p)}
                   >
-                    Finalizar Promoción
+                    Finalizar promoción
                   </Button>
                 )}
               </div>
@@ -229,6 +224,10 @@ export function PromotionsScreen({
           ))}
         </div>
       )}
+
+      </div>
+
+      <PhoneAction onClick={() => setShowNew(true)} icon={<Plus size={20} />}>Nueva promoción</PhoneAction>
 
       {/* Modales */}
       {showNew && (

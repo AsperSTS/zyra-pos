@@ -7,7 +7,7 @@ import { Delta } from "../../components/charts/Delta";
 import { DivergingColumns } from "../../components/charts/DivergingColumns";
 import { RankedBars } from "../../components/charts/RankedBars";
 import { SegmentedBar } from "../../components/charts/SegmentedBar";
-import { Card, Empty } from "../../components/ui";
+import { Button, Card, Empty } from "../../components/ui";
 import { money, paymentLabel, qty } from "../../lib/format";
 
 export type PeriodKind = "hoy" | "semana" | "mes" | "anio";
@@ -38,7 +38,8 @@ export function Section({
   className?: string;
 }) {
   return (
-    <Card className={`p-4 ${className ?? ""}`}>
+    // min-w-0: dentro de una cuadrícula, un nombre largo no ensancha la tarjeta fuera de la pantalla.
+    <Card className={`min-w-0 p-4 ${className ?? ""}`}>
       <h2 className="text-sm font-semibold">{title}</h2>
       {note && <p className="mt-0.5 text-xs text-muted">{note}</p>}
       <div className="mt-3">{children}</div>
@@ -55,21 +56,24 @@ export function Section({
 /** Cifra secundaria: nombre, valor y cambio contra el periodo anterior. */
 function Kpi({ label, value, metric, against, note }: { label: string; value: string; metric: Metric; against: string; note?: string }) {
   return (
-    <div className="flex items-center justify-between gap-3 px-4 py-3 lg:block lg:py-4">
-      <div className="min-w-0">
-        <div className="text-[13px] text-muted">{label}</div>
-        {/* Teléfono: el cambio va bajo el nombre; escritorio: bajo la cifra. */}
-        <div className="lg:hidden">
-          <Delta pct={metric.changePct} against={against} />
+    <div className="px-4 py-3 lg:py-4">
+      <div className="flex items-center justify-between gap-3 lg:block">
+        <div className="min-w-0">
+          <div className="text-[13px] text-muted">{label}</div>
+          {/* Teléfono: el cambio va bajo el nombre; escritorio: bajo la cifra. */}
+          <div className="lg:hidden">
+            <Delta pct={metric.changePct} against={against} />
+          </div>
+        </div>
+        <div className="shrink-0 text-right lg:mt-1 lg:text-left">
+          <div className="text-lg font-semibold tracking-tight lg:text-2xl">{value}</div>
+          <div className="hidden lg:block">
+            <Delta pct={metric.changePct} against={against} />
+          </div>
         </div>
       </div>
-      <div className="shrink-0 text-right lg:mt-1 lg:text-left">
-        <div className="text-lg font-semibold tracking-tight lg:text-2xl">{value}</div>
-        <div className="hidden lg:block">
-          <Delta pct={metric.changePct} against={against} />
-        </div>
-        {note && <div className="text-[11px] text-muted">{note}</div>}
-      </div>
+      {/* La nota ocupa todo el ancho: en el teléfono no aprieta al cambio contra el periodo anterior. */}
+      {note && <div className="mt-1 text-xs text-muted">{note}</div>}
     </div>
   );
 }
@@ -84,7 +88,7 @@ function Headline({ data, against }: { data: DashboardData; against: string }) {
         <div className="text-[13px] text-muted">Ventas</div>
         <div className="mt-0.5 text-4xl font-semibold tracking-tight lg:text-5xl">{money(data.revenue.value)}</div>
         <Delta pct={data.revenue.changePct} against={against} className="mt-1.5 !text-xs" />
-        {data.refundsCents > 0 && <div className="mt-1 text-[11px] text-muted">Ya descontadas las devoluciones: {money(data.refundsCents)}</div>}
+        {data.refundsCents > 0 && <div className="mt-1 text-xs text-muted">Ya descontadas las devoluciones: {money(data.refundsCents)}</div>}
       </div>
       <div className="divide-y divide-line lg:contents lg:divide-y-0">
         <Kpi label="Tickets" value={String(data.tickets.value)} metric={data.tickets} against={against} />
@@ -96,24 +100,44 @@ function Headline({ data, against }: { data: DashboardData; against: string }) {
 }
 
 /** Cifras y gráficas del periodo elegido. `against` nombra el periodo con que se compara. */
-export function Overview({ data, kind, against }: { data: DashboardData; kind: PeriodKind; against: string }) {
+export function Overview({
+  data,
+  kind,
+  against,
+  axis,
+  onViewLast,
+}: {
+  data: DashboardData;
+  kind: PeriodKind;
+  against: string;
+  /** Nombre del periodo bajo el eje de la gráfica («Abril 2026»). */
+  axis?: string;
+  /** Ir al último mes con ventas, cuando el periodo elegido no tiene ninguna. */
+  onViewLast?: () => void;
+}) {
   const empty = data.tickets.value === 0 && data.refundsCents === 0;
+  if (empty) {
+    return (
+      <Empty
+        title="Sin ventas en este periodo"
+        hint={onViewLast ? "Hay ventas en periodos anteriores." : "Cuando haya ventas aparecerán aquí."}
+        action={onViewLast && <Button variant="secondary" onClick={onViewLast}>Ver el último mes con ventas</Button>}
+      />
+    );
+  }
   return (
     <>
       <Headline data={data} against={against} />
-      {empty ? (
-        <Empty title="Sin ventas en este periodo" hint="Cuando haya ventas aparecerán aquí." />
-      ) : (
-        <>
-          <div className="grid gap-4 lg:grid-cols-3">
+          <div className="grid gap-4 lg:grid-cols-3 lg:items-start">
             <Section
               title={SERIES_NAME[kind]}
-              note={data.busiestHour ? `Hora más fuerte: ${data.busiestHour}` : undefined}
+              note={data.busiestHour ? `Hora con más ventas: ${data.busiestHour}` : undefined}
               className="lg:col-span-2"
             >
               <ColumnChart
                 name={SERIES_NAME[kind]}
                 exact={money}
+                axis={axis}
                 points={data.series.map((p) => ({ label: p.label, value: p.valueCents, current: p.isCurrent }))}
               />
             </Section>
@@ -151,8 +175,6 @@ export function Overview({ data, kind, against }: { data: DashboardData; kind: P
               />
             </Section>
           </div>
-        </>
-      )}
     </>
   );
 }
@@ -160,7 +182,11 @@ export function Overview({ data, kind, against }: { data: DashboardData; kind: P
 /** Meses fuertes y flojos del año contra un mes normal (índice 100). */
 export function Seasons({ seasons }: { seasons: SeasonProfile }) {
   return (
-    <Section title="Temporadas" note="Cada mes contra un mes normal: sobre la línea se vende más; bajo la línea, menos">
+    <Section
+      title="Temporadas"
+      note="Cada mes contra un mes promedio"
+      help={<p>Verde: ese mes se vende más que en un mes promedio. Rojo: se vende menos. Sirve para surtir antes de los meses fuertes.</p>}
+    >
       <DivergingColumns
         name="Ventas de cada mes contra un mes normal"
         points={seasons.months.map((m) => ({

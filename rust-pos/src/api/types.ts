@@ -115,6 +115,8 @@ export type SaleInput = {
     qtyMilli: number;
     unitPriceCents: number;
     discountCents?: number;
+    /** Obligatorio cuando el precio no es el de lista (R25). */
+    priceOverrideReason?: string | null;
   }[];
   paymentMethod: string;
   paidCents?: number;

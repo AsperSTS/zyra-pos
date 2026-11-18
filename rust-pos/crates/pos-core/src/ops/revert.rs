@@ -39,7 +39,7 @@ pub fn revert_changes(actor: &Actor, store: &mut Store, input: RevertInput) -> R
     auth::require(actor, Permission::Revertir, store.clock.now_ms())?;
     let reason = input.reason.trim().to_string();
     if reason.is_empty() {
-        return Err(CoreError::msg("Escribe el motivo de la reversión."));
+        return Err(CoreError::msg("Escriba el motivo de la reversión."));
     }
 
     let plan = preview_revert(store, &input.filter)?;

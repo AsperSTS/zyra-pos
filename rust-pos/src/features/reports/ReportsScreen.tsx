@@ -11,6 +11,7 @@ import { SalesChartSvg } from "./SalesChartSvg";
 import { PaymentMethodsChart } from "./PaymentMethodsChart";
 import { TopProductsList } from "./TopProductsList";
 import { Badge, Button, Card, Empty, cn, useToast } from "../../components/ui";
+import { ScreenHeader } from "../../components/ScreenHeader";
 import { StatRow } from "../../components/phone";
 import { usePhone } from "../../lib/usePhone";
 
@@ -44,6 +45,9 @@ export function ReportsScreen({
   // Mes o año concreto elegido en la lista; vacío = se usan los botones de rango.
   const [picked, setPicked] = useState("");
   const [detail, setDetail] = useState<SaleDetail | null>(null);
+  // Último mes con ventas, para ofrecerlo cuando el periodo elegido no tiene ninguna.
+  const monthsQuery = useQuery({ queryKey: ["sales-months"], queryFn: () => api.salesMonths(), staleTime: 5 * 60_000 });
+  const lastMonth = (monthsQuery.data ?? []).map((m) => m.month).sort().pop() ?? "";
 
   // Caché por rango: volver a Reportes se pinta al instante; las fechas se calculan al pedir.
   const query = useQuery({
@@ -92,7 +96,7 @@ export function ReportsScreen({
                 }}
                 className={cn(
                   "shrink-0 rounded-lg border px-2.5 py-2 text-[12px] font-semibold transition-colors",
-                  !picked && range === item.id ? "border-lime/40 bg-lime/10 text-lime" : "border-line bg-card text-muted hover:text-paper"
+                  !picked && range === item.id ? "border-paper bg-paper text-ink" : "border-control-line bg-surface text-muted hover:text-paper"
                 )}
               >
                 {item.label}
@@ -103,15 +107,11 @@ export function ReportsScreen({
 
   return (
     <div className="flex h-full min-h-0 flex-col">
-      <div className="border-b border-line px-4 pb-3 pt-3 md:px-6 md:pb-4 md:pt-5">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <h1 className="text-lg font-semibold tracking-tight">Reportes</h1>
-            <p className="hidden text-xs text-muted md:block">Ventas, utilidad con costo congelado y gastos.</p>
-          </div>
-          {!phone && <div className="flex flex-wrap items-center gap-1.5">{periodControls}</div>}
-        </div>
-      </div>
+      <ScreenHeader
+        title="Reportes"
+        subtitle="Tickets, formas de pago y productos del periodo."
+        actions={!phone && <div className="flex flex-wrap items-center gap-1.5">{periodControls}</div>}
+      />
 
       <div className="flex-1 overflow-y-auto px-4 py-4 md:px-6">
         {loading && !report ? (
@@ -129,6 +129,18 @@ export function ReportsScreen({
               </Button>
             </div>
           ) : null
+        ) : report.tickets === 0 && lastMonth ? (
+          // Sin ventas en el periodo pero con historia: se ofrece ir a donde sí hay.
+          <Empty
+            icon={<ReceiptText size={20} />}
+            title="Sin ventas en este periodo"
+            hint="Hay ventas en periodos anteriores."
+            action={
+              <Button variant="secondary" onClick={() => setPicked(lastMonth)}>
+                Ver el último mes con ventas
+              </Button>
+            }
+          />
         ) : (
           <div className="space-y-4">
             {/* Tarjetas de cifras clave */}
@@ -187,13 +199,13 @@ export function ReportsScreen({
                           <span className="font-mono text-xs font-semibold">{sale.folio}</span>
                           {sale.status === "cancelada" && <Badge tone="danger">Cancelada</Badge>}
                         </div>
-                        <div className="mt-0.5 text-[11px] text-muted">
+                        <div className="mt-0.5 text-xs text-muted">
                           {dateTime(sale.created_at)} · {countLabel(sale.items, "artículo", "artículos")}
                         </div>
                       </div>
                       <div className="text-right">
                         <div className="text-sm font-bold tabular-nums">{money(sale.total_cents)}</div>
-                        <div className="text-[10px] uppercase text-muted">{paymentLabel(sale.payment_method)}</div>
+                        <div className="text-xs uppercase text-muted">{paymentLabel(sale.payment_method)}</div>
                       </div>
                     </button>
                   ))}

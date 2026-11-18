@@ -1,10 +1,11 @@
+import { FilterChips, ScreenHeader } from "../../components/ScreenHeader";
+import { useToast } from "../../components/ui";
 import { useEffect, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Database, Monitor, Printer, SlidersHorizontal, Wrench, type LucideIcon } from "lucide-react";
 import { listen } from "@tauri-apps/api/event";
 import { api } from "../../api";
 import { RowSkeletons } from "../../components/Skeleton";
-import { cn, useToast } from "../../components/ui";
 import { rememberSection, savedSection, type SettingsSection } from "../../lib/settingsSection";
 import { DataSection } from "./sections/DataSection";
 import { DevicesSection } from "./sections/DevicesSection";
@@ -57,27 +58,16 @@ export function SettingsScreen({ reload }: { reload: () => Promise<void> }) {
 
   return (
     <div className="flex h-full min-h-0 flex-col">
-      <div className="border-b border-line px-4 pb-3 pt-5 md:px-6">
-        <h1 className="text-lg font-semibold tracking-tight">Ajustes</h1>
-        <p className="text-xs text-muted">{current?.hint}</p>
-        <div role="tablist" aria-label="Secciones de ajustes" className="no-scrollbar -mx-1 mt-3 flex gap-1.5 overflow-x-auto px-1">
-          {SECTIONS.map(({ id, label, icon: Icon }) => (
-            <button
-              key={id}
-              role="tab"
-              type="button"
-              aria-selected={section === id}
-              onClick={() => choose(id)}
-              className={cn(
-                "inline-flex min-h-10 shrink-0 items-center gap-1.5 rounded-lg border px-3 text-[13px] font-semibold transition-colors",
-                section === id ? "border-lime/40 bg-lime/10 text-lime" : "border-line bg-card text-muted hover:text-paper",
-              )}
-            >
-              <Icon size={14} /> {label}
-            </button>
-          ))}
-        </div>
-      </div>
+      <ScreenHeader title="Ajustes" subtitle={current?.hint}>
+        <FilterChips
+          tabs
+          label="Secciones de ajustes"
+          value={section}
+          onChange={choose}
+          className="mt-3"
+          items={SECTIONS.map(({ id, label, icon }) => ({ id, label, icon }))}
+        />
+      </ScreenHeader>
 
       <div role="tabpanel" className="min-h-0 flex-1 overflow-y-auto px-4 py-4 md:px-6">
         {section === "general" && <GeneralSection status={status} onChanged={changed} />}

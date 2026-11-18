@@ -131,6 +131,10 @@ fn setup_app(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     {
         let drive_state = state.clone();
         std::thread::spawn(move || commands::drive::auto_backup_loop(drive_state));
+        // Barra de título del sistema oscura en ambos temas de la app (dueño, 17 nov 2026).
+        for window in app.webview_windows().values() {
+            let _ = window.set_theme(Some(tauri::Theme::Dark));
+        }
     }
     // Al abrir la app, se revisa a los equipos conocidos una vez.
     let _ = sync_tx.send(SyncTrigger::All);

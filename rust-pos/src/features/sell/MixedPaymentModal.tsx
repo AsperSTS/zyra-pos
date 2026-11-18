@@ -165,7 +165,7 @@ export function MixedPaymentModal({
       footer={
         <div className="flex items-center justify-between gap-4">
           <div>
-            <div className="text-[10px] font-semibold uppercase tracking-wider text-muted">
+            <div className="text-xs font-semibold uppercase tracking-wider text-muted">
               {hasCash ? "Cambio a entregar" : "Estado del cobro"}
             </div>
             <div className="text-2xl font-bold tracking-tight text-paper tabular-nums">

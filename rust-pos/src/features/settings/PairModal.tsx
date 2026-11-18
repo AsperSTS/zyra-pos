@@ -36,7 +36,7 @@ export function PairModal({
 
   const connect = async (code: string) => {
     if (!code.trim()) {
-      setError("Escanea o pega el código del otro equipo.");
+      setError("Escanee o pegue el código del otro equipo.");
       return;
     }
     setSaving(true);
@@ -109,7 +109,7 @@ export function PairModal({
                 className="mx-auto w-fit rounded-2xl bg-white p-3 [&_svg]:h-56 [&_svg]:w-56"
                 dangerouslySetInnerHTML={{ __html: pairing.svg }}
               />
-              <div className="text-[11px] text-muted">
+              <div className="text-xs text-muted">
                 Escanéalo desde el otro equipo. Vence en 5 minutos.
               </div>
               <Button variant="ghost" size="sm" onClick={copyCode}>
@@ -154,7 +154,7 @@ export function PairModal({
           onScan={(text) => void connect(text)}
         />
 
-        <div className="rounded-xl border border-line bg-ink px-3 py-2.5 text-[11px] text-muted">
+        <div className="rounded-xl border border-line bg-ink px-3 py-2.5 text-xs text-muted">
           Ambos equipos deben estar en la misma WiFi. No hace falta internet.
         </div>
         {error && (

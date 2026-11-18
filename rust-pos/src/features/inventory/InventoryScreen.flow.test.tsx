@@ -54,7 +54,7 @@ describe("Inventario: totales, filtros y conflictos", () => {
   it("avisa de los códigos en conflicto y los muestra con el botón", async () => {
     const user = userEvent.setup();
     abrir([{ barcode: "7501", product_count: 2 }]);
-    expect(await screen.findByText(/Hay 1 código\(s\) en conflicto/)).not.toBeNull();
+    expect(await screen.findByText(/Hay 1 código en conflicto/)).not.toBeNull();
     await user.click(screen.getByRole("button", { name: "Ver conflictos" }));
     expect(screen.queryByText(/AppError|undefined/)).toBeNull();
   });

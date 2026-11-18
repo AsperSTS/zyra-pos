@@ -55,7 +55,7 @@ export function RefundsListModal({ open, onClose }: RefundsListModalProps) {
                 <div className="flex items-start justify-between">
                   <div>
                     <span className="font-semibold text-paper">Ticket {ref.folio || ref.saleId}</span>
-                    <div className="mt-0.5 text-[11px] text-muted">
+                    <div className="mt-0.5 text-xs text-muted">
                       {dateTime(ref.createdAt)} · {ref.note || "Devolución"}
                     </div>
                   </div>
@@ -63,7 +63,7 @@ export function RefundsListModal({ open, onClose }: RefundsListModalProps) {
                     <div className="font-bold text-danger tabular-nums">
                       -{money(ref.amountCents)}
                     </div>
-                    <div className="text-[10px] text-muted uppercase">
+                    <div className="text-xs text-muted uppercase">
                       {paymentLabel(ref.method || "efectivo")}
                     </div>
                   </div>

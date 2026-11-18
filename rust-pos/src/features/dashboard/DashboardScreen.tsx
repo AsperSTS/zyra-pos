@@ -6,8 +6,9 @@ import type { Insight } from "../../bindings/Insight";
 import type { SeasonProfile } from "../../bindings/SeasonProfile";
 import { Badge, Card, Spinner, cn } from "../../components/ui";
 import { usePhone } from "../../lib/usePhone";
-import { periodBounds } from "../../lib/format";
+import { periodBounds, periodLabel } from "../../lib/format";
 import { PeriodPicker } from "../../components/PeriodPicker";
+import { FilterChips, ScreenHeader } from "../../components/ScreenHeader";
 import { Overview, Section } from "./Overview";
 import { severityLabel } from "../../lib/format";
 import { FinanceSection } from "./FinanceSection";
@@ -92,12 +93,25 @@ export function DashboardScreen() {
   const insights: Insight[] = insightsQuery.data ?? [];
   const seasons: SeasonProfile | null = seasonsQuery.data ?? null;
   const bounds = rangeFor(range, months.data ?? []);
+  const lastMonth = (months.data ?? []).map((m) => m.month).sort().pop() ?? "";
 
   const label = picked
     ? picked.includes("-")
       ? "el mes anterior"
       : "el año anterior"
     : (PERIODS.find((p) => p.id === period)?.previous ?? "");
+
+  // Qué es el eje de «Ventas por …»: «Abril 2026» bajo 1…30, «Hora del día» bajo 0…23.
+  const now = new Date();
+  const axis = picked
+    ? periodLabel(picked)
+    : period === "hoy"
+      ? "Hora del día"
+      : period === "semana"
+        ? "Últimos 7 días"
+        : period === "mes"
+          ? periodLabel(`${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`)
+          : String(now.getFullYear());
 
   const phone = usePhone();
   const current = TABS.find((t) => t.id === tab) ?? TABS[0]!;
@@ -115,7 +129,7 @@ export function DashboardScreen() {
             }}
             className={cn(
               "min-h-10 shrink-0 rounded-lg border px-3 text-[13px] font-semibold transition-colors",
-              !picked && period === p.id ? "border-lime/40 bg-lime/10 text-lime" : "border-line bg-card text-muted hover:text-paper",
+              !picked && period === p.id ? "border-paper bg-paper text-ink" : "border-control-line bg-surface text-muted hover:text-paper",
             )}
           >
             {p.label}
@@ -128,38 +142,25 @@ export function DashboardScreen() {
 
   return (
     <div className="flex h-full min-h-0 flex-col">
-      <div className="border-b border-line px-4 pb-2 pt-3 md:px-6 md:pb-3 md:pt-5">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <h1 className="text-lg font-semibold tracking-tight">Panel</h1>
-            <p className="flex items-center gap-1.5 text-xs text-muted">
-              {tab === "resumen" ? `Cómo va el negocio comparado con ${label}.` : `${current.asks}${current.range && !phone ? ` · ${rangeLabel(range)}` : ""}`}
-              {(dashboard.isFetching && data && tab === "resumen") && <Spinner className="h-3 w-3" />}
-            </p>
-          </div>
-          {!phone && periodControls && (
+      <ScreenHeader
+        title="Panel"
+        subtitle={
+          <>
+            {tab === "resumen" ? `Cómo va el negocio comparado con ${label}.` : `${current.asks}${current.range ? ` · ${rangeLabel(range)}` : ""}`}
+            {dashboard.isFetching && data && tab === "resumen" && <Spinner className="h-3 w-3" />}
+          </>
+        }
+        actions={
+          !phone &&
+          periodControls && (
             <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Periodo">
               {periodControls}
             </div>
-          )}
-        </div>
-        <div role="tablist" aria-label="Secciones del panel" className="no-scrollbar -mx-1 mt-2 flex gap-1.5 overflow-x-auto px-1">
-          {TABS.map((t) => (
-            <button
-              key={t.id}
-              role="tab"
-              aria-selected={tab === t.id}
-              onClick={() => setTab(t.id)}
-              className={cn(
-                "min-h-10 shrink-0 rounded-lg px-3 text-[13px] font-semibold transition-colors",
-                tab === t.id ? "bg-lime text-ink" : "bg-card text-muted hover:text-paper",
-              )}
-            >
-              {t.label}
-            </button>
-          ))}
-        </div>
-      </div>
+          )
+        }
+      >
+        <FilterChips tabs label="Secciones del panel" value={tab} onChange={setTab} className="mt-2" items={TABS.map(({ id, label: text }) => ({ id, label: text }))} />
+      </ScreenHeader>
 
       <div className="flex-1 space-y-4 overflow-y-auto overflow-x-hidden px-4 py-4 md:px-6">
         {tab === "resumen" && (
@@ -187,21 +188,22 @@ export function DashboardScreen() {
                 ))}
                 {/* Al cambiar de periodo se queda lo anterior a la vista, atenuado, sin saltos. */}
                 <div className={cn("space-y-4", dashboard.isPlaceholderData && "opacity-60")}>
-                  <Overview data={data} kind={shownPeriod} against={label} />
+                  <Overview data={data} kind={shownPeriod} against={label} axis={axis} onViewLast={lastMonth && picked !== lastMonth ? () => setPicked(lastMonth) : undefined} />
                 </div>
               </>
             )}
             {insights.length > 0 && (
-              <Section title="Lo que conviene atender (últimos 30 días)">
-                <ul className="space-y-3">
+              <Section title="Lo que conviene atender" note="Últimos 30 días">
+                {/* Qué pasa y qué hacer, primero; el detalle (qué productos) va recortado a dos líneas. */}
+                <ul className="divide-y divide-line-soft">
                   {insights.map((i) => (
-                    <li key={i.title} className="space-y-1 text-sm">
+                    <li key={i.title} className="space-y-1 py-2.5 text-[13px] first:pt-0 last:pb-0">
                       <div className="flex items-start gap-2">
                         <Badge tone={SEVERITY_TONE[i.severity as keyof typeof SEVERITY_TONE] ?? "muted"}>{severityLabel(i.severity)}</Badge>
-                        <span className="font-medium">{i.title}</span>
+                        <span className="font-semibold">{i.title}</span>
                       </div>
-                      <p className="text-muted">{i.detail}</p>
                       <p>{i.action}</p>
+                      <p className="line-clamp-2 text-xs text-muted">{i.detail}</p>
                     </li>
                   ))}
                 </ul>

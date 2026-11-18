@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Camera, Search, ShoppingCart, User } from "lucide-react";
+import { Camera, Percent, Search, ShoppingCart, User } from "lucide-react";
 import { AppError, api } from "../../api";
 import { OpenCashModal } from "../cash/OpenCashModal";
 import type { Customer, Product, SaleDetail } from "../../bindings";
@@ -9,11 +9,12 @@ import { BarcodeScannerHandler } from "../../lib/scanner";
 import { Receipt } from "../receipt";
 import { Scanner } from "../../components/LazyScanner";
 import { Button, Empty, Input, Select, cn, useToast } from "../../components/ui";
+import { CartDiscountModal, ItemAdjustModal, discountText } from "./AdjustModals";
 import { CartLine } from "./CartLine";
 import { CartTabs } from "./CartTabs";
 import { ConflictModal } from "./ConflictModal";
 import { MixedPaymentModal } from "./MixedPaymentModal";
-import { useCarts } from "./useCarts";
+import { useCarts, type CartItem } from "./useCarts";
 
 export { refreshCarts, type CartItem } from "./useCarts";
 
@@ -28,11 +29,14 @@ export function SellScreen({
   customers,
   reload,
   ticket,
+  canChangePrice = false,
 }: {
   products: Product[];
   customers: Customer[];
   reload: () => Promise<void>;
   ticket?: { businessName: string; footer: string };
+  /** Permiso `cambiar_precio` del usuario: sin él el renglón solo admite descuento. */
+  canChangePrice?: boolean;
 }) {
   const notify = useToast();
   const carts = useCarts(products);
@@ -48,12 +52,16 @@ export function SellScreen({
   const [query, setQuery] = useState("");
   const searchRef = useRef<HTMLInputElement>(null);
   const [searchResults, setSearchResults] = useState<Product[]>([]);
+  // Resultado resaltado: Enter agrega ese; las flechas lo mueven.
+  const [highlight, setHighlight] = useState(0);
   const [conflictData, setConflictData] = useState<{ code: string; matches: Product[] } | null>(null);
   const [paymentOpen, setPaymentOpen] = useState(false);
   const [scannerOpen, setScannerOpen] = useState(false);
   const [receipt, setReceipt] = useState<SaleDetail | null>(null);
   const [openCash, setOpenCash] = useState(false);
-  const modalOpen = paymentOpen || scannerOpen || openCash || Boolean(receipt) || Boolean(conflictData);
+  const [adjusting, setAdjusting] = useState<CartItem | null>(null);
+  const [discountOpen, setDiscountOpen] = useState(false);
+  const modalOpen = paymentOpen || scannerOpen || openCash || discountOpen || Boolean(adjusting) || Boolean(receipt) || Boolean(conflictData);
 
   const addProduct = useCallback(
     (product: Product) => {
@@ -88,7 +96,7 @@ export function SellScreen({
   // Enter en el buscador: primero el código exacto (barras o interno); si no hay, el primer resultado.
   const submitSearch = async () => {
     const text = query.trim();
-    if (text) await handleScanCode(text, searchResults[0]);
+    if (text) await handleScanCode(text, searchResults[highlight] ?? searchResults[0]);
   };
 
   // Lector de códigos de barras por teclado (T3.6) y atajos: F1–F4 cambian de carrito, F5 cobra.
@@ -132,6 +140,7 @@ export function SellScreen({
     const t = setTimeout(async () => {
       try {
         setSearchResults(await api.listProducts(text, false, 8));
+        setHighlight(0);
       } catch {
         setSearchResults([]);
       }
@@ -150,11 +159,18 @@ export function SellScreen({
       sale = await api.createSale({
         // Precio de lista vigente según la cotización del núcleo (R19): un carrito guardado no
         // manda un precio viejo que exigiría permiso de cambio de precio.
-        items: cart.map((i) => ({
-          productId: i.product.id,
-          qtyMilli: i.qtyMilli,
-          unitPriceCents: lineQuoteByProductId.get(i.product.id)?.unitPriceCents ?? i.product.price_cents,
-        })),
+        items: cart.map((i) => {
+          const line = lineQuoteByProductId.get(i.product.id);
+          return {
+            productId: i.product.id,
+            qtyMilli: i.qtyMilli,
+            unitPriceCents: line?.unitPriceCents ?? i.product.price_cents,
+            // El descuento manual viaja con el importe que cotizó el núcleo (R21).
+            ...(i.discount && line ? { discountCents: line.discountCents } : {}),
+            ...(i.priceCents !== undefined ? { priceOverrideReason: i.priceReason ?? "" } : {}),
+          };
+        }),
+        discountCents: carts.activeQuote?.cartDiscountCents ?? 0,
         paymentMethod: data.payments[0]?.method ?? "efectivo",
         paidCents: data.paidCents,
         payments: data.payments,
@@ -184,36 +200,33 @@ export function SellScreen({
     }
   };
 
+  const totalText = carts.quoting && !carts.activeQuote ? "…" : money(carts.totalCents);
+  const customerSelect = (
+    <div className="relative">
+      <User size={14} className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-muted" />
+      <Select
+        value={carts.customerId ?? ""}
+        onChange={(e) => carts.setCustomer(e.target.value || null)}
+        aria-label="Cliente de la venta"
+        className="h-10 w-full pl-8 text-sm md:h-11"
+      >
+        <option value="">Público general</option>
+        {customers.map((c) => (
+          <option key={c.id} value={c.id}>
+            {c.name}
+          </option>
+        ))}
+      </Select>
+    </div>
+  );
+
   return (
     <div className="flex h-full min-h-0 flex-col">
       {/* Barra superior con buscador y pestañas F1-F4 */}
       <div className="border-b border-line bg-surface/40 px-4 py-2.5 md:px-6">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <CartTabs activeSlot={activeSlot} slots={carts.slotSummaries} onSelectSlot={setActiveSlot} />
-          <div className="flex items-center gap-2">
-            <div className="relative">
-              <User size={14} className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-muted" />
-              <Select
-                value={carts.customerId ?? ""}
-                onChange={(e) => carts.setCustomer(e.target.value || null)}
-                aria-label="Cliente de la venta"
-                className="h-9 max-w-52 pl-8 text-xs"
-              >
-                <option value="">Público general</option>
-                {customers.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.name}
-                  </option>
-                ))}
-              </Select>
-            </div>
-            {/* En el teléfono la cámara va abajo, junto a Cobrar, al alcance del pulgar. */}
-            <div className="hidden md:block">
-              <Button variant="secondary" size="sm" onClick={() => setScannerOpen(true)}>
-                <Camera size={14} /> Cámara
-              </Button>
-            </div>
-          </div>
+          {phone && customerSelect}
         </div>
 
         <div className="relative mt-2">
@@ -223,6 +236,17 @@ export function SellScreen({
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             onKeyDown={(e) => {
+              if (searchResults.length > 0 && (e.key === "ArrowDown" || e.key === "ArrowUp")) {
+                e.preventDefault();
+                setHighlight((i) => Math.min(searchResults.length - 1, Math.max(0, i + (e.key === "ArrowDown" ? 1 : -1))));
+                return;
+              }
+              if (e.key === "Escape" && (searchResults.length > 0 || query)) {
+                e.stopPropagation();
+                setQuery("");
+                setSearchResults([]);
+                return;
+              }
               if (e.key !== "Enter") return;
               // El lector también teclea aquí: este Enter se atiende una sola vez.
               e.preventDefault();
@@ -238,80 +262,170 @@ export function SellScreen({
           />
           {searchResults.length > 0 && (
             <div className="absolute inset-x-0 top-full z-20 mt-1 max-h-60 overflow-y-auto rounded-xl border border-line bg-surface p-1 shadow-2xl">
-              {searchResults.map((p) => (
+              {searchResults.map((p, index) => (
                 <button
                   key={p.id}
                   type="button"
+                  aria-current={index === highlight}
+                  onPointerEnter={() => setHighlight(index)}
                   onClick={() => {
                     addProduct(p);
                     setQuery("");
                     setSearchResults([]);
                   }}
-                  className="flex w-full items-center justify-between gap-3 rounded-lg p-2 text-left text-[13px] hover:bg-card"
+                  className={cn("flex w-full items-center justify-between gap-3 rounded-lg p-2 text-left text-[13px]", index === highlight && "bg-card ring-1 ring-lime/40")}
                 >
                   <span className="min-w-0">
                     <span className="block truncate font-semibold text-paper">{p.name}</span>
-                    <span className={cn("block truncate text-[11px]", p.stock_milli <= 0 ? "text-danger" : "text-muted")}>
+                    <span className={cn("block truncate text-xs", p.stock_milli <= 0 ? "text-danger" : "text-muted")}>
                       {p.barcode || p.internal_code || "sin código"} · {qty(p.stock_milli)} {p.unit} en existencia
                     </span>
                   </span>
                   <span className="shrink-0 font-semibold tabular-nums text-paper">{money(p.price_cents)}</span>
                 </button>
               ))}
+              {!phone && <div className="px-2 pb-1 pt-1.5 text-xs text-muted">Flechas para moverse · Enter agrega el resaltado · Esc cierra</div>}
             </div>
           )}
         </div>
       </div>
 
-      {/* Lista del carrito (adaptada para 1366×768 sin scroll vertical de la ventana) */}
-      <div className="flex-1 space-y-2 overflow-y-auto px-4 py-3 md:px-6">
-        {cart.length === 0 ? (
-          <Empty icon={<ShoppingCart size={20} />} title="Carrito vacío" hint="Escanea o busca productos para iniciar la venta." />
-        ) : (
-          cart.map((item) => (
-            <CartLine
-              key={item.product.id}
-              item={item}
-              quote={lineQuoteByProductId.get(item.product.id)}
-              onQty={(milli) => carts.setQty(item.product.id, milli)}
-              onRemove={() => carts.removeItem(item.product.id)}
-            />
-          ))
+      <div className="flex min-h-0 flex-1 md:grid md:grid-cols-[minmax(0,1fr)_22rem]">
+        {/* Lista del carrito: en escritorio es una tabla (producto, cantidad, importe). */}
+        <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+          {!phone && cart.length > 0 && (
+            <div className="grid grid-cols-[minmax(0,1fr)_11rem_6rem_2rem] gap-3 border-b border-line px-[calc(1.5rem+13px)] py-2 text-xs font-semibold text-muted">
+              <span>Producto</span>
+              <span className="text-center">Cantidad</span>
+              <span className="text-right">Importe</span>
+              <span />
+            </div>
+          )}
+          <div className="flex-1 space-y-2 overflow-y-auto px-4 py-3 md:px-6">
+            {cart.length === 0 ? (
+              <Empty icon={<ShoppingCart size={20} />} title="Carrito vacío" hint="Escanee o busque productos para iniciar la venta." />
+            ) : (
+              cart.map((item) => (
+                <CartLine
+                  key={item.product.id}
+                  item={item}
+                  quote={lineQuoteByProductId.get(item.product.id)}
+                  onQty={(milli) => carts.setQty(item.product.id, milli)}
+                  onRemove={() => carts.removeItem(item.product.id)}
+                  onAdjust={() => setAdjusting(item)}
+                />
+              ))
+            )}
+            {phone && cart.length > 0 && (
+              <button
+                type="button"
+                onClick={() => setDiscountOpen(true)}
+                className="flex min-h-12 w-full items-center justify-center gap-2 rounded-xl border border-dashed border-line text-[13px] font-semibold text-muted hover:text-paper"
+              >
+                <Percent size={16} aria-hidden="true" />
+                {carts.cartDiscount ? `Descuento a la venta: ${discountText(carts.cartDiscount)}` : "Descuento a la venta"}
+              </button>
+            )}
+          </div>
+        </div>
+
+        {/* Escritorio: cliente, total y cobro juntos, a la derecha de la lista. */}
+        {!phone && (
+          <aside className="flex min-h-0 flex-col gap-5 overflow-y-auto border-l border-line bg-surface p-5" aria-label="Resumen de la venta">
+            <div>
+              <div className="mb-1.5 text-xs font-semibold text-muted">Cliente</div>
+              {customerSelect}
+            </div>
+            <dl className="space-y-1 text-[13px]">
+              <div className="flex justify-between">
+                <dt className="text-muted">Productos</dt>
+                <dd className="font-semibold tabular-nums">{cart.length}</dd>
+              </div>
+              <div className="flex justify-between">
+                <dt className="text-muted">Piezas</dt>
+                <dd className="font-semibold tabular-nums">{qty(cart.reduce((sum, i) => sum + i.qtyMilli, 0))}</dd>
+              </div>
+            </dl>
+            {cart.length > 0 && (
+              <div className="space-y-1.5 border-t border-line pt-4 text-[13px]">
+                {carts.activeQuote && carts.activeQuote.totalDiscountCents > 0 && (
+                  <>
+                    <div className="flex justify-between">
+                      <dt className="text-muted">Subtotal</dt>
+                      <dd className="tabular-nums">{money(carts.activeQuote.grossCents)}</dd>
+                    </div>
+                    <div className="flex justify-between text-good">
+                      <dt>Descuentos</dt>
+                      <dd className="tabular-nums">−{money(carts.activeQuote.totalDiscountCents)}</dd>
+                    </div>
+                  </>
+                )}
+                <Button variant="secondary" size="sm" className="w-full" onClick={() => setDiscountOpen(true)}>
+                  <Percent size={14} /> {carts.cartDiscount ? `Descuento a la venta: ${discountText(carts.cartDiscount)}` : "Descuento a la venta"}
+                </Button>
+              </div>
+            )}
+            <div className="border-t border-line pt-4">
+              <div className="text-xs font-semibold uppercase tracking-wider text-muted">Total a cobrar</div>
+              <div className="mt-1 text-5xl font-semibold tracking-tight tabular-nums text-paper">{totalText}</div>
+              {carts.quoteError && cart.length > 0 && <div className="mt-2 text-xs text-danger">No se pudo calcular el total: {carts.quoteError}</div>}
+            </div>
+            <Button size="lg" aria-label="Cobrar (F5)" onClick={() => setPaymentOpen(true)} disabled={!canCharge} className="h-16 w-full justify-between px-6 text-lg font-bold">
+              Cobrar
+              <kbd className="rounded-md border border-ink/20 bg-ink/10 px-2 py-0.5 font-mono text-xs">F5</kbd>
+            </Button>
+            <Button variant="secondary" onClick={() => setScannerOpen(true)} className="w-full">
+              <Camera size={16} /> Escanear con la cámara
+            </Button>
+            <p className="mt-auto text-xs leading-relaxed text-muted">F1 a F4 cambian de carrito. F5 cobra. Esc limpia la búsqueda.</p>
+          </aside>
         )}
       </div>
 
-      {/* Total y botón de cobro */}
-      <div className="border-t border-line bg-surface p-4 md:px-6">
-        <div className="flex items-center justify-between gap-4">
-          <div>
-            <div className="text-[11px] font-semibold uppercase tracking-wider text-muted">Total venta</div>
-            <div className="text-3xl font-extrabold tracking-tight tabular-nums text-paper">
-              {carts.quoting && !carts.activeQuote ? "…" : money(carts.totalCents)}
+      {/* Teléfono: total y cobro abajo, al alcance del pulgar derecho. */}
+      {phone && (
+        <div className="border-t border-line bg-surface p-4">
+          <div className="flex items-center justify-between gap-4">
+            <div>
+              <div className="text-xs font-semibold uppercase tracking-wider text-muted">Total venta</div>
+              <div className="text-3xl font-extrabold tracking-tight tabular-nums text-paper">{totalText}</div>
+              {carts.quoteError && cart.length > 0 && (
+                <div className="mt-1 max-w-md text-xs text-danger">No se pudo calcular el total: {carts.quoteError}</div>
+              )}
             </div>
-            {carts.quoteError && cart.length > 0 && (
-              <div className="mt-1 max-w-md text-xs text-danger">No se pudo calcular el total: {carts.quoteError}</div>
-            )}
-          </div>
-          <div className="flex items-center gap-2">
-          <button
-            type="button"
-            onClick={() => setScannerOpen(true)}
-            aria-label="Escanear con la cámara"
-            className="grid h-14 w-14 shrink-0 place-items-center rounded-xl border border-line bg-card text-paper md:hidden"
-          >
-            <Camera size={24} />
-          </button>
-          <Button
-            size="lg"
-            onClick={() => setPaymentOpen(true)}
-            disabled={!canCharge}
-            className="h-14 min-w-36 px-6 text-base font-bold md:min-w-48 md:px-8"
-          >
-            {phone ? "Cobrar" : "Cobrar (F5)"}
-          </Button>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setScannerOpen(true)}
+                aria-label="Escanear con la cámara"
+                className="grid h-14 w-14 shrink-0 place-items-center rounded-xl border border-line bg-card text-paper"
+              >
+                <Camera size={24} />
+              </button>
+              <Button size="lg" onClick={() => setPaymentOpen(true)} disabled={!canCharge} className="h-14 min-w-36 px-6 text-base font-bold">
+                Cobrar
+              </Button>
+            </div>
           </div>
         </div>
-      </div>
+      )}
+
+      {adjusting && (
+        <ItemAdjustModal
+          item={cart.find((i) => i.product.id === adjusting.product.id) ?? adjusting}
+          canChangePrice={canChangePrice}
+          onApply={(change) => carts.adjustItem(adjusting.product.id, change)}
+          onClose={() => setAdjusting(null)}
+        />
+      )}
+      {discountOpen && (
+        <CartDiscountModal
+          discount={carts.cartDiscount}
+          subtotalCents={(carts.activeQuote?.subtotalCents ?? carts.activeQuote?.grossCents ?? 0)}
+          onApply={carts.setCartDiscount}
+          onClose={() => setDiscountOpen(false)}
+        />
+      )}
 
       {conflictData && (
         <ConflictModal
