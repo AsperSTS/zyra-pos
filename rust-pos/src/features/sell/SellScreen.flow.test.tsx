@@ -10,6 +10,9 @@ import { SellScreen } from "./SellScreen";
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
 vi.mock("@tauri-apps/plugin-opener", () => ({ openUrl: vi.fn() }));
 
+/** El total de la venta (panel de cobro): las cifras se buscan ahí, no en cualquier parte. */
+const total = () => screen.getByRole("group", { name: "Total a cobrar" }).textContent ?? "";
+
 const coca: Product = {
   id: "P1",
   barcode: "7501055300013",
@@ -119,7 +122,7 @@ describe("Vender: flujo completo con el núcleo simulado", () => {
     // 1. Código interno + Enter agrega el producto (la búsqueda por código se hace en el núcleo).
     await user.type(await screen.findByLabelText("Buscar producto"), "8431{Enter}");
     expect(await screen.findByText("COCA-COLA 600 ML")).not.toBeNull();
-    await waitFor(() => expect(screen.getAllByText("$22.00").length).toBeGreaterThan(0));
+    await waitFor(() => expect(total()).toContain("$22.00"));
     expect(calls.some((c) => c.cmd === "matches_by_code" && c.args?.code === "8431")).toBe(true);
 
     // 2. Cobrar abre el cobro con lo exacto en efectivo; con $100 el cambio es $78.
@@ -160,7 +163,7 @@ describe("Vender: flujo completo con el núcleo simulado", () => {
 
     await user.type(await screen.findByLabelText("Buscar producto"), "8431{Enter}");
     await screen.findByText("COCA-COLA 600 ML");
-    await waitFor(() => expect(screen.getAllByText("$22.00").length).toBeGreaterThan(0));
+    await waitFor(() => expect(total()).toContain("$22.00"));
     await user.click(screen.getByRole("button", { name: /Cobrar \(F5\)/ }));
     await user.click(await screen.findByRole("button", { name: "Cobrar $22.00" }));
 
@@ -221,7 +224,7 @@ describe("Vender: flujo completo con el núcleo simulado", () => {
     await user.clear(campo);
     await user.type(campo, "12{Enter}");
     expect(await screen.findByRole("button", { name: /Cambiar cantidad de COCA-COLA 600 ML: 12 PIEZA/ })).not.toBeNull();
-    await waitFor(() => expect(screen.getAllByText("$264.00").length).toBeGreaterThan(0));
+    await waitFor(() => expect(total()).toContain("$264.00"));
 
     await user.click(screen.getByRole("button", { name: /Cambiar cantidad de COCA-COLA 600 ML/ }));
     const otraVez = screen.getByLabelText("Cantidad de COCA-COLA 600 ML en PIEZA");

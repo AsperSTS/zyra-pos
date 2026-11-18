@@ -150,3 +150,90 @@ fn un_descuento_que_deja_el_renglon_en_cero_se_rechaza_al_cotizar() {
         .to_string();
     assert!(error.contains("cero o menos"), "{error}");
 }
+
+fn producto(store: &mut Store, name: &str, price_cents: i64) -> String {
+    upsert_product(
+        &owner(),
+        store,
+        ProductInput {
+            name: name.into(),
+            price_cents,
+            initial_stock_milli: Some(10_000),
+            ..ProductInput::default()
+        },
+    )
+    .unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_string()
+}
+
+/// $1.00 y $100.00 con un descuento a la venta de $100.99: el total queda en $0.01 (pasa el tope
+/// del total), pero al repartirlo el renglón de $1.00 queda en cero. Solo lo detiene la revisión
+/// por renglón de R21, que va después del reparto.
+fn dos_renglones(store: &mut Store) -> (String, String) {
+    (
+        producto(store, "Chicle", 100),
+        producto(store, "Licuadora", 10_000),
+    )
+}
+
+// R21
+#[test]
+fn el_reparto_del_descuento_a_la_venta_no_puede_dejar_un_renglon_en_cero_al_cotizar() {
+    let (mut store, _) = tienda();
+    let (chico, grande) = dos_renglones(&mut store);
+    let renglon = |id: &str| QuoteItemInput {
+        product_id: Some(id.into()),
+        code: None,
+        name: None,
+        qty_milli: 1_000,
+        price_override_cents: None,
+        discount: None,
+        unit: None,
+    };
+    let input = QuoteCartInput {
+        items: vec![renglon(&chico), renglon(&grande)],
+        cart_discount: Some(QuoteDiscountInput {
+            percent: None,
+            amount_cents: Some(10_099),
+        }),
+        customer_id: None,
+    };
+    let error = quote_cart(&store.conn, &input, store.clock.now_ms())
+        .unwrap_err()
+        .to_string();
+    assert!(error.contains("cero o menos"), "{error}");
+}
+
+// R21
+#[test]
+fn el_reparto_del_descuento_a_la_venta_no_puede_dejar_un_renglon_en_cero_al_cobrar() {
+    let (mut store, _) = tienda();
+    let (chico, grande) = dos_renglones(&mut store);
+    let renglon = |id: &str, price: i64| SaleItemInput {
+        product_id: Some(id.into()),
+        qty_milli: 1_000,
+        unit_price_cents: price,
+        ..SaleItemInput::default()
+    };
+    let error = create_sale(
+        &owner(),
+        &mut store,
+        SaleInput {
+            items: vec![renglon(&chico, 100), renglon(&grande, 10_000)],
+            payment_method: "efectivo".into(),
+            paid_cents: 1,
+            payments: Some(vec![PaymentPartInput {
+                method: "efectivo".into(),
+                amount_cents: 1,
+                reference: None,
+            }]),
+            discount_cents: 10_099,
+            ..SaleInput::default()
+        },
+    )
+    .unwrap_err()
+    .to_string();
+    assert!(error.contains("cero o menos"), "{error}");
+}

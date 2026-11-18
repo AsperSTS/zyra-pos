@@ -42,7 +42,7 @@ export function CartLine({
     "grid h-8 w-8 place-items-center rounded-lg border border-line bg-surface text-paper hover:bg-line-soft";
 
   return (
-    <Card className="p-3">
+    <Card className="p-3" label={product.name}>
       {/* En el teléfono el nombre ocupa su propio renglón: junto a los controles quedaba en "C…". */}
       <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 md:grid md:grid-cols-[minmax(0,1fr)_11rem_6rem_2rem] md:gap-3">
         <button

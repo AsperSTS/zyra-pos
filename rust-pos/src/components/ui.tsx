@@ -67,13 +67,18 @@ export function Card({
   className,
   children,
   onClick,
+  label,
 }: {
   className?: string;
   children: ReactNode;
   onClick?: () => void;
+  /** Nombre accesible: la tarjeta se anuncia como un grupo con ese nombre. */
+  label?: string;
 }) {
   return (
     <div
+      role={label ? "group" : undefined}
+      aria-label={label}
       onClick={onClick}
       className={cn(
         "rounded-2xl border border-line bg-card",

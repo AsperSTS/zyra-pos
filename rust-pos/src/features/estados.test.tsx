@@ -171,7 +171,7 @@ describe("Vender: si no se pueden leer los carritos guardados, no se pisan", () 
     // Se puede seguir vendiendo: el producto entra y se cotiza.
     await user.type(await screen.findByLabelText("Buscar producto"), "1001{Enter}");
     expect((await screen.findAllByText("REFRESCO")).length).toBeGreaterThan(0);
-    await waitFor(() => expect(screen.getAllByText("$18.00").length).toBeGreaterThan(0));
+    await waitFor(() => expect(screen.getByRole("group", { name: "Total a cobrar" }).textContent).toContain("$18.00"));
     // Pero nada se guarda sobre el carrito que no se pudo leer.
     expect(guardados).toEqual([]);
   });

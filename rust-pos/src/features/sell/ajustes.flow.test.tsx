@@ -11,6 +11,9 @@ import { cleanDiscount, readSavedCart } from "./useCarts";
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
 vi.mock("@tauri-apps/plugin-opener", () => ({ openUrl: vi.fn() }));
 
+/** El total de la venta (panel de cobro): las cifras se buscan ahí, no en cualquier parte. */
+const total = () => screen.getByRole("group", { name: "Total a cobrar" }).textContent ?? "";
+
 const coca: Product = {
   id: "P1", barcode: "7501055300013", internal_code: "8431", name: "COCA-COLA 600 ML", category: "BEBIDAS",
   price_cents: 2000, cost_cents: 1500, unit: "PIEZA", stock_min_milli: 5000, stock_milli: 20000, active: true, barcodes: [],
@@ -91,7 +94,9 @@ describe("Vender: descuentos y precio manual", () => {
 
     await waitFor(() => expect(ultimaCotizacion(calls).items[0]?.discount).toEqual({ percent: 10 }));
     expect(await screen.findByText(/Descuento 10 % \(-\$2\.00\)/)).toBeTruthy();
-    expect(screen.getAllByText("$18.00").length).toBeGreaterThan(0);
+    // El renglón muestra su importe con descuento y el total lo refleja.
+    expect(within(screen.getByRole("group", { name: "COCA-COLA 600 ML" })).getByText("$18.00")).not.toBeNull();
+    expect(total()).toContain("$18.00");
   });
 
   it("un descuento que dejaría el renglón en cero no se aplica y dice por qué", async () => {
@@ -164,7 +169,7 @@ describe("Vender: descuentos y precio manual", () => {
     await user.click(within(ventana).getByRole("radio", { name: "Monto" }));
     await user.type(within(ventana).getByLabelText(/Monto de descuento/), "5.00{Enter}");
     await waitFor(() => expect(ultimaCotizacion(calls).cartDiscount).toEqual({ amountCents: 500 }));
-    expect((await screen.findAllByText("$15.00")).length).toBeGreaterThan(0);
+    await waitFor(() => expect(total()).toContain("$15.00"));
 
     await user.click(screen.getByRole("button", { name: /Cobrar \(F5\)/ }));
     await user.click(await screen.findByRole("button", { name: "Cobrar $15.00" }));

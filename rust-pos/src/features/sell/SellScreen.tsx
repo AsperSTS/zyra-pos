@@ -365,7 +365,7 @@ export function SellScreen({
                 </Button>
               </div>
             )}
-            <div className="border-t border-line pt-4">
+            <div role="group" aria-label="Total a cobrar" className="border-t border-line pt-4">
               <div className="text-xs font-semibold uppercase tracking-wider text-muted">Total a cobrar</div>
               <div className="mt-1 text-5xl font-semibold tracking-tight tabular-nums text-paper">{totalText}</div>
               {carts.quoteError && cart.length > 0 && <div className="mt-2 text-xs text-danger">No se pudo calcular el total: {carts.quoteError}</div>}
@@ -386,8 +386,8 @@ export function SellScreen({
       {phone && (
         <div className="border-t border-line bg-surface p-4">
           <div className="flex items-center justify-between gap-4">
-            <div>
-              <div className="text-xs font-semibold uppercase tracking-wider text-muted">Total venta</div>
+            <div role="group" aria-label="Total a cobrar">
+              <div className="text-xs font-semibold uppercase tracking-wider text-muted">Total a cobrar</div>
               <div className="text-3xl font-extrabold tracking-tight tabular-nums text-paper">{totalText}</div>
               {carts.quoteError && cart.length > 0 && (
                 <div className="mt-1 max-w-md text-xs text-danger">No se pudo calcular el total: {carts.quoteError}</div>

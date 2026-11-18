@@ -34,5 +34,10 @@ data-private/
 
 # Sistema y editor
 .DS_Store
-**/graphify-out/cache/
-**/graphify-out/20*/
+
+# Generados en cada equipo: no se versionan (se rehacen con `graphify update .`,
+# Python y el hook de impeccable). graph.json pesaba 7 MB por versión.
+graphify-out/
+__pycache__/
+*.pyc
+**/.impeccable/hook.cache.json
