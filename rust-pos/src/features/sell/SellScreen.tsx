@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Camera, Percent, Search, ShoppingCart, User } from "lucide-react";
+import { Camera, Percent, Search, ShoppingCart } from "lucide-react";
 import { AppError, api } from "../../api";
 import { OpenCashModal } from "../cash/OpenCashModal";
 import type { Customer, Product, SaleDetail } from "../../bindings";
@@ -8,11 +8,12 @@ import { usePhone } from "../../lib/usePhone";
 import { BarcodeScannerHandler } from "../../lib/scanner";
 import { Receipt } from "../receipt";
 import { Scanner } from "../../components/LazyScanner";
-import { Button, Empty, Input, Select, cn, useToast } from "../../components/ui";
+import { Button, Empty, Input, cn, useToast } from "../../components/ui";
 import { CartDiscountModal, ItemAdjustModal, discountText } from "./AdjustModals";
 import { CartLine } from "./CartLine";
 import { CartTabs } from "./CartTabs";
 import { ConflictModal } from "./ConflictModal";
+import { CustomerSelect } from "./CustomerSelect";
 import { MixedPaymentModal } from "./MixedPaymentModal";
 import { useCarts, type CartItem } from "./useCarts";
 
@@ -202,34 +203,25 @@ export function SellScreen({
 
   const totalText = carts.quoting && !carts.activeQuote ? "…" : money(carts.totalCents);
   const customerSelect = (
-    <div className="relative">
-      <User size={14} className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-muted" />
-      <Select
-        value={carts.customerId ?? ""}
-        onChange={(e) => carts.setCustomer(e.target.value || null)}
-        aria-label="Cliente de la venta"
-        className="h-10 w-full pl-8 text-sm md:h-11"
-      >
-        <option value="">Público general</option>
-        {customers.map((c) => (
-          <option key={c.id} value={c.id}>
-            {c.name}
-          </option>
-        ))}
-      </Select>
-    </div>
+    <CustomerSelect
+      customers={customers}
+      value={carts.customerId}
+      onChange={(id) => carts.setCustomer(id)}
+      phone={phone}
+    />
   );
 
   return (
     <div className="flex h-full min-h-0 flex-col">
-      {/* Barra superior con buscador y pestañas F1-F4 */}
+      {/* Barra superior: en escritorio lleva pestañas F1-F4 y buscador; en teléfono solo el buscador. */}
       <div className="border-b border-line bg-surface/40 px-4 py-2.5 md:px-6">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <CartTabs activeSlot={activeSlot} slots={carts.slotSummaries} onSelectSlot={setActiveSlot} />
-          {phone && customerSelect}
-        </div>
+        {!phone && (
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <CartTabs activeSlot={activeSlot} slots={carts.slotSummaries} onSelectSlot={setActiveSlot} />
+          </div>
+        )}
 
-        <div className="relative mt-2">
+        <div className={cn("relative", !phone && "mt-2")}>
           <Search size={16} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted" />
           <Input
             ref={searchRef}
@@ -329,63 +321,127 @@ export function SellScreen({
           </div>
         </div>
 
-        {/* Escritorio: cliente, total y cobro juntos, a la derecha de la lista. */}
+        {/* Escritorio: cliente y resumen arriba; total y cobro anclados abajo sin huecos muertos. */}
         {!phone && (
-          <aside className="flex min-h-0 flex-col gap-5 overflow-y-auto border-l border-line bg-surface p-5" aria-label="Resumen de la venta">
-            <div>
-              <div className="mb-1.5 text-xs font-semibold text-muted">Cliente</div>
-              {customerSelect}
-            </div>
-            <dl className="space-y-1 text-[13px]">
-              <div className="flex justify-between">
-                <dt className="text-muted">Productos</dt>
-                <dd className="font-semibold tabular-nums">{cart.length}</dd>
+          <aside className="flex min-h-0 flex-col overflow-y-auto border-l border-line bg-surface p-6" aria-label="Resumen de la venta">
+            <div className="space-y-4">
+              <div>
+                <div className="mb-1.5 text-xs font-semibold uppercase tracking-wider text-muted">
+                  Cliente
+                </div>
+                {customerSelect}
               </div>
-              <div className="flex justify-between">
-                <dt className="text-muted">Piezas</dt>
-                <dd className="font-semibold tabular-nums">{qty(cart.reduce((sum, i) => sum + i.qtyMilli, 0))}</dd>
-              </div>
-            </dl>
-            {cart.length > 0 && (
-              <div className="space-y-1.5 border-t border-line pt-4 text-[13px]">
-                {carts.activeQuote && carts.activeQuote.totalDiscountCents > 0 && (
-                  <>
-                    <div className="flex justify-between">
-                      <dt className="text-muted">Subtotal</dt>
-                      <dd className="tabular-nums">{money(carts.activeQuote.grossCents)}</dd>
+
+              <div className="rounded-xl border border-line bg-ink/40 p-4">
+                <dl className="space-y-2 text-sm">
+                  <div className="flex items-center justify-between">
+                    <dt className="text-muted">Productos</dt>
+                    <dd className="font-semibold tabular-nums text-paper">{cart.length}</dd>
+                  </div>
+                  <div className="flex items-center justify-between">
+                    <dt className="text-muted">Piezas</dt>
+                    <dd className="font-semibold tabular-nums text-paper">
+                      {qty(cart.reduce((sum, i) => sum + i.qtyMilli, 0))}
+                    </dd>
+                  </div>
+                  {cart.length > 0 && carts.activeQuote && carts.activeQuote.totalDiscountCents > 0 && (
+                    <div className="space-y-1.5 border-t border-line pt-2.5">
+                      <div className="flex items-center justify-between">
+                        <dt className="text-muted">Subtotal</dt>
+                        <dd className="font-medium tabular-nums text-paper">
+                          {money(carts.activeQuote.grossCents)}
+                        </dd>
+                      </div>
+                      <div className="flex items-center justify-between text-good">
+                        <dt>Descuentos</dt>
+                        <dd className="font-semibold tabular-nums">
+                          −{money(carts.activeQuote.totalDiscountCents)}
+                        </dd>
+                      </div>
                     </div>
-                    <div className="flex justify-between text-good">
-                      <dt>Descuentos</dt>
-                      <dd className="tabular-nums">−{money(carts.activeQuote.totalDiscountCents)}</dd>
-                    </div>
-                  </>
+                  )}
+                </dl>
+                {cart.length > 0 && (
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    className="mt-3 h-9 w-full"
+                    onClick={() => setDiscountOpen(true)}
+                  >
+                    <Percent size={14} />
+                    {carts.cartDiscount
+                      ? `Descuento a la venta: ${discountText(carts.cartDiscount)}`
+                      : "Descuento a la venta"}
+                  </Button>
                 )}
-                <Button variant="secondary" size="sm" className="w-full" onClick={() => setDiscountOpen(true)}>
-                  <Percent size={14} /> {carts.cartDiscount ? `Descuento a la venta: ${discountText(carts.cartDiscount)}` : "Descuento a la venta"}
+              </div>
+            </div>
+
+            <div className="mt-auto space-y-4 border-t border-line pt-5">
+              <div role="group" aria-label="Total a cobrar">
+                <div className="text-xs font-semibold uppercase tracking-wider text-muted">
+                  Total a cobrar
+                </div>
+                <div className="mt-1.5 text-4xl font-bold leading-none tracking-tight tabular-nums text-paper">
+                  {totalText}
+                </div>
+                {carts.quoteError && cart.length > 0 && (
+                  <div className="mt-2 text-xs text-danger">
+                    No se pudo calcular el total: {carts.quoteError}
+                  </div>
+                )}
+              </div>
+
+              <div className="space-y-2.5">
+                <Button
+                  size="lg"
+                  aria-label="Cobrar (F5)"
+                  onClick={() => setPaymentOpen(true)}
+                  disabled={!canCharge}
+                  className="h-14 w-full rounded-xl px-5 text-base font-bold"
+                >
+                  <span className="flex w-full items-center justify-between">
+                    <span>Cobrar</span>
+                    <kbd className="rounded-md border border-ink/25 bg-ink/15 px-2 py-0.5 font-mono text-xs font-semibold">
+                      F5
+                    </kbd>
+                  </span>
+                </Button>
+                <Button
+                  variant="secondary"
+                  onClick={() => setScannerOpen(true)}
+                  className="h-11 w-full rounded-xl"
+                >
+                  <Camera size={16} /> Escanear con la cámara
                 </Button>
               </div>
-            )}
-            <div role="group" aria-label="Total a cobrar" className="border-t border-line pt-4">
-              <div className="text-xs font-semibold uppercase tracking-wider text-muted">Total a cobrar</div>
-              <div className="mt-1 text-5xl font-semibold tracking-tight tabular-nums text-paper">{totalText}</div>
-              {carts.quoteError && cart.length > 0 && <div className="mt-2 text-xs text-danger">No se pudo calcular el total: {carts.quoteError}</div>}
+
+              <div className="flex items-center justify-between border-t border-line-soft pt-3 text-xs text-muted">
+                <span>
+                  <kbd className="font-mono font-semibold text-paper">F1–F4</kbd> Carritos
+                </span>
+                <span>
+                  <kbd className="font-mono font-semibold text-paper">F5</kbd> Cobrar
+                </span>
+                <span>
+                  <kbd className="font-mono font-semibold text-paper">Esc</kbd> Limpiar
+                </span>
+              </div>
             </div>
-            <Button size="lg" aria-label="Cobrar (F5)" onClick={() => setPaymentOpen(true)} disabled={!canCharge} className="h-16 w-full justify-between px-6 text-lg font-bold">
-              Cobrar
-              <kbd className="rounded-md border border-ink/20 bg-ink/10 px-2 py-0.5 font-mono text-xs">F5</kbd>
-            </Button>
-            <Button variant="secondary" onClick={() => setScannerOpen(true)} className="w-full">
-              <Camera size={16} /> Escanear con la cámara
-            </Button>
-            <p className="mt-auto text-xs leading-relaxed text-muted">F1 a F4 cambian de carrito. F5 cobra. Esc limpia la búsqueda.</p>
           </aside>
         )}
       </div>
 
-      {/* Teléfono: total y cobro abajo, al alcance del pulgar derecho. */}
+      {/* Teléfono: carritos, cliente, total y cobro abajo, al alcance del pulgar derecho. */}
       {phone && (
-        <div className="border-t border-line bg-surface p-4">
-          <div className="flex items-center justify-between gap-4">
+        <div
+          role="region"
+          aria-label="Controles de venta móvil"
+          className="space-y-2.5 border-t border-line bg-surface px-4 py-3"
+        >
+          <CartTabs activeSlot={activeSlot} slots={carts.slotSummaries} onSelectSlot={setActiveSlot} compact />
+          {customerSelect}
+          <div className="flex items-center justify-between gap-4 pt-0.5">
             <div role="group" aria-label="Total a cobrar">
               <div className="text-xs font-semibold uppercase tracking-wider text-muted">Total a cobrar</div>
               <div className="text-3xl font-extrabold tracking-tight tabular-nums text-paper">{totalText}</div>

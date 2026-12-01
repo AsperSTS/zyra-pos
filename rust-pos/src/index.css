@@ -164,12 +164,14 @@ input[type="number"]::-webkit-outer-spin-button {
   scrollbar-width: none;
 }
 
-.safe-top {
-  padding-top: env(safe-area-inset-top);
-}
+@layer utilities {
+  .safe-top {
+    padding-top: env(safe-area-inset-top);
+  }
 
-.safe-bottom {
-  padding-bottom: max(env(safe-area-inset-bottom), 0px);
+  .safe-bottom {
+    padding-bottom: max(env(safe-area-inset-bottom), 0px);
+  }
 }
 
 @keyframes pop {
@@ -251,9 +253,9 @@ input[type="number"]::-webkit-outer-spin-button {
   }
 }
 
-/* Quien pide menos movimiento en el sistema no ve animaciones. */
+/* Quien pide menos movimiento en el sistema no ve animaciones decorativas; los indicadores de carga sí giran. */
 @media (prefers-reduced-motion: reduce) {
-  *,
+  *:not(.animate-spin),
   *::before,
   *::after {
     animation-duration: 1ms !important;

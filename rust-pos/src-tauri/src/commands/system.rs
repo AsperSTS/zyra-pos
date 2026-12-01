@@ -4,10 +4,15 @@ use super::prelude::*;
 use super::require_session;
 
 #[tauri::command]
-pub(crate) fn bootstrap(state: State<'_, Arc<AppState>>) -> Result<Value, String> {
+pub(crate) async fn bootstrap(state: State<'_, Arc<AppState>>) -> Result<Value, String> {
     require_session(&state).map_err(|e| e.to_string())?;
-    let store = state.store.lock().map_err(|e| e.to_string())?;
-    build_bootstrap_data(&state, &store)
+    let st = state.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let store = st.store.lock().map_err(|e| e.to_string())?;
+        build_bootstrap_data(&st, &store)
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 fn build_bootstrap_data(state: &AppState, store: &Store) -> Result<Value, String> {

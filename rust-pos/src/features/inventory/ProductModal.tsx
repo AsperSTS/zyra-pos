@@ -142,14 +142,14 @@ export function ProductModal({ open, onClose, product, onSaved }: ProductModalPr
           : confirmCreate
             ? name.trim().toUpperCase()
             : product
-              ? `Stock: ${qty(product.stock_milli)} ${product.unit}`
-              : "Código interno auto si está vacío"
+              ? `Existencia: ${qty(product.stock_milli)} ${product.unit}`
+              : undefined
       }
       footer={
-        <div className="flex gap-2">
+        <div className="grid grid-cols-2 gap-3">
           <Button
             variant="secondary"
-            className="flex-1"
+            className="h-11"
             onClick={
               confirmPriceChange
                 ? () => setConfirmPriceChange(false)
@@ -161,7 +161,7 @@ export function ProductModal({ open, onClose, product, onSaved }: ProductModalPr
           >
             Cancelar
           </Button>
-          <Button className="flex-1" onClick={handleSave} disabled={saving}>
+          <Button className="h-11" onClick={handleSave} disabled={saving}>
             {saving
               ? "Guardando…"
               : confirmPriceChange
@@ -176,75 +176,102 @@ export function ProductModal({ open, onClose, product, onSaved }: ProductModalPr
       }
     >
       {confirmPriceChange && product ? (
-        <div className="rounded-xl border border-line bg-ink p-4 text-center">
-          <div className="text-xs uppercase tracking-wider text-muted">Precio antes → después</div>
-          <div className="mt-2 text-2xl font-bold tabular-nums">
-            <span className="text-muted line-through">{money(product.price_cents)}</span> → <span className="text-lime">{money(parsedPrice)}</span>
+        <div className="space-y-2 rounded-xl border border-line bg-ink/40 p-5 text-center">
+          <div className="text-xs font-semibold uppercase tracking-wider text-muted">
+            Precio antes → después
           </div>
-          <p className="mt-2 text-xs text-muted">Esta acción modificará el precio de venta vigente para este producto.</p>
+          <div className="text-2xl font-bold tabular-nums">
+            <span className="text-muted line-through">{money(product.price_cents)}</span> →{" "}
+            <span className="text-good">{money(parsedPrice)}</span>
+          </div>
+          <p className="text-xs text-muted">Se actualizará el precio de venta vigente.</p>
         </div>
       ) : confirmCreate && !product ? (
-        <div className="rounded-xl border border-line bg-ink p-4 space-y-2 text-xs">
-          <div className="text-xs uppercase tracking-wider text-muted font-semibold">Resumen de alta de producto</div>
-          <div className="flex justify-between border-b border-line pb-1.5">
-            <span className="text-muted">Nombre:</span>
-            <span className="font-bold text-paper">{name.trim().toUpperCase()}</span>
+        <div className="space-y-2 rounded-xl border border-line bg-ink/40 p-4 text-xs">
+          <div className="text-xs font-semibold uppercase tracking-wider text-muted">
+            Resumen de alta de producto
           </div>
-          <div className="flex justify-between border-b border-line pb-1.5">
-            <span className="text-muted">Código:</span>
-            <span className="font-mono font-bold text-paper">{barcode.trim() || internalCode.trim() || "Auto (5 dígitos)"}</span>
-          </div>
-          <div className="flex justify-between border-b border-line pb-1.5">
-            <span className="text-muted">Precio de venta:</span>
-            <span className="font-mono font-bold text-lime text-sm">{money(parsedPrice)}</span>
-          </div>
-          <div className="flex justify-between">
-            <span className="text-muted">Stock inicial ({unit}):</span>
-            <span className="font-mono font-bold text-paper">{qty(parseQty(initialStock))}</span>
+          <div className="divide-y divide-line-soft">
+            <div className="flex justify-between py-2">
+              <span className="text-muted">Nombre</span>
+              <span className="font-semibold text-paper">{name.trim().toUpperCase()}</span>
+            </div>
+            <div className="flex justify-between py-2">
+              <span className="text-muted">Código</span>
+              <span className="font-mono font-semibold text-paper">
+                {barcode.trim() || internalCode.trim() || "Auto (5 dígitos)"}
+              </span>
+            </div>
+            <div className="flex justify-between py-2">
+              <span className="text-muted">Precio de venta</span>
+              <span className="font-semibold tabular-nums text-good text-sm">{money(parsedPrice)}</span>
+            </div>
+            <div className="flex justify-between pt-2">
+              <span className="text-muted">Existencia inicial ({unit})</span>
+              <span className="font-semibold tabular-nums text-paper">{qty(parseQty(initialStock))}</span>
+            </div>
           </div>
         </div>
       ) : (
-        <div className="space-y-3">
-          {error && <div className="rounded-xl border border-danger/30 bg-danger/10 px-3 py-2 text-xs text-danger">{error}</div>}
+        <div className="space-y-4">
+          {error && (
+            <div className="rounded-xl border border-danger/30 bg-danger/10 px-4 py-2.5 text-xs text-danger">
+              {error}
+            </div>
+          )}
           <Field label="Nombre del producto">
             <Input value={name} onChange={(e) => setName(e.target.value)} placeholder="Ej. SABRITAS 45G" autoFocus />
           </Field>
-          <div className="grid grid-cols-2 gap-2">
+          <div className="grid grid-cols-2 gap-3">
             <div>
               <Field label="Código principal">
-                <Input value={barcode} onChange={(e) => setBarcode(e.target.value)} placeholder="75010111..." />
+                <Input value={barcode} onChange={(e) => setBarcode(e.target.value)} placeholder="75010111..." className="font-mono" />
               </Field>
               {product?.id && !barcode && (
                 <button
                   type="button"
                   onClick={() => void handleAssignEan13()}
-                  className="mt-1 text-xs text-lime hover:underline font-medium cursor-pointer"
+                  className="mt-1.5 cursor-pointer text-xs font-medium text-lime hover:underline"
                 >
                   Asignar EAN-13 interno
                 </button>
               )}
             </div>
-            <Field label="Código interno" hint="Auto si vacío">
-              <Input value={internalCode} onChange={(e) => setInternalCode(e.target.value)} placeholder="00042" />
+            <Field label="Código interno">
+              <Input value={internalCode} onChange={(e) => setInternalCode(e.target.value)} placeholder="Automático" className="font-mono" />
             </Field>
           </div>
-          <div className="rounded-xl border border-line bg-ink/50 p-2.5">
-            <div className="text-xs font-semibold text-muted">Códigos de barra alternos</div>
-            <div className="mt-1.5 flex gap-1.5">
-              <Input value={newAltCode} onChange={(e) => setNewAltCode(e.target.value)} placeholder="Código alterno" onKeyDown={(e) => e.key === "Enter" && (e.preventDefault(), handleAddAltCode())} />
-              <Button size="sm" variant="secondary" onClick={handleAddAltCode} aria-label="Agregar código alterno" title="Agregar código alterno">
-                <Plus size={14} />
+          <div className="rounded-xl border border-line bg-ink/40 p-3.5">
+            <div className="mb-2 text-xs font-semibold uppercase tracking-wider text-muted">
+              Códigos alternos
+            </div>
+            <div className="flex items-center gap-2">
+              <Input
+                value={newAltCode}
+                onChange={(e) => setNewAltCode(e.target.value)}
+                placeholder="Código alterno"
+                className="font-mono"
+                onKeyDown={(e) => e.key === "Enter" && (e.preventDefault(), handleAddAltCode())}
+              />
+              <Button
+                variant="secondary"
+                onClick={handleAddAltCode}
+                aria-label="Agregar código alterno"
+                title="Agregar código alterno"
+                className="h-11 w-11 shrink-0 px-0"
+              >
+                <Plus size={16} />
               </Button>
             </div>
             {altCodeNote && (
-              <p role="status" className="mt-1.5 text-xs text-warn">
+              <p role="status" className="mt-2 text-xs text-warn">
                 {altCodeNote}
               </p>
             )}
             {altCodes.length > 0 && (
-              <div className="mt-2 flex flex-wrap gap-1.5">
+              <div className="mt-2.5 flex flex-wrap gap-1.5">
                 {altCodes.map((code, idx) => (
-                  <span key={idx} className="inline-flex items-center gap-1 rounded-md border border-line bg-card px-2 py-0.5 text-xs font-mono">
+                  <span key={idx} className="inline-flex items-center gap-1.5 rounded-lg border border-line bg-surface px-2.5 py-1 font-mono text-xs text-paper">
                     {code}
                     <button
                       type="button"
@@ -259,7 +286,7 @@ export function ProductModal({ open, onClose, product, onSaved }: ProductModalPr
               </div>
             )}
           </div>
-          <div className="grid grid-cols-2 gap-2">
+          <div className="grid grid-cols-2 gap-3">
             <Field label="Categoría">
               <Input value={category} onChange={(e) => setCategory(e.target.value)} placeholder="Botanas" />
             </Field>
@@ -272,21 +299,21 @@ export function ProductModal({ open, onClose, product, onSaved }: ProductModalPr
               </Select>
             </Field>
           </div>
-          <div className="grid grid-cols-2 gap-2">
+          <div className="grid grid-cols-2 gap-3">
             <Field label="Precio de venta ($)">
-              <Input value={price} onChange={(e) => setPrice(e.target.value)} inputMode="decimal" placeholder="15.00" />
+              <Input value={price} onChange={(e) => setPrice(e.target.value)} inputMode="decimal" placeholder="0.00" className="tabular-nums" />
             </Field>
-            <Field label="Costo unitario ($)" hint="Opcional">
-              <Input value={cost} onChange={(e) => setCost(e.target.value)} inputMode="decimal" placeholder="10.00" />
+            <Field label="Costo unitario ($)">
+              <Input value={cost} onChange={(e) => setCost(e.target.value)} inputMode="decimal" placeholder="Opcional" className="tabular-nums" />
             </Field>
           </div>
-          <div className="grid grid-cols-2 gap-2">
+          <div className="grid grid-cols-2 gap-3">
             <Field label="Stock mínimo">
-              <Input value={stockMin} onChange={(e) => setStockMin(e.target.value)} inputMode="decimal" placeholder="5" />
+              <Input value={stockMin} onChange={(e) => setStockMin(e.target.value)} inputMode="decimal" placeholder="5" className="tabular-nums" />
             </Field>
             {!product && (
               <Field label="Stock inicial">
-                <Input value={initialStock} onChange={(e) => setInitialStock(e.target.value)} inputMode="decimal" placeholder="0" />
+                <Input value={initialStock} onChange={(e) => setInitialStock(e.target.value)} inputMode="decimal" placeholder="0" className="tabular-nums" />
               </Field>
             )}
           </div>

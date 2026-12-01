@@ -1,4 +1,4 @@
-import { Suspense, useEffect, useRef, useState, useMemo } from "react";
+import { Suspense, useCallback, useEffect, useRef, useState, useMemo } from "react";
 import {
   AlertTriangle,
   BarChart3,
@@ -15,11 +15,12 @@ import {
 } from "lucide-react";
 import { api } from "./api";
 import type { Bootstrap } from "./bindings";
-import { ToastProvider, Button, Spinner, cn } from "./components/ui";
+import { ToastProvider, Button, LoadingScreen, cn } from "./components/ui";
 import { ActivityToasts } from "./components/Activity";
 import { MobileNav } from "./components/MobileNav";
 import { moneyShort, roleLabel } from "./lib/format";
 import { coalesce, keepUnchanged } from "./lib/loading";
+import { invalidateScope, shouldReloadBootstrap, type ReloadScope } from "./lib/queryInvalidation";
 import { rememberSection } from "./lib/settingsSection";
 import { LinkBar } from "./features/link";
 import { listen } from "@tauri-apps/api/event";
@@ -65,15 +66,14 @@ export default function App() {
   const queryClient = useQueryClient();
   /** Cuándo empezó la última carga: un aviso recibido antes de eso ya quedó atendido. */
   const lastLoadStart = useRef(0);
-  const load = useMemo(
+  const hasData = useRef(false);
+  const fetchBootstrap = useMemo(
     () =>
       coalesce(async () => {
         lastLoadStart.current = performance.now();
-        // Cada pantalla llama a `reload` tras guardar: las listas en caché (inventario, ventas)
-        // también se vuelven a pedir.
-        void queryClient.invalidateQueries();
         try {
           const next = await api.bootstrap();
+          hasData.current = true;
           // Lo que no cambió conserva su identidad: los carritos no se vuelven a cotizar ni
           // las listas a pintar por una recarga que trajo lo mismo.
           setData((prev) =>
@@ -92,7 +92,28 @@ export default function App() {
           setLoading(false);
         }
       }),
-    [queryClient],
+    [],
+  );
+  const load = useCallback(
+    async (scope: ReloadScope = "all") => {
+      void invalidateScope(queryClient, scope);
+      if (!hasData.current || shouldReloadBootstrap(scope)) {
+        await fetchBootstrap();
+      }
+    },
+    [queryClient, fetchBootstrap],
+  );
+  const reloaders = useMemo(
+    () => ({
+      sale: () => load("sale"),
+      inventory: () => load("inventory"),
+      customers: () => load("customers"),
+      cash: () => load("cash"),
+      orders: () => load("orders"),
+      promotions: () => load("promotions"),
+      settings: () => load("settings"),
+    }),
+    [load],
   );
 
   const userId = user?.id ?? null;
@@ -100,6 +121,7 @@ export default function App() {
   // Los datos del negocio se piden solo con sesión: antes del PIN no se lee nada.
   useEffect(() => {
     if (!userId) {
+      hasData.current = false;
       setData(null);
       setLoading(false);
       return;
@@ -140,11 +162,12 @@ export default function App() {
     return () => window.removeEventListener("zyra-dev", go);
   }, []);
 
-  // Con sesión abierta, el código de las demás pantallas se baja cuando el equipo está libre.
+  // Con sesión abierta y datos listos, el código de las demás pantallas se baja en segundo plano.
+  const hasBootstrapData = Boolean(data);
   useEffect(() => {
-    if (!userId) return;
+    if (!userId || !hasBootstrapData) return;
     return preloadScreens();
-  }, [userId]);
+  }, [userId, hasBootstrapData]);
 
   // Solo se muestran las pantallas que el rol puede usar.
   const nav = useMemo(
@@ -172,19 +195,8 @@ export default function App() {
     };
   }, [load]);
 
-  if (loading || authLoading) {
-    return (
-      <div className="grid h-full place-items-center bg-ink text-paper">
-        <div className="flex flex-col items-center gap-3">
-          <div className="grid h-12 w-12 place-items-center rounded-2xl border border-lime/30 bg-lime/5 text-lime">
-            <ShoppingCart size={22} />
-          </div>
-          <div className="flex items-center gap-2 text-sm text-muted">
-            <Spinner /> Abriendo terminal…
-          </div>
-        </div>
-      </div>
-    );
+  if (loading || authLoading || (user && !data && !error)) {
+    return <LoadingScreen />;
   }
 
   if (needsSetup) {
@@ -319,39 +331,39 @@ export default function App() {
             <SellScreen
               products={data.products}
               customers={data.customers}
-              reload={load}
+              reload={reloaders.sale}
               ticket={ticket}
               canChangePrice={user.permissions.includes("cambiar_precio")}
             />
           )}
           {tab === "inventario" && (
-            <InventoryScreen products={data.products} reload={load} />
+            <InventoryScreen products={data.products} reload={reloaders.inventory} />
           )}
           {tab === "pedidos" && (
             <OrdersScreen
               products={data.products}
               customers={data.customers}
-              reloadBootstrap={load}
+              reloadBootstrap={reloaders.orders}
             />
           )}
           {tab === "promociones" && (
             <PromotionsScreen
               products={data.products}
               customers={data.customers}
-              reloadBootstrap={load}
+              reloadBootstrap={reloaders.promotions}
             />
           )}
           {tab === "clientes" && (
-            <CustomersScreen customers={data.customers} reload={load} />
+            <CustomersScreen customers={data.customers} reload={reloaders.customers} />
           )}
           {tab === "caja" && (
-            <CashScreen cash={data.cash} reload={load} />
+            <CashScreen cash={data.cash} reload={reloaders.cash} />
           )}
           {tab === "panel" && <DashboardScreen />}
           {tab === "reportes" && (
-            <ReportsScreen customers={data.customers} reload={load} ticket={ticket} />
+            <ReportsScreen customers={data.customers} reload={reloaders.sale} ticket={ticket} />
           )}
-          {tab === "ajustes" && <SettingsScreen reload={load} />}
+          {tab === "ajustes" && <SettingsScreen reload={reloaders.settings} />}
           </Suspense>
           </ScreenErrorBoundary>
           </div>

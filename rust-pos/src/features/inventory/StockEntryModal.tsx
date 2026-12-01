@@ -99,64 +99,68 @@ export function StockEntryModal({
       title={confirmPriceChange ? "Confirmar cambio de precio" : "Entrada de mercancía"}
       subtitle={product.name}
       footer={
-        <div className="flex gap-2">
+        <div className="grid grid-cols-2 gap-3">
           <Button
             variant="secondary"
-            className="flex-1"
+            className="h-11"
             onClick={confirmPriceChange ? () => setConfirmPriceChange(false) : onClose}
             disabled={saving}
           >
             Cancelar
           </Button>
-          <Button className="flex-1" onClick={handleReceive} disabled={saving}>
+          <Button className="h-11" onClick={handleReceive} disabled={saving}>
             {saving ? "Registrando…" : confirmPriceChange ? "Confirmar entrada y precio" : "Recibir mercancía"}
           </Button>
         </div>
       }
     >
       {confirmPriceChange ? (
-        <div className="rounded-xl border border-line bg-ink p-4 text-center space-y-2">
-          <div className="text-xs uppercase tracking-wider text-muted">Precio de venta antes → después</div>
+        <div className="space-y-2 rounded-xl border border-line bg-ink/40 p-5 text-center">
+          <div className="text-xs font-semibold uppercase tracking-wider text-muted">
+            Precio de venta antes → después
+          </div>
           <div className="text-2xl font-bold tabular-nums">
             <span className="text-muted line-through">{money(product.price_cents)}</span> →{" "}
-            <span className="text-lime">{money(parsedNewPriceCents)}</span>
+            <span className="text-good">{money(parsedNewPriceCents)}</span>
           </div>
           <div className="text-xs text-muted">
-            Stock: {qty(product.stock_milli)} → <span className="font-bold text-paper">{qty(stockAfter)}</span> ({strategy === "ALL" ? "aplica a todo el stock" : "aplica al agotar stock anterior"})
+            Existencia: {qty(product.stock_milli)} →{" "}
+            <span className="font-bold text-paper">{qty(stockAfter)}</span> (
+            {strategy === "ALL" ? "aplica a todo el inventario" : "aplica al agotar existencia actual"})
           </div>
         </div>
       ) : (
-      <div className="space-y-3.5">
+      <div className="space-y-4">
         {error && (
-          <div className="rounded-xl border border-danger/30 bg-danger/10 px-3 py-2 text-xs text-danger">
+          <div className="rounded-xl border border-danger/30 bg-danger/10 px-4 py-2.5 text-xs text-danger">
             {error}
           </div>
         )}
 
         {/* Resumen Antes -> Después */}
-        <div className="grid grid-cols-2 gap-2 rounded-xl border border-line bg-ink p-3 text-center">
-          <div>
-            <div className="text-xs uppercase tracking-wider text-muted">Stock antes → después</div>
-            <div className="mt-0.5 text-sm font-semibold tabular-nums">
-              {qty(product.stock_milli)} → <span className="text-lime">{qty(stockAfter)}</span>
+        <div className="grid grid-cols-2 divide-x divide-line rounded-xl border border-line bg-ink/40 py-3 text-center">
+          <div className="px-3">
+            <div className="text-xs font-semibold uppercase tracking-wider text-muted">Existencia</div>
+            <div className="mt-1 text-base font-bold tabular-nums text-paper">
+              {qty(product.stock_milli)} → <span className="text-good">{qty(stockAfter)}</span>
             </div>
           </div>
-          <div>
-            <div className="text-xs uppercase tracking-wider text-muted">Precio de venta</div>
-            <div className="mt-0.5 text-sm font-semibold tabular-nums">
+          <div className="px-3">
+            <div className="text-xs font-semibold uppercase tracking-wider text-muted">Precio de venta</div>
+            <div className="mt-1 text-base font-bold tabular-nums text-paper">
               {strategy === "KEEP" ? (
                 money(product.price_cents)
               ) : (
                 <span>
                   {money(product.price_cents)} →{" "}
-                  <span className="text-lime">{money(parsedNewPriceCents)}</span>
+                  <span className="text-good">{money(parsedNewPriceCents)}</span>
                 </span>
               )}
             </div>
           </div>
         </div>
 
-        <div className="grid grid-cols-2 gap-2">
+        <div className="grid grid-cols-2 gap-3">
           <Field label={`Cantidad (${product.unit})`}>
             <Input
               value={quantity}
@@ -164,14 +168,16 @@ export function StockEntryModal({
               inputMode="decimal"
               placeholder="1"
               autoFocus
+              className="tabular-nums"
             />
           </Field>
-          <Field label="Costo unitario ($)" hint="Opcional">
+          <Field label="Costo unitario ($)">
             <Input
               value={cost}
               onChange={(e) => setCost(e.target.value)}
               inputMode="decimal"
               placeholder="0.00"
+              className="tabular-nums"
             />
           </Field>
         </div>
@@ -182,8 +188,8 @@ export function StockEntryModal({
             onChange={(e) => setStrategy(e.target.value as "KEEP" | "NEW_ONLY" | "ALL")}
           >
             <option value="KEEP">Mantener precio actual ({money(product.price_cents)})</option>
-            <option value="NEW_ONLY">Precio nuevo solo a la entrada (espera a agotar stock viejo)</option>
-            <option value="ALL">Actualizar precio a todo el stock de inmediato</option>
+            <option value="NEW_ONLY">Precio nuevo solo para esta entrada</option>
+            <option value="ALL">Actualizar precio a toda la existencia</option>
           </Select>
         </Field>
 
@@ -194,19 +200,20 @@ export function StockEntryModal({
               onChange={(e) => setNewPrice(e.target.value)}
               inputMode="decimal"
               placeholder="0.00"
+              className="tabular-nums"
             />
           </Field>
         )}
 
-        <div className="grid grid-cols-2 gap-2">
-          <Field label="Proveedor" hint="Opcional">
+        <div className="grid grid-cols-2 gap-3">
+          <Field label="Proveedor">
             <Input
               value={supplier}
               onChange={(e) => setSupplier(e.target.value)}
-              placeholder="Nombre o empresa"
+              placeholder="Opcional"
             />
           </Field>
-          <Field label="Factura / Remisión" hint="Opcional">
+          <Field label="Factura o remisión">
             <Input
               value={reference}
               onChange={(e) => setReference(e.target.value)}
@@ -215,11 +222,11 @@ export function StockEntryModal({
           </Field>
         </div>
 
-        <Field label="Nota adicional" hint="Opcional">
+        <Field label="Nota">
           <Input
             value={note}
             onChange={(e) => setNote(e.target.value)}
-            placeholder="Observaciones de la entrada"
+            placeholder="Opcional"
           />
         </Field>
       </div>

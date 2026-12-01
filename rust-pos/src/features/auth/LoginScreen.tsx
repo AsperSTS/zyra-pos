@@ -1,8 +1,8 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Delete, Fingerprint, Lock, LogIn, ShieldAlert, User } from "lucide-react";
 import { api, AppError, sensorName, type BiometricStatus } from "../../api";
 import type { AuthUser } from "../../bindings";
-import { Badge, Button, Spinner, cn } from "../../components/ui";
+import { Badge, Button, LoadingScreen, Spinner, cn } from "../../components/ui";
 import { roleLabel } from "../../lib/format";
 import { useAuth } from "./AuthContext";
 
@@ -13,21 +13,28 @@ export function LoginScreen() {
   const [pin, setPin] = useState("");
   const [error, setError] = useState("");
   const [submitting, setSubmitting] = useState(false);
+  const submittingRef = useRef(false);
   const [loadingUsers, setLoadingUsers] = useState(true);
   const [bio, setBio] = useState<BiometricStatus | null>(null);
   const [enableBioCheckbox, setEnableBioCheckbox] = useState(false);
+  const bioLoadedForRef = useRef<string | null>(null);
 
   const refreshBio = useCallback(async (userId: string) => {
     try {
-      setBio(await api.biometricStatus(userId));
+      const status = await api.biometricStatus(userId);
+      bioLoadedForRef.current = userId;
+      setBio(status);
     } catch {
+      bioLoadedForRef.current = userId;
       setBio(null);
     }
   }, []);
 
   useEffect(() => {
     setEnableBioCheckbox(false);
-    if (selectedUser) void refreshBio(selectedUser.id);
+    if (selectedUser && bioLoadedForRef.current !== selectedUser.id) {
+      void refreshBio(selectedUser.id);
+    }
   }, [selectedUser, refreshBio]);
 
   const loadUsers = useCallback(async () => {
@@ -35,49 +42,60 @@ export function LoginScreen() {
       const list = await api.listLoginUsers();
       setUsers(list);
       if (list.length === 1 && list[0]) {
-        setSelectedUser(list[0]);
+        const onlyUser = list[0];
+        await refreshBio(onlyUser.id);
+        setSelectedUser(onlyUser);
       }
     } catch (err) {
       setError("No se pudieron cargar los usuarios.");
     } finally {
       setLoadingUsers(false);
     }
-  }, []);
+  }, [refreshBio]);
 
   useEffect(() => {
     void loadUsers();
   }, [loadUsers]);
 
   const handleBiometricAuth = async () => {
-    if (!selectedUser) return;
+    if (!selectedUser || submittingRef.current) return;
+    submittingRef.current = true;
+    setSubmitting(true);
     setError("");
+    // Ceder dos cuadros para que el WebView pinte la pantalla de carga antes del IPC.
+    await new Promise<void>((resolve) =>
+      window.requestAnimationFrame(() => window.requestAnimationFrame(() => resolve())),
+    );
     try {
       await loginBiometric(selectedUser.id);
     } catch (err) {
       setError(err instanceof AppError ? err.message : "No se pudo usar la huella. Use su PIN.");
+      submittingRef.current = false;
+      setSubmitting(false);
       void refreshBio(selectedUser.id);
     }
   };
 
-  const handleDigit = useCallback(
-    (digit: string) => {
-      setError("");
-      setPin((prev) => (prev.length < 4 ? prev + digit : prev));
-    },
-    [],
-  );
+  const handleDigit = useCallback((digit: string) => {
+    if (submittingRef.current) return;
+    setError("");
+    setPin((prev) => (prev.length < 4 ? prev + digit : prev));
+  }, []);
 
   const handleBackspace = useCallback(() => {
+    if (submittingRef.current) return;
     setError("");
     setPin((prev) => prev.slice(0, -1));
   }, []);
 
   const handleClear = useCallback(() => {
+    if (submittingRef.current) return;
     setError("");
     setPin("");
   }, []);
 
   const handleSubmit = useCallback(async () => {
+    if (submittingRef.current) return;
     if (!selectedUser) {
       setError("Seleccione un usuario para ingresar.");
       return;
@@ -86,8 +104,13 @@ export function LoginScreen() {
       setError("El PIN debe tener al menos 4 dígitos.");
       return;
     }
+    submittingRef.current = true;
     setSubmitting(true);
     setError("");
+    // Ceder dos cuadros para que el WebView pinte la pantalla de carga antes del IPC.
+    await new Promise<void>((resolve) =>
+      window.requestAnimationFrame(() => window.requestAnimationFrame(() => resolve())),
+    );
     try {
       await login(selectedUser.username, pin);
       // El atajo se activa con el PIN recién escrito y una lectura del sensor (R61).
@@ -101,26 +124,29 @@ export function LoginScreen() {
         setError("Error al iniciar sesión.");
       }
       setPin("");
-    } finally {
+      submittingRef.current = false;
       setSubmitting(false);
     }
   }, [selectedUser, pin, login, enableBioCheckbox, bio]);
 
   // R50: el PIN es de 4 dígitos; al completar el cuarto se entra sin buscar el botón.
   useEffect(() => {
-    if (pin.length === 4 && selectedUser && !submitting) void handleSubmit();
+    if (pin.length === 4 && selectedUser && !submittingRef.current) void handleSubmit();
     // Solo al completar el PIN; handleSubmit cambia en cada dígito.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pin]);
 
-  // Soporte directo para teclado físico
+  // Soporte directo para teclado físico (ignora teclas mientras carga o valida)
   useEffect(() => {
+    if (loadingUsers || submitting) return;
     const onKeyDown = (e: KeyboardEvent) => {
+      if (e.repeat || submittingRef.current) return;
       if (e.key >= "0" && e.key <= "9") {
         handleDigit(e.key);
       } else if (e.key === "Backspace") {
         handleBackspace();
       } else if (e.key === "Enter") {
+        e.preventDefault();
         void handleSubmit();
       } else if (e.key === "Escape") {
         handleClear();
@@ -128,16 +154,10 @@ export function LoginScreen() {
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [handleDigit, handleBackspace, handleSubmit, handleClear]);
+  }, [loadingUsers, submitting, handleDigit, handleBackspace, handleSubmit, handleClear]);
 
-  if (loadingUsers) {
-    return (
-      <div className="grid h-full place-items-center bg-ink text-paper">
-        <div className="flex items-center gap-2 text-sm text-muted">
-          <Spinner /> Cargando usuarios…
-        </div>
-      </div>
-    );
+  if (loadingUsers || submitting) {
+    return <LoadingScreen />;
   }
 
   return (

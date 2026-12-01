@@ -25,19 +25,28 @@ export const ReportsScreen = lazy(loaders.reportes);
 export const DashboardScreen = lazy(loaders.panel);
 export const SettingsScreen = lazy(loaders.ajustes);
 
-/** Baja el código de todas las pantallas en segundo plano, una por una. */
+/** Baja el código de todas las pantallas en segundo plano, una por una, sin saturar equipos de 2 núcleos. */
 export function preloadScreens(): () => void {
   let cancelled = false;
   const run = async () => {
     for (const load of Object.values(loaders)) {
       if (cancelled) return;
       await load().catch(() => undefined);
+      await new Promise<void>((resolve) => window.setTimeout(resolve, 150));
     }
   };
-  const idle = window.requestIdleCallback ?? ((cb: () => void) => window.setTimeout(cb, 800));
-  const handle = idle(() => void run());
+  let idleHandle: number | undefined;
+  const timer = window.setTimeout(() => {
+    if (cancelled) return;
+    if (window.requestIdleCallback) {
+      idleHandle = window.requestIdleCallback(() => void run());
+    } else {
+      void run();
+    }
+  }, 1200);
   return () => {
     cancelled = true;
-    if (window.cancelIdleCallback && typeof handle === "number") window.cancelIdleCallback(handle);
+    window.clearTimeout(timer);
+    if (idleHandle !== undefined && window.cancelIdleCallback) window.cancelIdleCallback(idleHandle);
   };
 }

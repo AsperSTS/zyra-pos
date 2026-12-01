@@ -12,11 +12,14 @@ pub(crate) fn needs_initial_setup(state: State<'_, Arc<AppState>>) -> Result<boo
 }
 
 #[tauri::command]
-pub(crate) fn initial_setup(
+pub(crate) async fn initial_setup(
     state: State<'_, Arc<AppState>>,
     input: ops::InitialSetupInput,
 ) -> Result<dto::AuthUser, AppError> {
-    do_initial_setup(&state, input)
+    let st = state.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || do_initial_setup(&st, input))
+        .await
+        .map_err(|e| AppError::internal(e.to_string()))?
 }
 
 fn do_initial_setup(
@@ -58,15 +61,22 @@ pub(crate) fn list_login_users(
 }
 
 #[tauri::command]
-pub(crate) fn login(
+pub(crate) async fn login(
     state: State<'_, Arc<AppState>>,
     username: String,
     pin: String,
 ) -> Result<dto::AuthUser, AppError> {
+    let st = state.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || do_login(&st, &username, &pin))
+        .await
+        .map_err(|e| AppError::new("internal", e.to_string()))?
+}
+
+fn do_login(state: &AppState, username: &str, pin: &str) -> Result<dto::AuthUser, AppError> {
     let mut store = lock(&state.store);
     let device_id = store.device_id.clone();
-    let actor = ops::login(&mut store, &username, &pin, &device_id)?;
-    open_session(&state, &store, actor)
+    let actor = ops::login(&mut store, username, pin, &device_id)?;
+    open_session(state, &store, actor)
 }
 
 pub(crate) fn open_session(

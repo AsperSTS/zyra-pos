@@ -192,7 +192,8 @@ describe("Vender: flujo completo con el núcleo simulado", () => {
 
     await user.type(await screen.findByLabelText("Buscar producto"), "8431{Enter}");
     await screen.findByText("COCA-COLA 600 ML");
-    await user.selectOptions(screen.getByLabelText("Cliente de la venta"), "C1");
+    await user.click(screen.getByRole("combobox", { name: "Cliente de la venta" }));
+    await user.click(screen.getByRole("option", { name: /María López/ }));
 
     await waitFor(() => {
       const quotes = calls.filter((c) => c.cmd === "quote_cart");

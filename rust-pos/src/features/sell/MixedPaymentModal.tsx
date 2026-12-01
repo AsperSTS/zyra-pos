@@ -1,9 +1,9 @@
-import { useEffect, useMemo, useState } from "react";
-import { Banknote, CreditCard, HandCoins, Plus, Smartphone, Trash2 } from "lucide-react";
+import { useEffect, useId, useMemo, useState } from "react";
+import { Banknote, CreditCard, HandCoins, Smartphone, Trash2 } from "lucide-react";
 import type { Customer } from "../../bindings";
 import type { PaymentPart } from "../../api";
 import { money, parseMoney } from "../../lib/format";
-import { Button, Field, Input, Modal, Select } from "../../components/ui";
+import { Button, Field, Input, Modal, Select, cn } from "../../components/ui";
 
 const METHODS = [
   { id: "efectivo", label: "Efectivo", icon: Banknote },
@@ -73,6 +73,7 @@ export function MixedPaymentModal({
     note: string;
   }) => Promise<void>;
 }) {
+  const cashInputId = useId();
   const [payments, setPayments] = useState<PaymentRow[]>([]);
   const [cashGiven, setCashGiven] = useState("");
   const [cashTouched, setCashTouched] = useState(false);
@@ -155,6 +156,17 @@ export function MixedPaymentModal({
   };
 
   const quickCash = [neededCashCents, ...BILLS.filter((b) => b > neededCashCents)].slice(0, 5);
+  const availableMethods = METHODS.filter((m) => !usedMethods.has(m.id));
+  const quickCashCols =
+    quickCash.length <= 1
+      ? "grid-cols-1"
+      : quickCash.length === 2
+        ? "grid-cols-2"
+        : quickCash.length === 3
+          ? "grid-cols-3"
+          : quickCash.length === 4
+            ? "grid-cols-2 sm:grid-cols-4"
+            : "grid-cols-3 sm:grid-cols-5";
 
   return (
     <Modal
@@ -164,113 +176,163 @@ export function MixedPaymentModal({
       subtitle={`Total a cubrir: ${money(totalCents)}`}
       footer={
         <div className="flex items-center justify-between gap-4">
-          <div>
+          <div className="min-w-0">
             <div className="text-xs font-semibold uppercase tracking-wider text-muted">
               {hasCash ? "Cambio a entregar" : "Estado del cobro"}
             </div>
-            <div className="text-2xl font-bold tracking-tight text-paper tabular-nums">
+            <div
+              className={cn(
+                "mt-1 text-2xl font-bold leading-none tracking-tight tabular-nums",
+                hasCash && changeCents > 0
+                  ? "text-good"
+                  : !hasCash && remainingCents > 0
+                    ? "text-danger"
+                    : "text-paper",
+              )}
+            >
               {hasCash ? money(changeCents) : remainingCents === 0 ? "Completo" : `Resta ${money(remainingCents)}`}
             </div>
           </div>
           <Button
-            size="lg"
+            size="md"
             onClick={() => void confirm()}
             disabled={saving || Boolean(problem)}
-            className="min-w-44"
+            className="h-12 shrink-0 min-w-44 px-6 text-[15px] tabular-nums"
           >
             {saving ? "Registrando…" : `Cobrar ${money(totalCents)}`}
           </Button>
         </div>
       }
     >
-      <div className="space-y-4">
+      <div className="space-y-5">
         {/* Desglose de pagos */}
         <div className="space-y-2">
           {payments.map((p, index) => {
             const methodDef = METHODS.find((m) => m.id === p.method) ?? METHODS[0];
             const Icon = methodDef.icon;
             return (
-              <div key={p.method} className="flex items-center gap-2 rounded-xl border border-line bg-card p-2.5">
-                <div className="flex items-center gap-2 min-w-32">
-                  <Icon size={16} className="text-lime" />
-                  <span className="text-xs font-semibold">{methodDef.label}</span>
+              <div
+                key={p.method}
+                className="flex items-center justify-between gap-3 rounded-xl border border-line bg-ink/40 px-4 py-3"
+              >
+                <div className="flex items-center gap-2.5">
+                  <Icon size={16} className="shrink-0 text-lime" />
+                  <span className="text-sm font-semibold text-paper">{methodDef.label}</span>
                 </div>
-                {p.method === "efectivo" ? (
-                  <div className="flex h-9 flex-1 items-center px-3 text-sm font-semibold tabular-nums text-paper">
-                    {money(neededCashCents)}
-                  </div>
-                ) : (
-                  <Input
-                    value={p.text}
-                    onChange={(e) => updateAmount(index, e.target.value)}
-                    inputMode="decimal"
-                    aria-label={`Monto en ${methodDef.label}`}
-                    className="h-9 text-sm tabular-nums"
-                  />
-                )}
-                {payments.length > 1 && (
-                  <button
-                    type="button"
-                    onClick={() => removePaymentPart(index)}
-                    aria-label={`Quitar ${methodDef.label}`}
-                    className="grid h-9 w-9 shrink-0 place-items-center rounded-lg text-muted hover:text-danger"
-                  >
-                    <Trash2 size={16} />
-                  </button>
-                )}
+                <div className="flex items-center gap-2">
+                  {p.method === "efectivo" ? (
+                    <span className="text-base font-bold tabular-nums text-paper">
+                      {money(neededCashCents)}
+                    </span>
+                  ) : (
+                    <Input
+                      value={p.text}
+                      onChange={(e) => updateAmount(index, e.target.value)}
+                      inputMode="decimal"
+                      aria-label={`Monto en ${methodDef.label}`}
+                      className="h-9 w-36 text-right text-sm font-semibold tabular-nums sm:w-40"
+                    />
+                  )}
+                  {payments.length > 1 && (
+                    <button
+                      type="button"
+                      onClick={() => removePaymentPart(index)}
+                      aria-label={`Quitar ${methodDef.label}`}
+                      className="grid h-9 w-9 shrink-0 place-items-center rounded-lg text-muted transition-colors hover:bg-surface hover:text-danger"
+                    >
+                      <Trash2 size={16} />
+                    </button>
+                  )}
+                </div>
               </div>
             );
           })}
         </div>
 
         {/* Otras formas de pago, una vez cada una */}
-        <div className="flex flex-wrap gap-1.5 pt-1">
-          <span className="text-xs text-muted self-center mr-1">Agregar:</span>
-          {METHODS.filter((m) => !usedMethods.has(m.id)).map(({ id, label, icon: Icon }) => (
-            <Button key={id} variant="secondary" size="sm" onClick={() => addPaymentPart(id)}>
-              <Plus size={13} /> <Icon size={13} /> {label}
-            </Button>
-          ))}
-        </div>
+        {availableMethods.length > 0 && (
+          <div className="space-y-2">
+            <div className="text-xs font-semibold uppercase tracking-wider text-muted">
+              Agregar forma de pago
+            </div>
+            <div className="flex flex-wrap gap-2">
+              {availableMethods.map(({ id, label, icon: Icon }) => (
+                <Button
+                  key={id}
+                  variant="secondary"
+                  size="sm"
+                  onClick={() => addPaymentPart(id)}
+                  className="h-10 min-w-[calc(50%-0.25rem)] flex-1 justify-center gap-2 px-3 sm:min-w-0"
+                >
+                  <Icon size={15} className="shrink-0 text-muted" />
+                  <span>{label}</span>
+                </Button>
+              ))}
+            </div>
+          </div>
+        )}
 
         {/* Efectivo recibido */}
         {hasCash && (
-          <div className="space-y-2 rounded-xl border border-line bg-card/60 p-3">
-            <Field label="Efectivo recibido en mano">
-              <Input
-                value={cashGiven}
-                onChange={(e) => {
-                  setCashTouched(true);
-                  setCashGiven(e.target.value);
-                }}
-                onFocus={(e) => e.currentTarget.select()}
-                onKeyDown={(e) => {
-                  // Enter cobra, como en la caja de Eleventa.
-                  if (e.key === "Enter" && !saving) {
-                    e.preventDefault();
-                    void confirm();
-                  }
-                }}
-                autoFocus
-                inputMode="decimal"
-                className="h-12 text-xl font-bold tabular-nums"
-              />
-            </Field>
-            <div className="grid grid-cols-3 gap-2 sm:grid-cols-5">
-              {quickCash.map((amt) => (
-                <Button
-                  key={amt}
-                  variant="secondary"
-                  size="sm"
-                  onClick={() => {
-                    setCashTouched(true);
-                    setCashGiven(toText(amt));
-                  }}
-                  className="min-w-0 px-1 text-xs tabular-nums"
+          <div className="space-y-3 rounded-xl border border-line bg-ink/40 p-4">
+            <div>
+              <label
+                htmlFor={cashInputId}
+                className="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-muted"
+              >
+                Efectivo recibido en mano
+              </label>
+              <div className="relative">
+                <span
+                  aria-hidden="true"
+                  className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-lg font-semibold text-muted"
                 >
-                  {money(amt)}
-                </Button>
-              ))}
+                  $
+                </span>
+                <Input
+                  id={cashInputId}
+                  value={cashGiven}
+                  onChange={(e) => {
+                    setCashTouched(true);
+                    setCashGiven(e.target.value);
+                  }}
+                  onFocus={(e) => e.currentTarget.select()}
+                  onKeyDown={(e) => {
+                    // Enter cobra, como en la caja de Eleventa.
+                    if (e.key === "Enter" && !saving) {
+                      e.preventDefault();
+                      void confirm();
+                    }
+                  }}
+                  autoFocus
+                  inputMode="decimal"
+                  className="h-12 pl-9 pr-4 text-xl font-bold tabular-nums"
+                />
+              </div>
+            </div>
+            <div className={cn("grid gap-2", quickCashCols)}>
+              {quickCash.map((amt) => {
+                const selected = cashPaid === amt;
+                return (
+                  <button
+                    key={amt}
+                    type="button"
+                    aria-pressed={selected}
+                    onClick={() => {
+                      setCashTouched(true);
+                      setCashGiven(toText(amt));
+                    }}
+                    className={cn(
+                      "inline-flex h-10 min-w-0 items-center justify-center rounded-lg border px-2 text-xs font-semibold tabular-nums transition-all duration-150 active:scale-[0.98]",
+                      selected
+                        ? "border-paper bg-paper text-surface hover:bg-paper/90"
+                        : "border-control-line bg-surface text-paper hover:bg-line-soft",
+                    )}
+                  >
+                    {money(amt)}
+                  </button>
+                );
+              })}
             </div>
           </div>
         )}
@@ -295,7 +357,7 @@ export function MixedPaymentModal({
         )}
 
         {(error || (problem && !saving)) && (
-          <div className="rounded-xl border border-danger/30 bg-danger/10 p-3 text-xs text-danger">
+          <div className="rounded-xl border border-danger/30 bg-danger/10 px-4 py-3 text-xs text-danger">
             {error || problem}
           </div>
         )}

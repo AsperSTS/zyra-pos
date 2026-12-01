@@ -8,28 +8,27 @@
     <script src="/boot.js"></script>
     <style>
       /* Pantalla de carga: se ve desde que abre la ventana, antes de que cargue la app.
-         React la reemplaza al montar. Colores iguales a los del tema (index.css). */
-      html { background: #f8faf8; color: #0f1714; }
-      html[data-theme="dark"] { background: #070b0a; color: #e8f0ec; }
-      html, body, #root { height: 100%; margin: 0; }
+         Mismos colores que index.css (`--color-rail` en html/body y `--color-ink` en #root)
+         para evitar parpadeos al montar React. */
+      html, body { height: 100%; margin: 0; background: #141416; }
+      html[data-theme="dark"], html[data-theme="dark"] body { background: #0b0b0d; }
+      #root { height: 100%; background: #f2f2f4; color: #111114; }
+      html[data-theme="dark"] #root { background: #141417; color: #f2f2f5; }
       .boot { display: grid; height: 100%; place-items: center; font-family: ui-sans-serif, -apple-system, "Segoe UI", Roboto, sans-serif; }
-      .boot-box { display: flex; flex-direction: column; align-items: center; gap: 14px; }
-      .boot-name { font-size: 15px; font-weight: 700; letter-spacing: 0.14em; }
-      .boot-note { font-size: 13px; opacity: 0.7; }
-      .boot-bar { width: 160px; height: 4px; border-radius: 9999px; overflow: hidden; background: rgba(127, 140, 133, 0.28); }
-      .boot-bar::after { content: ""; display: block; width: 40%; height: 100%; border-radius: 9999px; background: #346808; animation: boot-slide 1.1s ease-in-out infinite alternate; }
-      html[data-theme="dark"] .boot-bar::after { background: #c6f24e; }
-      @keyframes boot-slide { from { transform: translateX(0); } to { transform: translateX(150%); } }
-      @media (prefers-reduced-motion: reduce) { .boot-bar::after { animation: none; width: 100%; opacity: 0.5; } }
+      .boot-box { display: flex; flex-direction: column; align-items: center; gap: 12px; }
+      .boot-spinner { width: 32px; height: 32px; border-radius: 9999px; border: 3px solid #e2e2e8; border-top-color: #4c30cc; animation: boot-spin 0.75s linear infinite; }
+      html[data-theme="dark"] .boot-spinner { border-color: #2e2e35; border-top-color: #ab9dff; }
+      .boot-note { font-size: 14px; color: #62626b; }
+      html[data-theme="dark"] .boot-note { color: #9a9aa5; }
+      @keyframes boot-spin { to { transform: rotate(360deg); } }
     </style>
   </head>
   <body>
     <div id="root">
       <div class="boot" role="status" aria-live="polite">
         <div class="boot-box">
-          <div class="boot-name">ZYRA</div>
-          <div class="boot-bar"></div>
-          <div class="boot-note">Abriendo punto de venta…</div>
+          <div class="boot-spinner"></div>
+          <div class="boot-note">Cargando</div>
         </div>
       </div>
     </div>

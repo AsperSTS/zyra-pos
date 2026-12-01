@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useVirtualizer } from "@tanstack/react-virtual";
-import { AlertTriangle, ArrowDownUp, Barcode, Boxes, Pencil, Plus, Search } from "lucide-react";
+import { AlertTriangle, Barcode, Boxes, PackagePlus, Pencil, Plus, Search } from "lucide-react";
 import { money, qty } from "../../lib/format";
 import type { Product } from "../../bindings";
 import { useInventorySummary, useProductsInfinite } from "../../hooks";
@@ -17,7 +17,7 @@ import { ProductActionsSheet, ProductRowPhone } from "./ProductRowPhone";
 import { RowSkeletons } from "../../components/Skeleton";
 
 /** Columnas de la tabla de escritorio; el encabezado y cada fila usan la misma rejilla. */
-const COLUMNS = "grid grid-cols-[9rem_minmax(0,1fr)_9rem_6rem_6rem_7rem_4.5rem] items-center gap-3";
+const COLUMNS = "grid grid-cols-[8.5rem_minmax(0,1fr)_9rem_6rem_6rem_7rem_11.5rem] items-center gap-4";
 
 type Filter = "todos" | "bajo" | "sobregiro" | "conflictos" | "inactivos";
 
@@ -84,7 +84,7 @@ export function InventoryScreen({ products: initialProducts, reload }: { product
   const virtualizer = useVirtualizer({
     count: filtered.length,
     getScrollElement: () => parentRef.current,
-    estimateSize: () => (phone ? 76 : 44),
+    estimateSize: () => (phone ? 76 : 52),
     overscan: 5,
   });
 
@@ -127,13 +127,23 @@ export function InventoryScreen({ products: initialProducts, reload }: { product
 
         <div className="mt-3 md:mt-4">
           <StatRow
-            compact
+            compact={phone}
             className="grid-cols-2 lg:grid-cols-4"
             stats={[
-              { label: "Productos activos", value: totals.count },
-              { label: "Valor a costo", value: totals.value, hint: "costo × existencia" },
-              { label: "Bajo mínimo", value: totals.low, tone: typeof totals.low === "number" && totals.low > 0 ? "warn" : undefined },
-              { label: "En sobregiro", value: totals.oversold, tone: typeof totals.oversold === "number" && totals.oversold > 0 ? "danger" : undefined },
+              { label: "Productos activos", value: totals.count, hint: "En catálogo" },
+              { label: "Valor a costo", value: totals.value, hint: "Costo × existencia" },
+              {
+                label: "Bajo mínimo",
+                value: totals.low,
+                hint: typeof totals.low === "number" && totals.low > 0 ? "Requieren reposición" : "Nivel correcto",
+                tone: typeof totals.low === "number" && totals.low > 0 ? "warn" : undefined,
+              },
+              {
+                label: "En sobregiro",
+                value: totals.oversold,
+                hint: typeof totals.oversold === "number" && totals.oversold > 0 ? "Existencia negativa" : "Sin negativos",
+                tone: typeof totals.oversold === "number" && totals.oversold > 0 ? "danger" : undefined,
+              },
             ]}
           />
         </div>
@@ -158,21 +168,9 @@ export function InventoryScreen({ products: initialProducts, reload }: { product
         </div>
       </ScreenHeader>
 
-      {!phone && filter !== "conflictos" && filtered.length > 0 && (
-        <div className={cn(COLUMNS, "border-b border-line px-6 py-2 text-xs font-semibold text-muted")} aria-hidden="true">
-          <span>Código</span>
-          <span>Producto</span>
-          <span>Categoría</span>
-          <span className="text-right">Costo</span>
-          <span className="text-right">Precio</span>
-          <span className="text-right">Existencia</span>
-          <span />
-        </div>
-      )}
-
-      <div ref={parentRef} className="flex-1 overflow-y-auto px-4 pb-24 pt-3 md:px-6 md:py-4">
+      <div className="flex min-h-0 flex-1 flex-col px-4 pb-24 pt-3 md:px-6 md:py-4">
         {filter === "conflictos" ? (
-          <div className="space-y-3">
+          <div ref={parentRef} className="flex-1 space-y-3 overflow-y-auto">
             {conflictsError ? (
               <div role="alert" className="rounded-2xl border border-danger/30 bg-danger/10 p-4 text-sm text-danger">
                 <div className="font-semibold">No se pudieron revisar los códigos en conflicto</div>
@@ -212,57 +210,111 @@ export function InventoryScreen({ products: initialProducts, reload }: { product
             hint={query ? "Ningún producto coincide con la búsqueda." : "Cree el primer producto para empezar a vender."}
             action={!query && !phone ? <Button onClick={newProduct}><Plus size={16} /> Nuevo producto</Button> : undefined}
           />
-        ) : (
-          <div style={{ height: `${virtualizer.getTotalSize()}px`, width: "100%", position: "relative" }}>
-            {virtualizer.getVirtualItems().map((vRow) => {
-              const product = filtered[vRow.index];
-              if (!product) return null;
-              const low = product.stock_milli >= 0 && product.stock_milli < product.stock_min_milli;
-              const oversold = product.stock_milli < 0;
-              return (
-                <div key={product.id || vRow.key} data-index={vRow.index} ref={virtualizer.measureElement} style={{ position: "absolute", top: 0, left: 0, width: "100%", transform: `translateY(${vRow.start}px)`, paddingBottom: phone ? "8px" : 0 }}>
-                  {phone ? (
+        ) : phone ? (
+          <div ref={parentRef} className="flex-1 overflow-y-auto">
+            <div style={{ height: `${virtualizer.getTotalSize()}px`, width: "100%", position: "relative" }}>
+              {virtualizer.getVirtualItems().map((vRow) => {
+                const product = filtered[vRow.index];
+                if (!product) return null;
+                return (
+                  <div
+                    key={product.id || vRow.key}
+                    data-index={vRow.index}
+                    ref={virtualizer.measureElement}
+                    style={{ position: "absolute", top: 0, left: 0, width: "100%", transform: `translateY(${vRow.start}px)`, paddingBottom: "8px" }}
+                  >
                     <ProductRowPhone product={product} onOpen={setActionsProduct} />
-                  ) : (
-                    <div className={cn(COLUMNS, "h-11 rounded-lg border-b border-line-soft px-1 hover:bg-card")}>
-                      <span className="truncate font-mono text-xs text-muted">{product.barcode || product.internal_code || "—"}</span>
-                      <span className="flex min-w-0 items-center gap-2">
-                        <span className="truncate text-sm font-semibold">{product.name}</span>
-                        {!product.active && <Badge>Inactivo</Badge>}
-                        {oversold && <Badge tone="danger"><AlertTriangle size={10} /> Sobregiro</Badge>}
-                        {low && <Badge tone="warn">Bajo mínimo</Badge>}
-                      </span>
-                      <span className="truncate text-[13px] text-muted">{product.category || "—"}</span>
-                      <span className="text-right text-[13px] tabular-nums text-muted">{product.cost_cents == null ? "—" : money(product.cost_cents)}</span>
-                      <span className="text-right text-sm font-semibold tabular-nums">{money(product.price_cents)}</span>
-                      <span className={cn("text-right text-[13px] font-semibold tabular-nums", oversold ? "text-danger" : low ? "text-warn" : "text-paper")}>
-                        {qty(product.stock_milli)} <span className="font-normal text-muted">{product.unit}</span>
-                      </span>
-                      <span className="flex justify-end gap-0.5">
-                        <button
-                          type="button"
-                          onClick={() => setStockProduct(product)}
-                          title="Entrada de stock"
-                          aria-label={`Entrada de stock de ${product.name}`}
-                          className="grid h-8 w-8 place-items-center rounded-lg text-muted hover:bg-surface hover:text-paper"
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        ) : (
+          <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-2xl border border-line bg-surface">
+            <div className={cn(COLUMNS, "border-b border-line bg-ink/40 px-5 py-3 text-xs font-semibold uppercase tracking-wider text-muted")} aria-hidden="true">
+              <span>Código</span>
+              <span>Producto</span>
+              <span>Categoría</span>
+              <span className="text-right">Costo</span>
+              <span className="text-right">Precio</span>
+              <span className="text-right">Existencia</span>
+              <span className="text-right">Acciones</span>
+            </div>
+            <div ref={parentRef} className="flex-1 overflow-y-auto">
+              <div style={{ height: `${virtualizer.getTotalSize()}px`, width: "100%", position: "relative" }}>
+                {virtualizer.getVirtualItems().map((vRow) => {
+                  const product = filtered[vRow.index];
+                  if (!product) return null;
+                  const low = product.stock_milli >= 0 && product.stock_milli < product.stock_min_milli;
+                  const oversold = product.stock_milli < 0;
+                  const emptyStock = product.stock_milli === 0;
+                  return (
+                    <div
+                      key={product.id || vRow.key}
+                      data-index={vRow.index}
+                      ref={virtualizer.measureElement}
+                      style={{ position: "absolute", top: 0, left: 0, width: "100%", transform: `translateY(${vRow.start}px)` }}
+                    >
+                      <div className={cn(COLUMNS, "h-[52px] border-b border-line-soft px-5 transition-colors hover:bg-ink/40")}>
+                        <span className="truncate font-mono text-[13px] text-muted">
+                          {product.barcode || product.internal_code || "—"}
+                        </span>
+                        <span className="flex min-w-0 items-center gap-2">
+                          <span className="truncate text-sm font-semibold text-paper">{product.name}</span>
+                          {!product.active && <Badge>Inactivo</Badge>}
+                          {oversold && <Badge tone="danger"><AlertTriangle size={10} /> Sobregiro</Badge>}
+                          {low && <Badge tone="warn">Bajo mínimo</Badge>}
+                        </span>
+                        <span className="min-w-0">
+                          {product.category ? (
+                            <span className="inline-block max-w-full truncate rounded-md bg-ink/60 px-2 py-0.5 text-xs font-medium text-muted">
+                              {product.category}
+                            </span>
+                          ) : (
+                            <span className="text-sm text-muted">—</span>
+                          )}
+                        </span>
+                        <span className="text-right text-sm tabular-nums text-muted">
+                          {product.cost_cents == null ? "—" : money(product.cost_cents)}
+                        </span>
+                        <span className="text-right text-sm font-semibold tabular-nums text-paper">
+                          {money(product.price_cents)}
+                        </span>
+                        <span
+                          className={cn(
+                            "text-right text-sm font-semibold tabular-nums",
+                            oversold ? "text-danger" : low ? "text-warn" : emptyStock ? "text-muted" : "text-paper",
+                          )}
                         >
-                          <ArrowDownUp size={15} />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => { setEditingProduct(product); setProductModalOpen(true); }}
-                          title="Editar producto"
-                          aria-label={`Editar ${product.name}`}
-                          className="grid h-8 w-8 place-items-center rounded-lg text-muted hover:bg-surface hover:text-paper"
-                        >
-                          <Pencil size={15} />
-                        </button>
-                      </span>
+                          {qty(product.stock_milli)}{" "}
+                          <span className="text-xs font-normal text-muted">{product.unit}</span>
+                        </span>
+                        <span className="flex justify-end gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => setStockProduct(product)}
+                            aria-label={`Entrada de stock de ${product.name}`}
+                            className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-control-line bg-surface px-2.5 text-xs font-semibold text-paper transition-colors hover:bg-good-soft hover:text-good hover:border-good/30"
+                          >
+                            <PackagePlus size={14} className="shrink-0 text-good" aria-hidden="true" />
+                            <span>Entrada</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => { setEditingProduct(product); setProductModalOpen(true); }}
+                            aria-label={`Editar ${product.name}`}
+                            className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-control-line bg-surface px-2.5 text-xs font-semibold text-paper transition-colors hover:bg-ink"
+                          >
+                            <Pencil size={13} className="shrink-0 text-lime" aria-hidden="true" />
+                            <span>Editar</span>
+                          </button>
+                        </span>
+                      </div>
                     </div>
-                  )}
-                </div>
-              );
-            })}
+                  );
+                })}
+              </div>
+            </div>
           </div>
         )}
         {isFetchingNextPage && <div className="py-2 text-center text-xs text-muted"><Spinner /> Cargando más productos…</div>}

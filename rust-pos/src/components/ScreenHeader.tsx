@@ -88,8 +88,10 @@ export function FilterChips<T extends string>({
             aria-pressed={tabs ? undefined : active}
             onClick={() => onChange(id)}
             className={cn(
-              "inline-flex min-h-10 shrink-0 items-center gap-1.5 rounded-full border px-3.5 text-[13px] font-semibold transition-colors",
-              active ? "border-paper bg-paper text-ink" : "border-transparent bg-transparent text-muted hover:bg-card hover:text-paper",
+              "inline-flex min-h-9 shrink-0 items-center gap-1.5 rounded-full border px-3.5 text-[13px] font-semibold transition-colors",
+              active
+                ? "border-paper bg-paper text-ink"
+                : "border-control-line bg-surface text-muted hover:border-muted/60 hover:text-paper",
             )}
           >
             {Icon && <Icon size={14} aria-hidden="true" />}
