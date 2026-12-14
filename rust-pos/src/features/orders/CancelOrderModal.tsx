@@ -49,7 +49,7 @@ export function CancelOrderModal({
     <Modal
       open={Boolean(order)}
       onClose={onClose}
-      title="Cancelar Pedido"
+      title="Cancelar pedido"
       subtitle={`Pedido de ${order.customer_name} · Total: ${money(order.total_cents)}`}
       footer={
         <div className="flex items-center justify-end gap-2">
@@ -57,7 +57,7 @@ export function CancelOrderModal({
             Volver
           </Button>
           <Button variant="danger" onClick={() => void handleSubmit()} disabled={loading}>
-            {loading ? "Cancelando…" : "Confirmar Cancelación"}
+            {loading ? "Cancelando…" : "Confirmar cancelación"}
           </Button>
         </div>
       }
@@ -120,7 +120,7 @@ export function CancelOrderModal({
                 />
                 <div className="text-xs">
                   <div className="font-semibold text-paper">
-                    Acreditar como Saldo a Favor del Cliente
+                    Acreditar como saldo a favor del cliente
                   </div>
                   <div className="text-muted">
                     No se entrega dinero físico; el cliente puede usarlo en futuras compras.

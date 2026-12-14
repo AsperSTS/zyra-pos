@@ -75,6 +75,7 @@ pub enum EventKind {
     PromoCreated,
     PromoUpdated,
     PromoEnded,
+    PromoDeleted,
     CustomerPriceSet,
 
     // 13. Licencia (D)
@@ -136,6 +137,7 @@ impl EventKind {
             Self::PromoCreated => "promo.created",
             Self::PromoUpdated => "promo.updated",
             Self::PromoEnded => "promo.ended",
+            Self::PromoDeleted => "promo.deleted",
             Self::CustomerPriceSet => "customer.price_set",
             Self::LicenseInstalled => "license.installed",
             Self::ProductUpsert => "product.upsert",
@@ -194,6 +196,7 @@ impl From<&str> for EventKind {
             "promo.created" => Self::PromoCreated,
             "promo.updated" => Self::PromoUpdated,
             "promo.ended" => Self::PromoEnded,
+            "promo.deleted" => Self::PromoDeleted,
             "customer.price_set" => Self::CustomerPriceSet,
             "license.installed" => Self::LicenseInstalled,
             "product.upsert" => Self::ProductUpsert,

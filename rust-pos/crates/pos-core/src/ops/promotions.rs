@@ -7,7 +7,9 @@ use uuid::Uuid;
 use crate::auth::{self, Actor, Permission};
 use crate::dto::promotions::{CreatePromotionInput, EndPromotionInput, SetCustomerPriceInput};
 use crate::error::{CoreError, Result};
-use crate::events::payloads::{CustomerPriceSetPayload, PromoCreatedPayload, PromoEndedPayload};
+use crate::events::payloads::{
+    CustomerPriceSetPayload, PromoCreatedPayload, PromoDeletedPayload, PromoEndedPayload,
+};
 use crate::events::{EventKind, NewEvent};
 use crate::money::Cents;
 use crate::store::Store;
@@ -181,6 +183,35 @@ pub fn end_promotion(actor: &Actor, store: &mut Store, input: EndPromotionInput)
 
     store.emit_batch(Some(&actor.user_id), vec![event])?;
     Ok(json!({ "id": input.promo_id }))
+}
+
+pub fn delete_promotion(actor: &Actor, store: &mut Store, promo_id: String) -> Result<Value> {
+    auth::require(actor, Permission::CambiarPrecio, store.clock.now_ms())?;
+
+    let exists: bool = store
+        .conn
+        .query_row(
+            "SELECT 1 FROM promotions WHERE id = ?1",
+            params![promo_id],
+            |_| Ok(true),
+        )
+        .optional()?
+        .unwrap_or(false);
+    if !exists {
+        return Err(CoreError::msg("La promoción no existe."));
+    }
+
+    let payload = PromoDeletedPayload {
+        promo_id: promo_id.clone(),
+        deleted_at: store.clock.now_ms(),
+    };
+    let event = NewEvent {
+        kind: EventKind::PromoDeleted.into(),
+        payload: serde_json::to_value(&payload).map_err(|e| CoreError::msg(e.to_string()))?,
+    };
+
+    store.emit_batch(Some(&actor.user_id), vec![event])?;
+    Ok(json!({ "id": promo_id }))
 }
 
 pub fn set_customer_price(

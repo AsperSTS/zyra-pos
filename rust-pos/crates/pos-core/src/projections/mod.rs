@@ -45,6 +45,7 @@ pub const PROJECTION_TABLES: &[&str] = &[
     "product_barcodes",
     "product_fields_hlc",
     "products",
+    "promotion_deletes",
     "promotion_ends",
     "promotion_products",
     "promotion_updates",
@@ -70,6 +71,7 @@ pub const COMMUTATIVE_FACT_TABLES: &[&str] = &[
     "code_conflict_resolutions",
     "expense_voids",
     "price_schedule_cancellations",
+    "promotion_deletes",
     "quarantine_resolutions",
     "session_ends",
     "user_fields_hlc",
@@ -159,6 +161,7 @@ fn apply_usuarios_pedidos(conn: &Connection, event: &Event) -> Option<Result<()>
         "promo.created" => promotions::apply_promo_created(conn, event),
         "promo.updated" => promotions::apply_promo_updated(conn, event),
         "promo.ended" => promotions::apply_promo_ended(conn, event),
+        "promo.deleted" => promotions::apply_promo_deleted(conn, event),
         "customer.price_set" => promotions::apply_customer_price_set(conn, event),
         _ => return None,
     })

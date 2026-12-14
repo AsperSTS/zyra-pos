@@ -89,7 +89,7 @@ impl LabelLayout {
 pub fn layout_carta_30() -> LabelLayout {
     LabelLayout {
         key: "carta30".to_string(),
-        name: "Carta · 30 por hoja (6.7 × 2.5 cm)".to_string(),
+        name: "Carta, 30 por hoja (6.7 × 2.5 cm)".to_string(),
         page_width_mm: LETTER_W_MM,
         page_height_mm: LETTER_H_MM,
         columns: 3,
@@ -107,7 +107,7 @@ pub fn layout_carta_30() -> LabelLayout {
 pub fn layout_carta_48() -> LabelLayout {
     LabelLayout {
         key: "carta48".to_string(),
-        name: "Carta · 48 por hoja (4.8 × 2.1 cm)".to_string(),
+        name: "Carta, 48 por hoja (4.8 × 2.1 cm)".to_string(),
         page_width_mm: LETTER_W_MM,
         page_height_mm: LETTER_H_MM,
         columns: 4,
@@ -125,7 +125,7 @@ pub fn layout_carta_48() -> LabelLayout {
 pub fn layout_a4_65() -> LabelLayout {
     LabelLayout {
         key: "a4_65".to_string(),
-        name: "A4 · 65 por hoja (3.8 × 2.1 cm)".to_string(),
+        name: "A4, 65 por hoja (3.8 × 2.1 cm)".to_string(),
         page_width_mm: A4_W_MM,
         page_height_mm: A4_H_MM,
         columns: 5,
@@ -143,7 +143,7 @@ pub fn layout_a4_65() -> LabelLayout {
 pub fn layout_rollo_50x25() -> LabelLayout {
     LabelLayout {
         key: "rollo50x25".to_string(),
-        name: "Rollo térmico · 5 × 2.5 cm".to_string(),
+        name: "Rollo térmico (5 × 2.5 cm)".to_string(),
         page_width_mm: 50.0,
         page_height_mm: 25.0,
         columns: 1,

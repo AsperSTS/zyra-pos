@@ -88,6 +88,85 @@ fn query_label_items(
     Ok(items)
 }
 
+/// Convierte milisegundos Unix en fecha ISO `AAAA-MM-DD` (UTC).
+fn today_iso() -> String {
+    let days = pos_core::now_ms().div_euclid(86_400_000);
+    let z = days + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z - era * 146_097;
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let y = yoe + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    let year = if m <= 2 { y + 1 } else { y };
+    format!("{year:04}-{m:02}-{d:02}")
+}
+
+fn human_layout_name(key: &str) -> &str {
+    match key {
+        "carta30" => "Carta 30",
+        "carta48" => "Carta 48",
+        "a4_65" => "A4 65",
+        "rollo50x25" => "Rollo 5x2.5cm",
+        other => other,
+    }
+}
+
+/// Guarda un PDF en la carpeta de Descargas y lo muestra en el explorador del sistema.
+pub fn save_and_reveal_pdf(
+    app: &tauri::AppHandle,
+    filename: &str,
+    base64_str: &str,
+) -> Result<String, String> {
+    use tauri::Manager;
+    use tauri_plugin_opener::OpenerExt;
+
+    let safe_name = std::path::Path::new(filename)
+        .file_name()
+        .and_then(|n| n.to_str())
+        .filter(|n| !n.is_empty())
+        .unwrap_or("etiquetas.pdf");
+    let bytes = STANDARD
+        .decode(base64_str)
+        .map_err(|e| format!("PDF inválido: {e}"))?;
+    let dir = app
+        .path()
+        .download_dir()
+        .or_else(|_| app.path().document_dir())
+        .or_else(|_| app.path().app_data_dir())
+        .map_err(|e| format!("No se pudo ubicar la carpeta de descargas: {e}"))?;
+    std::fs::create_dir_all(&dir).map_err(|e| format!("No se pudo crear la carpeta: {e}"))?;
+
+    let mut path = dir.join(safe_name);
+    if path.exists() {
+        let stem = std::path::Path::new(safe_name)
+            .file_stem()
+            .and_then(|s| s.to_str())
+            .unwrap_or("etiquetas");
+        let ext = std::path::Path::new(safe_name)
+            .extension()
+            .and_then(|e| e.to_str())
+            .unwrap_or("pdf");
+        for idx in 2..=99 {
+            let candidate = dir.join(format!("{stem} ({idx}).{ext}"));
+            if !candidate.exists() {
+                path = candidate;
+                break;
+            }
+        }
+    }
+
+    std::fs::write(&path, &bytes).map_err(|e| format!("No se pudo guardar el PDF: {e}"))?;
+    #[cfg(any(target_os = "ios", target_os = "android"))]
+    let _ = app.opener().open_path(path.to_string_lossy(), None::<&str>);
+    #[cfg(not(any(target_os = "ios", target_os = "android")))]
+    let _ = app.opener().reveal_item_in_dir(&path);
+
+    Ok(path.to_string_lossy().into_owned())
+}
+
 /// Genera el documento PDF de etiquetas adhesivas y lo retorna codificado en base64.
 pub fn generate_labels_pdf_job(
     conn: &Connection,
@@ -106,46 +185,65 @@ pub fn generate_labels_pdf_job(
 
     Ok(GeneratedPdfResult {
         base64: base64_str,
-        filename: format!("etiquetas-{}.pdf", layout.key),
+        filename: format!(
+            "Etiquetas {} - {}.pdf",
+            human_layout_name(&layout.key),
+            today_iso()
+        ),
         summary: summary_text,
     })
 }
 
-/// Genera el documento PDF de la hoja de códigos de caja para productos sin código de fábrica.
-pub fn generate_code_sheet_pdf_job(conn: &Connection) -> Result<GeneratedPdfResult, String> {
-    let mut stmt = conn
-        .prepare("SELECT name, barcode, internal_code, price_cents FROM products ORDER BY name ASC")
-        .map_err(|e| e.to_string())?;
+/// Genera el documento PDF de la hoja de códigos de caja para los productos seleccionados
+/// (o, si no se pasan IDs, para productos sin código de fábrica).
+pub fn generate_code_sheet_pdf_job(
+    conn: &Connection,
+    product_ids: Option<&[String]>,
+) -> Result<GeneratedPdfResult, String> {
+    let items = if let Some(ids) = product_ids.filter(|ids| !ids.is_empty()) {
+        query_label_items(conn, ids, 1)?
+    } else {
+        let mut stmt = conn
+            .prepare(
+                "SELECT name, barcode, internal_code, price_cents FROM products ORDER BY name ASC",
+            )
+            .map_err(|e| e.to_string())?;
+        let rows = stmt
+            .query_map([], |r| {
+                let name: String = r.get(0)?;
+                let barcode: String = r.get(1)?;
+                let internal_code: Option<String> = r.get(2)?;
+                let price: i64 = r.get(3)?;
+                let code_str = internal_code.unwrap_or_default();
+                let is_internal = barcode.trim().is_empty()
+                    || barcode == code_str
+                    || barcode.starts_with("20000");
+                let display_code = if barcode.trim().is_empty() {
+                    code_str
+                } else {
+                    barcode
+                };
+                Ok((name, display_code, price, is_internal))
+            })
+            .map_err(|e| e.to_string())?;
 
-    let rows = stmt
-        .query_map([], |r| {
-            let name: String = r.get(0)?;
-            let barcode: String = r.get(1)?;
-            let internal_code: Option<String> = r.get(2)?;
-            let price: i64 = r.get(3)?;
-            let code_str = internal_code.unwrap_or_default();
-            let is_internal =
-                barcode.trim().is_empty() || barcode == code_str || barcode.starts_with("20000");
-            let display_code = if barcode.trim().is_empty() {
-                code_str
-            } else {
-                barcode
-            };
-            Ok((name, display_code, price, is_internal))
-        })
-        .map_err(|e| e.to_string())?;
-
-    let mut items = Vec::new();
-    for r in rows {
-        let (name, display_code, price, is_internal) = r.map_err(|e| e.to_string())?;
-        if is_internal {
-            items.push(LabelItem {
-                code: display_code,
-                name,
-                price_cents: price,
-                is_qr: false,
-            });
+        let mut internal_items = Vec::new();
+        for r in rows {
+            let (name, display_code, price, is_internal) = r.map_err(|e| e.to_string())?;
+            if is_internal {
+                internal_items.push(LabelItem {
+                    code: display_code,
+                    name,
+                    price_cents: price,
+                    is_qr: false,
+                });
+            }
         }
+        internal_items
+    };
+
+    if items.is_empty() {
+        return Err("No hay productos seleccionados para la hoja de códigos.".to_string());
     }
 
     let biz_name = get_setting(conn, "business_name")
@@ -159,7 +257,7 @@ pub fn generate_code_sheet_pdf_job(conn: &Connection) -> Result<GeneratedPdfResu
 
     Ok(GeneratedPdfResult {
         base64: base64_str,
-        filename: "hoja-de-codigos.pdf".to_string(),
+        filename: format!("Hoja de codigos para caja - {}.pdf", today_iso()),
         summary: summary_text,
     })
 }
@@ -259,7 +357,8 @@ mod tests {
         };
 
         let result = generate_labels_pdf_job(&store.conn, &input).expect("generar pdf");
-        assert!(result.filename.contains("carta30"));
+        assert!(result.filename.starts_with("Etiquetas Carta 30 - "));
+        assert!(result.filename.ends_with(".pdf"));
         assert!(result.summary.contains("3 etiqueta"));
         let decoded = STANDARD.decode(&result.base64).expect("base64 valido");
         assert!(decoded.starts_with(b"%PDF-1.4"));
@@ -292,8 +391,9 @@ mod tests {
         )
         .expect("producto creado");
 
-        let result = generate_code_sheet_pdf_job(&store.conn).expect("generar hoja codigos");
-        assert_eq!(result.filename, "hoja-de-codigos.pdf");
+        let result = generate_code_sheet_pdf_job(&store.conn, None).expect("generar hoja codigos");
+        assert!(result.filename.starts_with("Hoja de codigos para caja - "));
+        assert!(result.filename.ends_with(".pdf"));
         assert!(result.summary.contains("1 producto"));
         assert!(result.summary.contains("1 hoja"));
         let decoded = STANDARD.decode(&result.base64).expect("base64 valido");

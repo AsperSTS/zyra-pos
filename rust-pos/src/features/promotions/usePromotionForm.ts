@@ -1,8 +1,9 @@
 import { useMemo, useState } from "react";
-import { api, type CreatePromotionInput } from "../../api";
+import { api, type CreatePromotionInput, type PromotionItem } from "../../api";
 import type { Product } from "../../bindings";
 import { useToast } from "../../components/ui";
 import { includesFolded, parseMoney } from "../../lib/format";
+import { toIsoDate } from "../../components/DatePicker";
 
 export type PromoType = "2x1" | "3x2" | "nxm" | "mayoreo" | "precio_cliente";
 export type PromoStep = 1 | 2 | 3 | 4;
@@ -64,31 +65,69 @@ export function buildPromotionInput(d: PromotionDraft): CreatePromotionInput {
   };
 }
 
+function msToIso(ms: number | null | undefined): string {
+  if (!ms) return "";
+  const d = new Date(ms);
+  return toIsoDate(d.getFullYear(), d.getMonth(), d.getDate());
+}
+
+function draftFromPromotion(p: PromotionItem): PromotionDraft {
+  const rule = (p.rulePayload ?? {}) as Record<string, unknown>;
+  const buy = Number(rule.buy ?? rule.buy_qty ?? 2);
+  const pay = Number(rule.pay ?? rule.pay_qty ?? 1);
+  let promoType: PromoType = "2x1";
+  if (p.kind === "wholesale" || p.kind === "mayoreo") promoType = "mayoreo";
+  else if (p.kind === "customer_price" || p.kind === "precio_cliente") promoType = "precio_cliente";
+  else if (buy === 3 && pay === 2) promoType = "3x2";
+  else if (buy === 2 && pay === 1) promoType = "2x1";
+  else promoType = "nxm";
+
+  const minWholesalePieces = Math.max(2, Math.round(Number(rule.min_qty_milli ?? 12000) / 1000));
+  const wholesaleCents = Number(rule.wholesale_price_cents ?? 0);
+  const specialCents = Number(rule.special_price_cents ?? 0);
+  return {
+    promoType,
+    name: p.name,
+    selectedProductIds: [...p.productIds],
+    selectedCustomerId: String(rule.customer_id ?? ""),
+    buyQty: buy,
+    payQty: pay,
+    minWholesalePieces,
+    wholesalePriceStr: wholesaleCents > 0 ? (wholesaleCents / 100).toFixed(2) : "",
+    specialPriceStr: specialCents > 0 ? (specialCents / 100).toFixed(2) : "",
+    startDate: msToIso(p.startAt),
+    endDate: msToIso(p.endAt),
+  };
+}
+
 /** Estado y reglas del asistente "Nueva promoción": 4 pasos, cada uno se valida antes de avanzar. */
 export function usePromotionForm({
   products,
+  initial,
   onCreated,
   onClose,
 }: {
   products: Product[];
+  initial?: PromotionItem | null;
   onCreated: () => Promise<void>;
   onClose: () => void;
 }) {
   const toast = useToast();
+  const seed = useMemo(() => (initial ? draftFromPromotion(initial) : null), [initial]);
   const [step, setStep] = useState<PromoStep>(1);
   const [submitting, setSubmitting] = useState(false);
-  const [promoType, setPromoType] = useState<PromoType>("2x1");
-  const [name, setName] = useState(TYPE_DEFAULTS["2x1"].name);
-  const [selectedProductIds, setSelectedProductIds] = useState<string[]>([]);
-  const [selectedCustomerId, setSelectedCustomerId] = useState("");
+  const [promoType, setPromoType] = useState<PromoType>(seed?.promoType ?? "2x1");
+  const [name, setName] = useState(seed?.name ?? TYPE_DEFAULTS["2x1"].name);
+  const [selectedProductIds, setSelectedProductIds] = useState<string[]>(seed?.selectedProductIds ?? []);
+  const [selectedCustomerId, setSelectedCustomerId] = useState(seed?.selectedCustomerId ?? "");
   const [productQuery, setProductQuery] = useState("");
-  const [buyQty, setBuyQty] = useState(2);
-  const [payQty, setPayQty] = useState(1);
-  const [minWholesalePieces, setMinWholesalePieces] = useState(12);
-  const [wholesalePriceStr, setWholesalePriceStr] = useState("");
-  const [specialPriceStr, setSpecialPriceStr] = useState("");
-  const [startDate, setStartDate] = useState("");
-  const [endDate, setEndDate] = useState("");
+  const [buyQty, setBuyQty] = useState(seed?.buyQty ?? 2);
+  const [payQty, setPayQty] = useState(seed?.payQty ?? 1);
+  const [minWholesalePieces, setMinWholesalePieces] = useState(seed?.minWholesalePieces ?? 12);
+  const [wholesalePriceStr, setWholesalePriceStr] = useState(seed?.wholesalePriceStr ?? "");
+  const [specialPriceStr, setSpecialPriceStr] = useState(seed?.specialPriceStr ?? "");
+  const [startDate, setStartDate] = useState(seed?.startDate ?? "");
+  const [endDate, setEndDate] = useState(seed?.endDate ?? "");
 
   const filteredProducts = useMemo(() => {
     const q = productQuery.trim();
@@ -143,7 +182,10 @@ export function usePromotionForm({
     setSubmitting(true);
     try {
       await api.createPromotion(buildPromotionInput(draft));
-      toast("Promoción creada correctamente", "success");
+      if (initial) {
+        await api.deletePromotion(initial.id);
+      }
+      toast(initial ? "Promoción actualizada" : "Promoción creada", "success");
       await onCreated();
       onClose();
     } catch (err: unknown) {

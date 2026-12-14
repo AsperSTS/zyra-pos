@@ -59,16 +59,17 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe("Etiquetas y códigos de barras: flujo", () => {
-  it("genera las etiquetas de los productos activos con el formato y las copias elegidas", async () => {
+  it("genera las etiquetas de los productos seleccionados con el formato y cantidad elegida", async () => {
     const user = userEvent.setup();
     abrir();
     await screen.findByText("Carta 30");
-    expect(screen.getByText("3 producto(s) seleccionados")).not.toBeNull(); // el inactivo no entra
-    expect(screen.getByText("3 etiqueta(s) en total")).not.toBeNull();
+    await user.click(screen.getByRole("button", { name: "Marcar todos" }));
+    expect(screen.getByText("3 productos seleccionados")).not.toBeNull(); // el inactivo no entra
+    expect(screen.getByText("3 etiquetas en total")).not.toBeNull();
 
     await user.click(screen.getByRole("button", { name: "Rollo, una columna continua, 58×30 mm" }));
-    await user.click(screen.getByRole("button", { name: "Copias: 2" }));
-    expect(screen.getByText("6 etiqueta(s) en total")).not.toBeNull();
+    await user.click(screen.getByRole("button", { name: "Aumentar etiquetas por producto" }));
+    expect(screen.getByText("6 etiquetas en total")).not.toBeNull();
     await user.click(screen.getByRole("button", { name: /Descargar PDF de etiquetas/ }));
 
     await waitFor(() => expect(calls.some((c) => c.cmd === "generate_labels_pdf")).toBe(true));
@@ -79,7 +80,7 @@ describe("Etiquetas y códigos de barras: flujo", () => {
       showPrice: true,
     });
     await waitFor(() => expect(descargar).toHaveBeenCalledWith("JVBERg==", "etiquetas.pdf"));
-    expect(await screen.findByText("PDF generado: 3 etiquetas")).not.toBeNull();
+    expect(await screen.findByText("PDF guardado: etiquetas.pdf")).not.toBeNull();
   });
 
   it("«Sin código» incluye los que no tienen código o lo tienen en blanco", async () => {
@@ -87,19 +88,19 @@ describe("Etiquetas y códigos de barras: flujo", () => {
     abrir();
     await screen.findByText("Carta 30");
     await user.click(screen.getByRole("button", { name: "Sin código (2)" }));
-    expect(screen.getByText("2 producto(s) seleccionados")).not.toBeNull();
-    expect(screen.getByText("2 producto(s) no tienen código de barras")).not.toBeNull();
+    expect(screen.getByText("2 productos seleccionados")).not.toBeNull();
+    expect(screen.getByText("2 productos no tienen código de barras")).not.toBeNull();
   });
 
-  it("asigna EAN-13 a cada producto sin código y recarga el catálogo", async () => {
+  it("crea código de barras para cada producto sin código y recarga el catálogo", async () => {
     const user = userEvent.setup();
     const reload = abrir();
     await screen.findByText("Carta 30");
     await user.click(screen.getByRole("button", { name: "Sin código (2)" }));
-    await user.click(screen.getByRole("button", { name: /Asignar EAN-13 a todos/ }));
+    await user.click(screen.getByRole("button", { name: /Crear códigos de barras/ }));
     await waitFor(() => expect(reload).toHaveBeenCalled());
     expect(calls.filter((c) => c.cmd === "assign_internal_ean13").map((c) => c.args.productId)).toEqual(["P2", "P3"]);
-    expect(await screen.findByText("Se asignó EAN-13 interno a 2 producto(s)")).not.toBeNull();
+    expect(await screen.findByText("Se creó código de barras para 2 productos")).not.toBeNull();
   });
 
   it("si falla a la mitad, dice por qué y aun así recarga lo que sí se asignó", async () => {
@@ -114,7 +115,7 @@ describe("Etiquetas y códigos de barras: flujo", () => {
     });
     await screen.findByText("Carta 30");
     await user.click(screen.getByRole("button", { name: "Sin código (2)" }));
-    await user.click(screen.getByRole("button", { name: /Asignar EAN-13 a todos/ }));
+    await user.click(screen.getByRole("button", { name: /Crear códigos de barras/ }));
     expect(await screen.findByText("No se pudo guardar el código.")).not.toBeNull();
     // El primero ya quedó asignado: la lista tiene que reflejarlo.
     expect(reload).toHaveBeenCalled();
@@ -124,24 +125,28 @@ describe("Etiquetas y códigos de barras: flujo", () => {
     const user = userEvent.setup();
     abrir({ generate_labels_pdf: () => { throw { code: "unknown_error", message: "Hay demasiadas etiquetas." }; } });
     await screen.findByText("Carta 30");
+    await user.click(screen.getByRole("button", { name: "Marcar todos" }));
     await user.click(screen.getByRole("button", { name: /Descargar PDF de etiquetas/ }));
     expect(await screen.findByText("Hay demasiadas etiquetas.")).not.toBeNull();
     expect(descargar).not.toHaveBeenCalled();
   });
 
-  it("la hoja de códigos para caja se descarga con su nombre", async () => {
+  it("la hoja de códigos para caja envía los productos seleccionados y descarga con su nombre", async () => {
     const user = userEvent.setup();
     abrir();
     await screen.findByText("Carta 30");
+    await user.click(screen.getByRole("button", { name: "Marcar todos" }));
     await user.click(screen.getByRole("button", { name: /Hoja de códigos para caja/ }));
+    await waitFor(() => expect(calls.some((c) => c.cmd === "generate_code_sheet_pdf")).toBe(true));
+    expect(calls.find((c) => c.cmd === "generate_code_sheet_pdf")?.args).toEqual({
+      productIds: ["P1", "P2", "P3"],
+    });
     await waitFor(() => expect(descargar).toHaveBeenCalledWith("JVBERg==", "hoja.pdf"));
   });
 
   it("sin problemas de accesibilidad", async () => {
-    const user = userEvent.setup();
     abrir();
     await screen.findByText("Carta 30");
-    await user.click(screen.getByRole("button", { name: "Manual (0)" }));
     const resultado = await axe.run(document.body, { rules: { "color-contrast": { enabled: false }, region: { enabled: false } } });
     expect(resultado.violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(" ")).join(" | ")}`)).toEqual([]);
   });

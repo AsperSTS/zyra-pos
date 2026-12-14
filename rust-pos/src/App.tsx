@@ -38,6 +38,7 @@ import {
   PromotionsScreen,
   ReportsScreen,
   SettingsScreen,
+  preloadScreen,
   preloadScreens,
 } from "./screens";
 
@@ -123,9 +124,11 @@ export default function App() {
     if (!userId) {
       hasData.current = false;
       setData(null);
+      setError("");
       setLoading(false);
       return;
     }
+    setError("");
     setLoading(true);
     void load();
   }, [userId, load]);
@@ -162,18 +165,18 @@ export default function App() {
     return () => window.removeEventListener("zyra-dev", go);
   }, []);
 
-  // Con sesión abierta y datos listos, el código de las demás pantallas se baja en segundo plano.
-  const hasBootstrapData = Boolean(data);
-  useEffect(() => {
-    if (!userId || !hasBootstrapData) return;
-    return preloadScreens();
-  }, [userId, hasBootstrapData]);
-
   // Solo se muestran las pantallas que el rol puede usar.
   const nav = useMemo(
     () => NAV.filter((item) => user?.permissions.includes(item.needs) ?? false),
     [user],
   );
+  // Con sesión abierta y datos listos, el código y los datos iniciales se precargan en segundo plano.
+  const hasBootstrapData = Boolean(data);
+  const navIds = useMemo(() => nav.map((item) => item.id), [nav]);
+  useEffect(() => {
+    if (!userId || !hasBootstrapData) return;
+    return preloadScreens(queryClient, navIds);
+  }, [userId, hasBootstrapData, queryClient, navIds]);
   useEffect(() => {
     const first = nav[0];
     if (first && !nav.some((item) => item.id === tab)) {
@@ -183,6 +186,7 @@ export default function App() {
 
   // T4.5: Al volver a primer plano (especialmente en Android), forzar sincronización con los pares.
   useEffect(() => {
+    if (!userId) return;
     const handleVisibility = () => {
       if (document.visibilityState === "visible") {
         void api.triggerSyncAll().catch(() => {});
@@ -193,7 +197,7 @@ export default function App() {
     return () => {
       document.removeEventListener("visibilitychange", handleVisibility);
     };
-  }, [load]);
+  }, [userId, load]);
 
   if (loading || authLoading || (user && !data && !error)) {
     return <LoadingScreen />;
@@ -260,6 +264,8 @@ export default function App() {
               <button
                 key={id}
                 onClick={() => setTab(id)}
+                onMouseEnter={() => preloadScreen(id, queryClient)}
+                onFocus={() => preloadScreen(id, queryClient)}
                 className={cn(
                   "flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-[13px] font-semibold transition-colors",
                   tab === id ? "bg-white/10 text-white" : "text-rail-text hover:bg-white/5 hover:text-white",
@@ -305,6 +311,8 @@ export default function App() {
             <button
               type="button"
               onClick={() => setTab("caja")}
+              onMouseEnter={() => preloadScreen("caja", queryClient)}
+              onFocus={() => preloadScreen("caja", queryClient)}
               title="Ir a Caja"
               className="mt-2 flex w-full items-center gap-2 rounded-lg px-1 py-1 text-left text-xs font-semibold text-rail-text hover:bg-white/5 hover:text-white"
             >

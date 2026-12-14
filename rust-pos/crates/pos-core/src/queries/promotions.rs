@@ -14,6 +14,7 @@ pub fn list_promotions(conn: &Connection, now_ms: i64) -> Result<Vec<PromotionIt
                 pe.ended_at, p.created_at
          FROM promotions p
          LEFT JOIN promotion_ends pe ON pe.promo_id = p.id
+         WHERE NOT EXISTS (SELECT 1 FROM promotion_deletes pd WHERE pd.promo_id = p.id)
          ORDER BY p.created_at DESC",
     )?;
 
@@ -176,6 +177,7 @@ fn evaluate_active_promotions(
         "SELECT p.id, p.name, p.kind, p.rule_payload
          FROM promotions p
          WHERE NOT EXISTS (SELECT 1 FROM promotion_ends pe WHERE pe.promo_id = p.id)
+           AND NOT EXISTS (SELECT 1 FROM promotion_deletes pd WHERE pd.promo_id = p.id)
            AND (p.start_at IS NULL OR p.start_at <= ?1)
            AND (p.end_at IS NULL OR p.end_at >= ?1)
            AND (

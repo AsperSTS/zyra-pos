@@ -57,7 +57,7 @@ export function AddDepositModal({
     <Modal
       open={Boolean(order)}
       onClose={onClose}
-      title="Agregar Abono o Anticipo"
+      title="Agregar abono o anticipo"
       subtitle={`Pedido de ${order.customer_name} · Saldo actual: ${money(order.balance_cents)}`}
       footer={
         <div className="flex items-center justify-end gap-2">
@@ -65,7 +65,7 @@ export function AddDepositModal({
             Cancelar
           </Button>
           <Button onClick={() => void handleSubmit()} disabled={loading || amountCents <= 0}>
-            {loading ? "Guardando…" : "Registrar Abono"}
+            {loading ? "Guardando…" : "Registrar abono"}
           </Button>
         </div>
       }

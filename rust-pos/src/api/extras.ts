@@ -72,6 +72,9 @@ export const extrasApi = {
   endPromotion: (input: EndPromotionInput) =>
     call<{ id: string }>("end_promotion", { input }),
 
+  deletePromotion: (promoId: string) =>
+    call<{ id: string }>("delete_promotion", { promoId }),
+
   setCustomerSpecialPrice: (input: SetCustomerPriceInput) =>
     call<{ success: boolean }>("set_customer_special_price", { input }),
 
@@ -105,6 +108,12 @@ export const extrasApi = {
   generateLabelsPdf: (input: GenerateLabelsInput) =>
     call<GeneratedPdfResult>("generate_labels_pdf", { input }),
 
-  generateCodeSheetPdf: () =>
-    call<GeneratedPdfResult>("generate_code_sheet_pdf"),
+  generateCodeSheetPdf: (productIds?: string[]) =>
+    call<GeneratedPdfResult>(
+      "generate_code_sheet_pdf",
+      productIds && productIds.length > 0 ? { productIds } : {},
+    ),
+
+  saveAndRevealPdf: (filename: string, base64: string) =>
+    call<string>("save_and_reveal_pdf", { filename, base64 }),
 };

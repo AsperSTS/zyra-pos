@@ -25,7 +25,7 @@ function nucleo(usuarios: unknown[]) {
 }
 
 async function teclear(user: ReturnType<typeof userEvent.setup>, digitos: string) {
-  for (const d of digitos) await user.click(screen.getByRole("button", { name: d }));
+  await user.keyboard(digitos);
 }
 
 beforeEach(() => {
@@ -55,7 +55,8 @@ describe("Inicio de sesión: PIN de 4 dígitos", () => {
     expect(await screen.findByText("Seleccione su usuario")).not.toBeNull();
     expect((screen.getByRole("button", { name: /Entrar/ }) as HTMLButtonElement).disabled).toBe(true);
 
-    await user.click(screen.getByRole("button", { name: /PEDRO/ }));
+    await user.click(screen.getByRole("combobox", { name: "Usuario" }));
+    await user.click(screen.getByRole("option", { name: /PEDRO/ }));
     await teclear(user, "1234");
     await waitFor(() => expect(login).toHaveBeenCalledWith("PEDRO", "1234"));
   });
@@ -95,9 +96,10 @@ describe("Inicio de sesión: PIN de 4 dígitos", () => {
     });
     expect(resultado.violations.map((v) => v.id)).toEqual([]);
 
-    await user.click(screen.getByRole("button", { name: /ZYRA/ }));
+    await user.click(screen.getByRole("combobox", { name: "Usuario" }));
+    expect(screen.getByRole("option", { name: /PEDRO/ }).textContent).toContain("Cajero");
+    await user.click(screen.getByRole("option", { name: /ZYRA/ }));
     await teclear(user, "83");
     expect(screen.getByRole("status", { name: "PIN: 2 de 4 dígitos" })).not.toBeNull();
-    expect(screen.getByRole("button", { name: /PEDRO/ }).textContent).toContain("Cajero");
   });
 });

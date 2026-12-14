@@ -3,7 +3,9 @@ import { AlertTriangle, Plus, RefreshCw, ShieldAlert, Trash2, Wifi } from "lucid
 import { api } from "../../../api";
 import type { SyncStatus } from "../../../bindings";
 import { Button, Card, Modal, useToast } from "../../../components/ui";
+import { PhoneAction } from "../../../components/phone";
 import { dateTime } from "../../../lib/format";
+import { usePhone } from "../../../lib/usePhone";
 import { PairModal } from "../PairModal";
 import { QuarantineModal } from "../QuarantineModal";
 import { RevokeDeviceModal } from "../RevokeDeviceModal";
@@ -21,6 +23,7 @@ export function DevicesSection({
   reload: () => Promise<void>;
 }) {
   const notify = useToast();
+  const phone = usePhone();
   const [pairOpen, setPairOpen] = useState(false);
   const [reviewOpen, setReviewOpen] = useState(false);
   const [revokePeer, setRevokePeer] = useState<PeerRef | null>(null);
@@ -55,7 +58,7 @@ export function DevicesSection({
   };
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-4 pb-24 md:pb-0">
       {mismatches > 0 && (
         <div role="alert" className="flex items-start gap-3 rounded-xl border border-danger/60 bg-danger/15 p-4 text-danger">
           <AlertTriangle size={20} className="mt-0.5 shrink-0" />
@@ -74,9 +77,11 @@ export function DevicesSection({
             <Wifi size={16} className="text-lime" />
             <h2 className="text-sm font-semibold">Equipos emparejados ({peers.length})</h2>
           </div>
-          <Button size="sm" onClick={() => setPairOpen(true)}>
-            <Plus size={14} /> Emparejar equipo
-          </Button>
+          {!phone && (
+            <Button size="sm" onClick={() => setPairOpen(true)}>
+              <Plus size={14} /> Emparejar equipo
+            </Button>
+          )}
         </div>
 
         {peers.length === 0 ? (
@@ -129,6 +134,10 @@ export function DevicesSection({
           Revisar
         </Button>
       </Card>
+
+      <PhoneAction onClick={() => setPairOpen(true)} icon={<Plus size={20} />}>
+        Emparejar equipo
+      </PhoneAction>
 
       <PairModal
         open={pairOpen}

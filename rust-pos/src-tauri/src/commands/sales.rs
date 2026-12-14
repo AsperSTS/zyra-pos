@@ -273,6 +273,18 @@ pub(crate) fn end_promotion(
 }
 
 #[tauri::command]
+pub(crate) fn delete_promotion(
+    state: State<'_, Arc<AppState>>,
+    promo_id: String,
+) -> Result<Value, String> {
+    let actor = current_actor(&state)?;
+    let mut store = state.store.lock().map_err(|e| e.to_string())?;
+    let res = ops::promotions::delete_promotion(&actor, &mut store, promo_id)?;
+    notify_data_changed(&state);
+    Ok(res)
+}
+
+#[tauri::command]
 pub(crate) fn set_customer_special_price(
     state: State<'_, Arc<AppState>>,
     input: dto::SetCustomerPriceInput,

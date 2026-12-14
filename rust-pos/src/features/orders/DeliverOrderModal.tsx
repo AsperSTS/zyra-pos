@@ -70,7 +70,7 @@ export function DeliverOrderModal({
             Cancelar
           </Button>
           <Button onClick={() => void handleSubmit()} disabled={loading}>
-            {loading ? "Entregando…" : "Confirmar Entrega y Cobro"}
+            {loading ? "Entregando…" : "Confirmar entrega y cobro"}
           </Button>
         </div>
       }

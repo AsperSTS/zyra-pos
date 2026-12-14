@@ -48,11 +48,15 @@ export function StepUpHost() {
   const confirmWith = async (action: () => Promise<void>) => {
     setBusy(true);
     setError("");
+    await new Promise<void>((resolve) =>
+      window.requestAnimationFrame(() => window.requestAnimationFrame(() => resolve())),
+    );
     try {
       await action();
       close(true);
     } catch (err) {
       setError(err instanceof AppError ? err.message : "No se pudo confirmar.");
+      setPin("");
       setBusy(false);
     }
   };

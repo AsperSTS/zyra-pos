@@ -112,6 +112,27 @@ pub fn apply_promo_ended(conn: &Connection, event: &Event) -> Result<()> {
     Ok(())
 }
 
+pub fn apply_promo_deleted(conn: &Connection, event: &Event) -> Result<()> {
+    let p = &event.payload;
+    let promo_id = p
+        .get("promo_id")
+        .and_then(Value::as_str)
+        .ok_or_else(|| Error::msg("falta promo_id en promo.deleted"))?;
+    let deleted_at = p
+        .get("deleted_at")
+        .and_then(Value::as_i64)
+        .unwrap_or(event.created_at);
+
+    conn.execute(
+        "INSERT OR IGNORE INTO promotion_deletes
+            (promo_id, deleted_at, created_at, device_id)
+         VALUES (?1, ?2, ?3, ?4)",
+        params![promo_id, deleted_at, event.created_at, event.device_id],
+    )?;
+
+    Ok(())
+}
+
 pub fn apply_customer_price_set(conn: &Connection, event: &Event) -> Result<()> {
     let p = &event.payload;
     let customer_id = p

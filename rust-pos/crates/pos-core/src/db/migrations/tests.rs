@@ -81,6 +81,7 @@ fn tablas_v2_fueron_creadas_correctamente() {
         "order_cancellations",
         "promotions",
         "promotion_products",
+        "promotion_deletes",
         "promotion_ends",
         "promotion_updates",
         "customer_special_prices",

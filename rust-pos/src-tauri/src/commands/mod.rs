@@ -115,6 +115,7 @@ pub fn register() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static
         sales::list_promotions,
         sales::create_promotion,
         sales::end_promotion,
+        sales::delete_promotion,
         sales::set_customer_special_price,
         customers::list_customers,
         customers::save_customer,
@@ -176,6 +177,7 @@ pub fn register() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static
         printing::get_available_label_layouts,
         printing::generate_labels_pdf,
         printing::generate_code_sheet_pdf,
+        printing::save_and_reveal_pdf,
     ]
 }
 

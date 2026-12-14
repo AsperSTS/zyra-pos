@@ -61,6 +61,7 @@ fn validator_for(kind: &str) -> Option<Validator> {
         "promo.created" => Some(check::<PromoCreatedPayload>),
         "promo.updated" => Some(check::<PromoUpdatedPayload>),
         "promo.ended" => Some(check::<PromoEndedPayload>),
+        "promo.deleted" => Some(check::<PromoDeletedPayload>),
         "customer.price_set" => Some(check::<CustomerPriceSetPayload>),
         "license.installed" => Some(check::<LicenseInstalledPayload>),
         "product.upsert" => Some(check::<ProductUpsertPayload>),

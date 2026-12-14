@@ -32,6 +32,12 @@ pub struct PromoEndedPayload {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PromoDeletedPayload {
+    pub promo_id: String,
+    pub deleted_at: i64,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CustomerPriceSetPayload {
     pub customer_id: String,
     pub product_id: String,

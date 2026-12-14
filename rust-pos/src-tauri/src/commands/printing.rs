@@ -127,11 +127,24 @@ pub(crate) fn generate_labels_pdf(
 #[tauri::command]
 pub(crate) fn generate_code_sheet_pdf(
     state: State<'_, Arc<AppState>>,
+    product_ids: Option<Vec<String>>,
 ) -> Result<labels::GeneratedPdfResult, AppError> {
     authorize(&state, pos_core::Permission::ImprimirCodigos)?;
     let store = state
         .store
         .lock()
         .map_err(|e| AppError::internal(e.to_string()))?;
-    labels::generate_code_sheet_pdf_job(&store.conn).map_err(AppError::internal)
+    labels::generate_code_sheet_pdf_job(&store.conn, product_ids.as_deref())
+        .map_err(AppError::internal)
+}
+
+#[tauri::command]
+pub(crate) fn save_and_reveal_pdf(
+    app: tauri::AppHandle,
+    state: State<'_, Arc<AppState>>,
+    filename: String,
+    base64: String,
+) -> Result<String, AppError> {
+    authorize(&state, pos_core::Permission::ImprimirCodigos)?;
+    labels::save_and_reveal_pdf(&app, &filename, &base64).map_err(AppError::internal)
 }

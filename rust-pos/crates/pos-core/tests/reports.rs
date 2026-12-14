@@ -152,6 +152,120 @@ fn prueba_devoluciones_reducen_ventas_y_costos_en_reporte() {
 }
 
 #[test]
+fn prueba_devolucion_parcial_se_descuenta_de_by_method_y_cuadra_con_total_cents() {
+    let actor = actor_owner();
+    let mut store = Store::open_memory("Caja").unwrap();
+    open_cash(&actor, &mut store, 100_000, "Apertura").unwrap();
+
+    let prod = create_product(&actor, &mut store, "CAFE", 4_000, 2_000);
+    let start = now_ms();
+
+    // Venta 1: 2 piezas en efectivo ($80) con pago de $100 y cambio $20.
+    let s1 = create_sale(
+        &actor,
+        &mut store,
+        SaleInput {
+            customer_id: None,
+            items: vec![SaleItemInput {
+                product_id: Some(prod.clone()),
+                code: None,
+                name: None,
+                qty_milli: 2_000,
+                unit_price_cents: 4_000,
+                discount_cents: None,
+                price_override_reason: None,
+            }],
+            discount_cents: 0,
+            payments: Some(vec![PaymentPartInput {
+                method: PAYMENT_CASH.into(),
+                amount_cents: 10_000,
+                reference: None,
+            }]),
+            paid_cents: 10_000,
+            payment_method: PAYMENT_CASH.to_string(),
+            note: String::new(),
+        },
+    )
+    .unwrap();
+
+    // Venta 2: 1 pieza con tarjeta ($40).
+    create_sale(
+        &actor,
+        &mut store,
+        SaleInput {
+            customer_id: None,
+            items: vec![SaleItemInput {
+                product_id: Some(prod),
+                code: None,
+                name: None,
+                qty_milli: 1_000,
+                unit_price_cents: 4_000,
+                discount_cents: None,
+                price_override_reason: None,
+            }],
+            discount_cents: 0,
+            payments: Some(vec![PaymentPartInput {
+                method: PAYMENT_CARD.into(),
+                amount_cents: 4_000,
+                reference: None,
+            }]),
+            paid_cents: 4_000,
+            payment_method: PAYMENT_CARD.to_string(),
+            note: String::new(),
+        },
+    )
+    .unwrap();
+
+    // Devolución parcial de 1 pieza ($40) de la venta en efectivo.
+    let s1_id = s1["id"].as_str().unwrap().to_string();
+    let info = pos_core::queries::returns::sale_for_return(&store.conn, &s1_id).unwrap();
+    let line_id = info["lines"][0]["saleItemId"].as_str().unwrap().to_string();
+    register_refund(
+        &actor,
+        &mut store,
+        RegisterRefundInput {
+            sale_id: s1_id,
+            items: vec![RefundItemInput {
+                sale_item_id: line_id,
+                qty_milli: 1_000,
+                restock: true,
+            }],
+            reason: "Devolución parcial".into(),
+            reason_code: None,
+            method: Some(PAYMENT_CASH.into()),
+        },
+    )
+    .unwrap();
+
+    let end = now_ms() + 1_000;
+    let rep = report(&store.conn, start, end).unwrap();
+    assert_eq!(rep["gross_revenue_cents"], 12_000);
+    assert_eq!(rep["refunds_cents"], 4_000);
+    assert_eq!(rep["total_cents"], 8_000);
+
+    let by_method = rep["by_method"].as_array().unwrap();
+    let total_of = |method: &str| {
+        by_method
+            .iter()
+            .find(|m| m["method"] == method)
+            .map(|m| m["total_cents"].as_i64().unwrap())
+    };
+    assert_eq!(total_of("efectivo"), Some(4_000));
+    assert_eq!(total_of("tarjeta"), Some(4_000));
+    let by_method_sum: i64 = by_method
+        .iter()
+        .map(|m| m["total_cents"].as_i64().unwrap())
+        .sum();
+    assert_eq!(by_method_sum, rep["total_cents"].as_i64().unwrap());
+
+    let dash =
+        pos_core::queries::dashboard(&store.conn, pos_core::queries::Period::Today, end, true)
+            .unwrap();
+    let dash_sum: i64 = dash.payments.iter().map(|p| p.total_cents).sum();
+    assert_eq!(dash_sum, dash.revenue.value);
+}
+
+#[test]
 fn prueba_exportacion_csv_con_formato_correcto() {
     let actor = actor_owner();
     let mut store = Store::open_memory("Caja").unwrap();

@@ -67,7 +67,7 @@ export function ActivityToasts() {
   if (items.length === 0) return null;
 
   return (
-    <div className="pointer-events-none fixed inset-x-3 top-[calc(env(safe-area-inset-top)+8px)] z-50 mx-auto flex max-w-[30.8rem] flex-col gap-2">
+    <div className="pointer-events-none fixed inset-x-3 top-[calc(env(safe-area-inset-top)+8px)] z-50 mx-auto flex max-w-[30.8rem] flex-col gap-2 md:bottom-6 md:left-[15rem] md:right-auto md:top-auto md:mx-0">
       {items.map((item) => {
         const Icon = ICONS[item.kind] ?? Info;
         return (

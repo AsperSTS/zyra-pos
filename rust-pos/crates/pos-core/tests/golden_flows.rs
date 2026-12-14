@@ -22,8 +22,8 @@ use rusqlite::types::ValueRef;
 use sha2::{Digest, Sha256};
 
 /// Digest de referencia del estado proyectado tras el escenario.
-/// Actualizado en TS.4 tras corrección de B29 (corte con pagos mixtos R36) y B31 (folio de 5 dígitos R26).
-const GOLDEN: &str = "efa7d8247f71208717f733b2b2fe3683e4b8b38e63b8b9f80436b4a10840410e";
+/// Actualizado tras agregar la tabla de proyección `promotion_deletes` (`promo.deleted`).
+const GOLDEN: &str = "3a258f13915ead6d76c8e9f12a93c7eea0e792ca4d84517342fd2f3cd93a1465";
 
 const T0: i64 = 1_767_225_600_000; // 1 ene 2026, 00:00 UTC
 

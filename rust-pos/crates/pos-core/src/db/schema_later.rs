@@ -247,3 +247,13 @@ DROP INDEX IF EXISTS ix_sale_payments_sale;
 CREATE INDEX IF NOT EXISTS ix_credits_sale ON credits(sale_id);
 CREATE INDEX IF NOT EXISTS ix_credit_adj_customer ON credit_adjustments(customer_id);
 "#;
+
+/// M009: tabla de promociones eliminadas (`promo.deleted`).
+pub const SCHEMA_PROMOTION_DELETES: &str = r#"
+CREATE TABLE IF NOT EXISTS promotion_deletes (
+    promo_id    TEXT PRIMARY KEY,
+    deleted_at  INTEGER NOT NULL,
+    created_at  INTEGER NOT NULL,
+    device_id   TEXT NOT NULL DEFAULT ''
+);
+"#;

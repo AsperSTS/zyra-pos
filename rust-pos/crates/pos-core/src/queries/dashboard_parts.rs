@@ -197,7 +197,7 @@ pub(super) fn top_products(
 pub(super) fn payments(conn: &Connection, w: &PeriodWindow) -> Result<Vec<PaymentShare>> {
     let mut stmt = conn.prepare(&format!(
         // El efectivo se guarda como lo recibido en mano; lo cobrado es eso menos el cambio,
-        // igual que el esperado de caja (B29).
+        // igual que el esperado de caja (B29), y se descuentan las devoluciones del periodo.
         "SELECT method, SUM(amount) FROM (
              SELECT p.method AS method,
                     SUM(p.amount_cents)
@@ -205,6 +205,10 @@ pub(super) fn payments(conn: &Connection, w: &PeriodWindow) -> Result<Vec<Paymen
              FROM sale_payments p JOIN sales s ON s.id = p.sale_id
              WHERE {LIVE} AND s.created_at >= ?1 AND s.created_at < ?2
              GROUP BY p.sale_id, p.method
+             UNION ALL
+             SELECT sr.method AS method, -sr.amount_cents AS amount
+             FROM sale_refunds sr
+             WHERE sr.created_at >= ?1 AND sr.created_at < ?2
          ) GROUP BY method ORDER BY 2 DESC"
     ))?;
     let rows: Vec<(String, i64)> = stmt

@@ -1,15 +1,20 @@
-import { useCallback, useEffect, useRef, useState } from "react";
-import { Delete, Fingerprint, Lock, LogIn, ShieldAlert, User } from "lucide-react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
+import { Check, ChevronDown, Delete, Fingerprint, Lock, LogIn, ShieldAlert, User } from "lucide-react";
 import { api, AppError, sensorName, type BiometricStatus } from "../../api";
 import type { AuthUser } from "../../bindings";
 import { Badge, Button, LoadingScreen, Spinner, cn } from "../../components/ui";
 import { roleLabel } from "../../lib/format";
+import { usePhone } from "../../lib/usePhone";
 import { useAuth } from "./AuthContext";
 
 export function LoginScreen() {
   const { login, loginBiometric } = useAuth();
+  const phone = usePhone();
   const [users, setUsers] = useState<AuthUser[]>([]);
   const [selectedUser, setSelectedUser] = useState<AuthUser | null>(null);
+  const [userMenuOpen, setUserMenuOpen] = useState(false);
+  const userMenuRef = useRef<HTMLDivElement>(null);
+  const userListId = useId();
   const [pin, setPin] = useState("");
   const [error, setError] = useState("");
   const [submitting, setSubmitting] = useState(false);
@@ -136,9 +141,21 @@ export function LoginScreen() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pin]);
 
-  // Soporte directo para teclado físico (ignora teclas mientras carga o valida)
+  // Cerrar menú de usuario al hacer clic fuera
   useEffect(() => {
-    if (loadingUsers || submitting) return;
+    if (!userMenuOpen) return;
+    const onPointerDown = (e: PointerEvent) => {
+      if (userMenuRef.current && !userMenuRef.current.contains(e.target as Node)) {
+        setUserMenuOpen(false);
+      }
+    };
+    document.addEventListener("pointerdown", onPointerDown);
+    return () => document.removeEventListener("pointerdown", onPointerDown);
+  }, [userMenuOpen]);
+
+  // Soporte directo para teclado físico (ignora teclas mientras carga, valida o el menú está abierto)
+  useEffect(() => {
+    if (loadingUsers || submitting || userMenuOpen) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.repeat || submittingRef.current) return;
       if (e.key >= "0" && e.key <= "9") {
@@ -154,7 +171,7 @@ export function LoginScreen() {
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [loadingUsers, submitting, handleDigit, handleBackspace, handleSubmit, handleClear]);
+  }, [loadingUsers, submitting, userMenuOpen, handleDigit, handleBackspace, handleSubmit, handleClear]);
 
   if (loadingUsers || submitting) {
     return <LoadingScreen />;
@@ -173,32 +190,77 @@ export function LoginScreen() {
           </p>
         </div>
 
-        {/* Selector de usuarios si hay más de uno */}
-        {users.length > 1 && (
-          <div className="mt-4 flex gap-2 overflow-x-auto pb-1 no-scrollbar">
-            {users.map((u) => {
-              const active = selectedUser?.id === u.id;
-              return (
-                <button
-                  key={u.id}
-                  onClick={() => {
-                    setSelectedUser(u);
-                    setPin("");
-                    setError("");
-                  }}
+        {/* Selector de usuario */}
+        {users.length > 0 && (
+          <div ref={userMenuRef} className="relative mt-5">
+            <button
+              type="button"
+              role="combobox"
+              aria-label="Usuario"
+              aria-expanded={userMenuOpen}
+              aria-controls={userListId}
+              aria-haspopup="listbox"
+              onClick={() => setUserMenuOpen((v) => !v)}
+              className={cn(
+                "flex h-11 w-full items-center justify-between gap-2.5 rounded-xl border bg-surface px-3.5 text-left text-sm transition-colors",
+                userMenuOpen ? "border-lime/60" : "border-control-line hover:border-muted",
+              )}
+            >
+              <span className="flex min-w-0 items-center gap-2.5">
+                <User size={15} aria-hidden="true" className="shrink-0 text-muted" />
+                <span className="truncate font-semibold text-paper">
+                  {selectedUser ? selectedUser.name : "Elegir usuario…"}
+                </span>
+              </span>
+              <span className="flex shrink-0 items-center gap-2">
+                {selectedUser && <Badge tone="muted">{roleLabel(selectedUser.role)}</Badge>}
+                <ChevronDown
+                  size={15}
+                  aria-hidden="true"
                   className={cn(
-                    "flex min-w-[90px] flex-1 flex-col items-center gap-1.5 rounded-xl border p-2.5 text-xs transition-colors",
-                    active
-                      ? "border-lime/40 bg-lime/10 text-paper font-semibold"
-                      : "border-control-line bg-surface text-muted hover:text-paper",
+                    "text-muted transition-transform duration-150",
+                    userMenuOpen && "rotate-180 text-paper",
                   )}
-                >
-                  <User size={18} className={active ? "text-lime" : "text-muted"} />
-                  <span className="truncate max-w-[80px]">{u.name}</span>
-                  <Badge tone={active ? "lime" : "muted"}>{roleLabel(u.role)}</Badge>
-                </button>
-              );
-            })}
+                />
+              </span>
+            </button>
+
+            {userMenuOpen && (
+              <div
+                id={userListId}
+                role="listbox"
+                aria-label="Lista de usuarios"
+                className="animate-pop absolute inset-x-0 top-full z-30 mt-1.5 max-h-52 space-y-0.5 overflow-y-auto rounded-xl border border-line bg-surface p-1.5 shadow-lg"
+              >
+                {users.map((u) => {
+                  const active = selectedUser?.id === u.id;
+                  return (
+                    <button
+                      key={u.id}
+                      type="button"
+                      role="option"
+                      aria-selected={active}
+                      onClick={() => {
+                        setSelectedUser(u);
+                        setPin("");
+                        setError("");
+                        setUserMenuOpen(false);
+                      }}
+                      className={cn(
+                        "flex w-full items-center justify-between gap-2 rounded-lg px-3 py-2 text-left text-sm transition-colors",
+                        active ? "bg-ink font-semibold text-paper" : "text-paper hover:bg-ink/60",
+                      )}
+                    >
+                      <span className="truncate">{u.name}</span>
+                      <span className="flex shrink-0 items-center gap-2">
+                        <Badge tone={active ? "lime" : "muted"}>{roleLabel(u.role)}</Badge>
+                        {active && <Check size={14} aria-hidden="true" className="text-lime" />}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
           </div>
         )}
 
@@ -228,37 +290,43 @@ export function LoginScreen() {
           </div>
         )}
 
-        {/* Teclado numérico grande (mínimo 48px por botón) */}
-        <div className="mt-5 grid grid-cols-3 gap-2">
-          {["1", "2", "3", "4", "5", "6", "7", "8", "9"].map((num) => (
+        {/* Teclado numérico táctil: solo en teléfono */}
+        {phone && (
+          <div className="mt-5 grid grid-cols-3 gap-2">
+            {["1", "2", "3", "4", "5", "6", "7", "8", "9"].map((num) => (
+              <button
+                key={num}
+                type="button"
+                onClick={() => handleDigit(num)}
+                className="h-13 rounded-xl border border-control-line bg-surface text-lg font-bold text-paper transition-colors hover:bg-line-soft active:scale-[0.97]"
+              >
+                {num}
+              </button>
+            ))}
             <button
-              key={num}
-              onClick={() => handleDigit(num)}
-              className="h-13 rounded-xl border border-control-line bg-surface text-lg font-bold text-paper transition-colors hover:bg-line-soft active:scale-[0.97]"
+              type="button"
+              onClick={handleClear}
+              className="h-13 rounded-xl border border-control-line bg-surface text-xs font-semibold text-muted hover:bg-line-soft hover:text-paper"
             >
-              {num}
+              Limpiar
             </button>
-          ))}
-          <button
-            onClick={handleClear}
-            className="h-13 rounded-xl border border-control-line bg-surface text-xs font-semibold text-muted hover:bg-line-soft hover:text-paper"
-          >
-            Limpiar
-          </button>
-          <button
-            onClick={() => handleDigit("0")}
-            className="h-13 rounded-xl border border-control-line bg-surface text-lg font-bold text-paper hover:bg-line-soft active:scale-[0.97]"
-          >
-            0
-          </button>
-          <button
-            onClick={handleBackspace}
-            aria-label="Borrar dígito"
-            className="grid h-13 place-items-center rounded-xl border border-control-line bg-surface text-muted hover:bg-line-soft hover:text-paper"
-          >
-            <Delete size={20} />
-          </button>
-        </div>
+            <button
+              type="button"
+              onClick={() => handleDigit("0")}
+              className="h-13 rounded-xl border border-control-line bg-surface text-lg font-bold text-paper hover:bg-line-soft active:scale-[0.97]"
+            >
+              0
+            </button>
+            <button
+              type="button"
+              onClick={handleBackspace}
+              aria-label="Borrar dígito"
+              className="grid h-13 place-items-center rounded-xl border border-control-line bg-surface text-muted hover:bg-line-soft hover:text-paper"
+            >
+              <Delete size={20} />
+            </button>
+          </div>
+        )}
 
         <div className="mt-4 flex flex-col gap-2">
           {selectedUser && bio?.available && bio.enabled && !bio.locked && (

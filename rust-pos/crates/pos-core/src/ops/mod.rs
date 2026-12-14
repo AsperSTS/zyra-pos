@@ -43,7 +43,7 @@ pub use expenses::{
 #[allow(deprecated)]
 pub use loans::{add_loan_payment, add_payment, grant_loan, upsert_customer, CustomerInput};
 pub use orders::{add_deposit, cancel_order, create_order, deliver_order, mark_ready};
-pub use promotions::{create_promotion, end_promotion, set_customer_price};
+pub use promotions::{create_promotion, delete_promotion, end_promotion, set_customer_price};
 pub use returns::{
     calculate_line_refund, register_refund, RefundItemInput, RegisterRefundInput,
     REFUND_REASON_BILLING_ERROR, REFUND_REASON_DAMAGED, REFUND_REASON_EXCHANGE,

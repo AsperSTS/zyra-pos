@@ -6,50 +6,43 @@ use serde_json::{json, Value};
 use crate::error::Result;
 use crate::normalize;
 
+const LIST_CUSTOMERS_SQL: &str = "WITH
+    credits_agg AS (SELECT customer_id, SUM(principal_cents) AS total FROM credits GROUP BY customer_id),
+    sales_agg AS (
+        SELECT s.customer_id, SUM(CASE WHEN s.payment_method = 'fiado' THEN s.total_cents END) AS fiado_total, MAX(s.created_at) AS last_sale
+        FROM sales s WHERE s.customer_id IS NOT NULL AND s.status = 'cerrada'
+          AND NOT EXISTS (SELECT 1 FROM sale_cancellations sc WHERE sc.sale_id = s.id)
+        GROUP BY s.customer_id
+    ),
+    loans_agg AS (SELECT customer_id, SUM(amount_cents) AS total FROM loans GROUP BY customer_id),
+    credit_payments_agg AS (SELECT customer_id, SUM(amount_cents) AS total FROM credit_payments GROUP BY customer_id),
+    payments_agg AS (SELECT customer_id, SUM(amount_cents) AS total FROM payments GROUP BY customer_id),
+    loan_payments_agg AS (SELECT l.customer_id, SUM(lp.amount_cents) AS total FROM loan_payments lp JOIN loans l ON l.id = lp.loan_id GROUP BY l.customer_id),
+    adjustments_agg AS (SELECT customer_id, SUM(delta_cents) AS total FROM credit_adjustments GROUP BY customer_id)
+SELECT c.id, c.name, c.phone, c.note,
+       COALESCE(ca.total, sa.fiado_total, 0) + COALESCE(la.total, 0) - COALESCE(cpa.total, 0) - COALESCE(pa.total, 0) - COALESCE(lpa.total, 0) + COALESCE(aa.total, 0) AS balance_cents,
+       sa.last_sale, c.tax_id, c.tax_name, c.tax_zip, c.tax_regime
+FROM customers c
+LEFT JOIN credits_agg ca ON ca.customer_id = c.id LEFT JOIN sales_agg sa ON sa.customer_id = c.id
+LEFT JOIN loans_agg la ON la.customer_id = c.id LEFT JOIN credit_payments_agg cpa ON cpa.customer_id = c.id
+LEFT JOIN payments_agg pa ON pa.customer_id = c.id LEFT JOIN loan_payments_agg lpa ON lpa.customer_id = c.id
+LEFT JOIN adjustments_agg aa ON aa.customer_id = c.id
+WHERE (?1 = '' OR c.name LIKE ?2 OR c.phone LIKE ?2) ORDER BY balance_cents DESC, c.name COLLATE ES";
+
 pub fn list_customers(conn: &Connection, query: &str) -> Result<Vec<Value>> {
     let needle = normalize(query);
     let like = format!("%{needle}%");
-    let mut stmt = conn.prepare(
-        "SELECT c.id, c.name, c.phone, c.note,
-            COALESCE((SELECT SUM(crd.principal_cents) FROM credits crd WHERE crd.customer_id = c.id),
-                     (SELECT SUM(total_cents) FROM sales s
-                      WHERE s.customer_id = c.id AND s.payment_method = 'fiado'
-                        AND s.status = 'cerrada'
-                        AND NOT EXISTS (SELECT 1 FROM sale_cancellations sc WHERE sc.sale_id = s.id)),
-                     0)
-            + COALESCE((SELECT SUM(amount_cents) FROM loans WHERE customer_id = c.id), 0)
-            - COALESCE((SELECT SUM(p.amount_cents) FROM credit_payments p WHERE p.customer_id = c.id), 0)
-            - COALESCE((SELECT SUM(amount_cents) FROM payments p WHERE p.customer_id = c.id), 0)
-            - COALESCE((SELECT SUM(lp.amount_cents) FROM loan_payments lp JOIN loans l ON l.id = lp.loan_id WHERE l.customer_id = c.id), 0)
-            + COALESCE((SELECT SUM(a.delta_cents) FROM credit_adjustments a WHERE a.customer_id = c.id), 0)
-            AS balance_cents,
-            (SELECT MAX(created_at) FROM sales s
-             WHERE s.customer_id = c.id AND s.status = 'cerrada'
-               AND NOT EXISTS (SELECT 1 FROM sale_cancellations sc WHERE sc.sale_id = s.id)) AS last_sale,
-            c.tax_id, c.tax_name, c.tax_zip, c.tax_regime
-         FROM customers c
-         WHERE (?1 = '' OR c.name LIKE ?2 OR c.phone LIKE ?2)
-         ORDER BY balance_cents DESC, c.name COLLATE ES",
-    )?;
+    let mut stmt = conn.prepare(LIST_CUSTOMERS_SQL)?;
     let rows = stmt.query_map(params![needle, like], |row| {
         Ok(json!({
-            "id": row.get::<_, String>(0)?,
-            "name": row.get::<_, String>(1)?,
-            "phone": row.get::<_, String>(2)?,
-            "note": row.get::<_, String>(3)?,
-            "balance_cents": row.get::<_, i64>(4)?,
-            "last_sale": row.get::<_, Option<i64>>(5)?,
-            "tax_id": row.get::<_, Option<String>>(6)?,
-            "tax_name": row.get::<_, Option<String>>(7)?,
-            "tax_zip": row.get::<_, Option<String>>(8)?,
-            "tax_regime": row.get::<_, Option<String>>(9)?,
+            "id": row.get::<_, String>(0)?, "name": row.get::<_, String>(1)?,
+            "phone": row.get::<_, String>(2)?, "note": row.get::<_, String>(3)?,
+            "balance_cents": row.get::<_, i64>(4)?, "last_sale": row.get::<_, Option<i64>>(5)?,
+            "tax_id": row.get::<_, Option<String>>(6)?, "tax_name": row.get::<_, Option<String>>(7)?,
+            "tax_zip": row.get::<_, Option<String>>(8)?, "tax_regime": row.get::<_, Option<String>>(9)?,
         }))
     })?;
-    let mut out = Vec::new();
-    for row in rows {
-        out.push(row?);
-    }
-    Ok(out)
+    Ok(rows.collect::<rusqlite::Result<Vec<Value>>>()?)
 }
 
 /// Movimientos del estado de cuenta junto con lo que suman (todo en centavos).

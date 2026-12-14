@@ -153,7 +153,7 @@ export function NewOrderModal({
     <Modal
       open={open}
       onClose={onClose}
-      title="Nuevo Pedido o Apartado"
+      title="Nuevo pedido o apartado"
       subtitle="Aparta piezas de tienda o registra un encargo personalizado"
       wide
       footer={
@@ -167,7 +167,7 @@ export function NewOrderModal({
               Cancelar
             </Button>
             <Button onClick={() => void handleSubmit()} disabled={loading || items.length === 0}>
-              {loading ? "Guardando…" : "Registrar Pedido"}
+              {loading ? "Guardando…" : "Registrar pedido"}
             </Button>
           </div>
         </div>
@@ -186,7 +186,7 @@ export function NewOrderModal({
               kind === "layaway" ? "bg-lime text-ink" : "text-muted hover:text-paper"
             }`}
           >
-            Apartado (Catálogo)
+            Apartado (catálogo)
           </button>
           <button
             type="button"
@@ -198,7 +198,7 @@ export function NewOrderModal({
               kind === "special_order" ? "bg-lime text-ink" : "text-muted hover:text-paper"
             }`}
           >
-            Encargo Especial
+            Encargo especial
           </button>
         </div>
 

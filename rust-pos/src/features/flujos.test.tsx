@@ -79,10 +79,10 @@ describe("Promociones: el asistente de nueva promoción", () => {
     await user.click(screen.getByRole("button", { name: "Siguiente" }));
 
     // Paso 2: sin producto no avanza y lo dice.
-    expect(screen.getByText("Paso 2 de 4: Productos y alcance")).not.toBeNull();
+    expect(screen.getByText("Paso 2 de 4: Productos")).not.toBeNull();
     await user.click(screen.getByRole("button", { name: "Siguiente" }));
     expect(await screen.findByText("Seleccione al menos un producto.")).not.toBeNull();
-    expect(screen.getByText("Paso 2 de 4: Productos y alcance")).not.toBeNull();
+    expect(screen.getByText("Paso 2 de 4: Productos")).not.toBeNull();
 
     // La búsqueda ignora acentos: "pinata" encuentra "PIÑATA GRANDE".
     await user.type(screen.getByPlaceholderText("Buscar por nombre o código…"), "pinata");
@@ -91,13 +91,13 @@ describe("Promociones: el asistente de nueva promoción", () => {
     await user.click(screen.getByRole("button", { name: "Siguiente" }));
 
     // Paso 3: lleva 2, paga 1 (valores del 2×1).
-    expect(screen.getByText("Paso 3 de 4: Valores del descuento")).not.toBeNull();
+    expect(screen.getByText("Paso 3 de 4: Valores")).not.toBeNull();
     await user.click(screen.getByRole("button", { name: "Siguiente" }));
 
     // Paso 4: resumen y guardar.
-    expect(screen.getByText("Paso 4 de 4: Vigencia y confirmación")).not.toBeNull();
+    expect(screen.getByText("Paso 4 de 4: Vigencia y resumen")).not.toBeNull();
     expect(screen.getByText("1 producto")).not.toBeNull();
-    await user.click(screen.getByRole("button", { name: /Confirmar y guardar/ }));
+    await user.click(screen.getByRole("button", { name: /Guardar promoción/ }));
 
     await waitFor(() => expect(calls.some((c) => c.cmd === "create_promotion")).toBe(true));
     const input = calls.find((c) => c.cmd === "create_promotion")?.args.input;
@@ -118,7 +118,7 @@ describe("Promociones: el asistente de nueva promoción", () => {
     const user = userEvent.setup();
     abrir();
 
-    await user.click(screen.getByRole("radio", { name: /Mayoreo por volumen/ }));
+    await user.click(screen.getByRole("radio", { name: /Mayoreo/ }));
     await user.click(screen.getByRole("button", { name: "Siguiente" }));
     await user.click(screen.getByRole("checkbox", { name: /REFRESCO/ }));
     await user.click(screen.getByRole("button", { name: "Siguiente" }));
@@ -126,9 +126,9 @@ describe("Promociones: el asistente de nueva promoción", () => {
     // Sin precio no avanza; con "1,234.50" queda en 123450 centavos.
     await user.click(screen.getByRole("button", { name: "Siguiente" }));
     expect(await screen.findByText("Ingrese un precio de mayoreo válido.")).not.toBeNull();
-    await user.type(screen.getByLabelText("Precio unitario de mayoreo ($)"), "1,234.50");
+    await user.type(screen.getByLabelText("Precio de mayoreo ($)"), "1,234.50");
     await user.click(screen.getByRole("button", { name: "Siguiente" }));
-    await user.click(screen.getByRole("button", { name: /Confirmar y guardar/ }));
+    await user.click(screen.getByRole("button", { name: /Guardar promoción/ }));
 
     await waitFor(() => expect(calls.some((c) => c.cmd === "create_promotion")).toBe(true));
     const input = calls.find((c) => c.cmd === "create_promotion")?.args.input as { kind: string; rulePayload: unknown };

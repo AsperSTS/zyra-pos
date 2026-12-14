@@ -1,18 +1,30 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { RowSkeletons } from "../../components/Skeleton";
-import { Plus, Search, CheckCircle2, Ban } from "lucide-react";
+import { Plus, Search, CheckCircle2, Ban, Pencil, Calendar, Trash2 } from "lucide-react";
 import { api, type PromotionItem } from "../../api";
 import type { Customer, Product } from "../../bindings";
 import { Badge, Button, Card, Empty, Input, useToast } from "../../components/ui";
 import { FilterChips, ScreenHeader } from "../../components/ScreenHeader";
 import { PhoneAction, StatRow } from "../../components/phone";
 import { usePhone } from "../../lib/usePhone";
-import { countLabel, dateTime, includesFolded, money } from "../../lib/format";
+import { includesFolded, money, shortDate } from "../../lib/format";
+import { DeletePromotionModal } from "./DeletePromotionModal";
 import { EndPromotionModal } from "./EndPromotionModal";
+import { EditPromotionModal } from "./EditPromotionModal";
 import { NewPromotionModal } from "./NewPromotionModal";
 
 type TabFilter = "todas" | "activas" | "finalizadas";
+
+function validityText(endAt: number | null, isActive: boolean): string {
+  if (!endAt) return "Sin fecha de fin";
+  const label = shortDate(endAt);
+  if (!isActive) return `Venció el ${label}`;
+  const days = Math.ceil((endAt - Date.now()) / (24 * 60 * 60 * 1000));
+  if (days < 0) return `Venció el ${label}`;
+  if (days === 0) return `Vence hoy (${label})`;
+  return `Hasta ${label} (${days === 1 ? "1 día" : `${days} días`})`;
+}
 
 export function PromotionsScreen({
   products,
@@ -30,11 +42,15 @@ export function PromotionsScreen({
   const loading = promosQuery.isPending;
   const phone = usePhone();
   const [query, setQuery] = useState("");
-  const [tab, setTab] = useState<TabFilter>("todas");
+  const [tab, setTab] = useState<TabFilter>("activas");
 
   // Modals
   const [showNew, setShowNew] = useState(false);
+  const [editTarget, setEditTarget] = useState<PromotionItem | null>(null);
   const [endTarget, setEndTarget] = useState<PromotionItem | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<PromotionItem | null>(null);
+
+  const productById = useMemo(() => new Map(products.map((p) => [p.id, p])), [products]);
 
   const { refetch, error: loadError } = promosQuery;
   const loadPromos = useCallback(async () => {
@@ -67,38 +83,23 @@ export function PromotionsScreen({
     return { total, activas, finalizadas };
   }, [promotions]);
 
-  const formatKindBadge = (kind: string) => {
-    switch (kind) {
-      case "n_por_m":
-        return <Badge tone="info">N por M</Badge>;
-      case "wholesale":
-      case "mayoreo":
-        return <Badge tone="warn">Mayoreo</Badge>;
-      case "customer_price":
-      case "precio_cliente":
-        return <Badge tone="lime">Precio Cliente</Badge>;
-      default:
-        return <Badge tone="muted">{kind}</Badge>;
-    }
-  };
-
   const formatRuleSummary = (p: PromotionItem) => {
     const rule = p.rulePayload as Record<string, unknown>;
     if (p.kind === "n_por_m") {
       const buy = rule.buy ?? rule.buy_qty;
       const pay = rule.pay ?? rule.pay_qty;
-      return `${buy}×${pay}: lleva ${buy} y paga ${pay}`;
+      return `Lleva ${buy}, paga ${pay}`;
     }
     if (p.kind === "wholesale" || p.kind === "mayoreo") {
       const minPza = Math.round(Number(rule.min_qty_milli ?? 0) / 1000);
       const priceCents = Number(rule.wholesale_price_cents ?? 0);
-      return `Desde ${minPza} piezas a ${money(priceCents)} c/u`;
+      return `Desde ${minPza} pzas a ${money(priceCents)} c/u`;
     }
     if (p.kind === "customer_price" || p.kind === "precio_cliente") {
       const cid = String(rule.customer_id ?? "");
       const cust = customers.find((c) => c.id === cid);
       const priceCents = Number(rule.special_price_cents ?? 0);
-      return `Cliente: ${cust?.name ?? cid} a ${money(priceCents)} c/u`;
+      return `${cust?.name ?? cid} · ${money(priceCents)} c/u`;
     }
     return "Regla personalizada";
   };
@@ -106,8 +107,8 @@ export function PromotionsScreen({
   return (
     <div className="relative flex h-full min-h-0 flex-col">
       <ScreenHeader
-        title="Promociones y descuentos"
-        subtitle="2×1, 3×2, mayoreo por volumen y precios preferenciales para clientes"
+        title="Promociones"
+        subtitle="2×1, 3×2, mayoreo y precios por cliente."
         actions={
           !phone && (
             <Button onClick={() => setShowNew(true)}>
@@ -153,75 +154,109 @@ export function PromotionsScreen({
         <RowSkeletons rows={4} />
       ) : filteredPromos.length === 0 ? (
         <Empty
-          title="No hay promociones en esta vista"
+          title="Sin promociones"
           hint={
             query
-              ? "No se encontraron promociones que coincidan con la búsqueda."
-              : "Cree una nueva promoción para incentivar las ventas en mostrador."
+              ? "Ninguna promoción coincide con la búsqueda."
+              : "Cree una promoción para aplicarla en caja."
           }
           action={
             // En el teléfono ya está «Nueva promoción» abajo a la derecha: no se repite.
             !phone && !query && (
               <Button variant="secondary" onClick={() => setShowNew(true)}>
-                <Plus size={16} /> Crear primera promoción
+                <Plus size={16} /> Nueva promoción
               </Button>
             )
           }
         />
       ) : (
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
-          {filteredPromos.map((p) => (
-            <Card key={p.id} className="p-4 flex flex-col justify-between space-y-3.5">
-              <div className="space-y-2">
-                <div className="flex items-start justify-between gap-2">
-                  <div className="font-bold text-sm text-paper leading-snug">{p.name}</div>
-                  {p.isActive ? (
-                    <Badge tone="lime" className="shrink-0 flex items-center gap-1">
-                      <CheckCircle2 size={12} /> Activa
-                    </Badge>
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+          {filteredPromos.map((p) => {
+            const linkedProducts = p.productIds
+              .map((id) => productById.get(id))
+              .filter((item): item is Product => Boolean(item));
+            return (
+              <Card key={p.id} className="flex flex-col justify-between gap-4 p-5">
+                <div className="space-y-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <h2 className="truncate text-base font-bold text-paper">{p.name}</h2>
+                    {p.isActive ? (
+                      <Badge tone="lime" className="shrink-0">
+                        <CheckCircle2 size={12} /> Activa
+                      </Badge>
+                    ) : (
+                      <Badge tone="muted" className="shrink-0">
+                        <Ban size={12} /> Finalizada
+                      </Badge>
+                    )}
+                  </div>
+
+                  <p className="text-sm font-medium text-paper">{formatRuleSummary(p)}</p>
+
+                  {linkedProducts.length > 0 ? (
+                    <ul className="max-h-36 space-y-1 overflow-y-auto text-xs text-muted">
+                      {linkedProducts.map((item) => (
+                        <li key={item.id} className="truncate">
+                          {item.name}
+                        </li>
+                      ))}
+                    </ul>
                   ) : (
-                    <Badge tone="muted" className="shrink-0 flex items-center gap-1">
-                      <Ban size={12} /> Finalizada
-                    </Badge>
+                    <p className="text-xs text-muted">Todo el catálogo</p>
                   )}
                 </div>
 
-                <div className="flex items-center gap-2">
-                  {formatKindBadge(p.kind)}
-                  <span className="text-xs text-muted font-mono">
-                    {p.productIds.length > 0 ? countLabel(p.productIds.length, "producto", "productos") : "Catálogo general"}
-                  </span>
-                </div>
-
-                <div className="rounded-lg bg-ink p-2 text-xs font-medium text-paper border border-line">
-                  {formatRuleSummary(p)}
-                </div>
-              </div>
-
-              <div className="space-y-2 pt-2 border-t border-line text-xs text-muted">
-                <div className="flex justify-between">
-                  <span>Creada:</span>
-                  <span>{dateTime(p.createdAt)}</span>
-                </div>
-                {p.endAt && (
-                  <div className="flex justify-between">
-                    <span>Vence:</span>
-                    <span>{dateTime(p.endAt)}</span>
+                <div className="space-y-3 border-t border-line-soft pt-3">
+                  <div className="flex items-center justify-between gap-2 text-xs text-muted">
+                    <span className="inline-flex items-center gap-1.5 tabular-nums">
+                      <Calendar size={13} aria-hidden="true" />
+                      {validityText(p.endAt, p.isActive)}
+                    </span>
+                    <span className="tabular-nums">{shortDate(p.createdAt)}</span>
                   </div>
-                )}
-                {p.isActive && (
-                  <Button
-                    variant="danger"
-                    size="sm"
-                    className="w-full mt-2"
-                    onClick={() => setEndTarget(p)}
-                  >
-                    Finalizar promoción
-                  </Button>
-                )}
-              </div>
-            </Card>
-          ))}
+
+                  {p.isActive ? (
+                    <div className="flex items-center gap-2">
+                      <Button
+                        variant="secondary"
+                        size="sm"
+                        className="h-9 flex-1"
+                        onClick={() => setEditTarget(p)}
+                      >
+                        <Pencil size={13} className="text-lime" /> Editar
+                      </Button>
+                      <Button
+                        variant="secondary"
+                        size="sm"
+                        className="h-9 flex-1"
+                        onClick={() => setEndTarget(p)}
+                      >
+                        Finalizar
+                      </Button>
+                      <button
+                        type="button"
+                        aria-label={`Eliminar ${p.name}`}
+                        title="Eliminar promoción"
+                        onClick={() => setDeleteTarget(p)}
+                        className="grid h-9 w-9 shrink-0 place-items-center rounded-lg border border-control-line bg-surface text-muted transition-colors hover:border-danger/30 hover:bg-danger/10 hover:text-danger"
+                      >
+                        <Trash2 size={15} />
+                      </button>
+                    </div>
+                  ) : (
+                    <Button
+                      variant="danger"
+                      size="sm"
+                      className="h-9 w-full"
+                      onClick={() => setDeleteTarget(p)}
+                    >
+                      <Trash2 size={14} /> Eliminar
+                    </Button>
+                  )}
+                </div>
+              </Card>
+            );
+          })}
         </div>
       )}
 
@@ -240,12 +275,32 @@ export function PromotionsScreen({
         />
       )}
 
+      {editTarget && (
+        <EditPromotionModal
+          open={Boolean(editTarget)}
+          promo={editTarget}
+          products={products}
+          customers={customers}
+          onClose={() => setEditTarget(null)}
+          onSaved={handleReload}
+        />
+      )}
+
       {endTarget && (
         <EndPromotionModal
           open={Boolean(endTarget)}
           promo={endTarget}
           onClose={() => setEndTarget(null)}
           onEnded={handleReload}
+        />
+      )}
+
+      {deleteTarget && (
+        <DeletePromotionModal
+          open={Boolean(deleteTarget)}
+          promo={deleteTarget}
+          onClose={() => setDeleteTarget(null)}
+          onDeleted={handleReload}
         />
       )}
     </div>

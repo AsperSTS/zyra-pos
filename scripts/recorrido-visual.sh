@@ -29,6 +29,7 @@ front() { se "set frontmost to true" >/dev/null; sleep 0.3; }
 resize() {
   local got=""
   for _ in 1 2 3; do
+    se "set position of window \"Zyra\" to {60, 40}" >/dev/null
     se "set size of window \"Zyra\" to {$1, $2}" >/dev/null; sleep 1
     got="$(se "get size of window \"Zyra\"" | tr -d ' ')"
     [ "$got" = "$1,$2" ] && return 0

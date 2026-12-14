@@ -146,7 +146,7 @@ export function CustomersScreen({
                       <HandCoins size={14} /> Abonar
                     </Button>
                     <Button variant="ghost" size="sm" onClick={() => setScheduleCustomer(c)}>
-                      <History size={14} /> Calendario / Créditos
+                      <History size={14} /> Calendario y créditos
                     </Button>
                     <Button variant="ghost" size="sm" onClick={() => setModalCustomer(c)}>
                       <Pencil size={14} /> Editar

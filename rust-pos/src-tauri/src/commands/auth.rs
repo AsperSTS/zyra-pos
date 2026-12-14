@@ -127,13 +127,23 @@ fn do_current_session(state: &AppState) -> Result<Option<dto::AuthUser>, AppErro
 }
 
 #[tauri::command]
-pub(crate) fn reauth_step_up(state: State<'_, Arc<AppState>>, pin: String) -> Result<(), AppError> {
+pub(crate) async fn reauth_step_up(
+    state: State<'_, Arc<AppState>>,
+    pin: String,
+) -> Result<(), AppError> {
+    let st = state.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || do_reauth_step_up(&st, &pin))
+        .await
+        .map_err(|e| AppError::internal(e.to_string()))?
+}
+
+fn do_reauth_step_up(state: &AppState, pin: &str) -> Result<(), AppError> {
     let store = state
         .store
         .lock()
         .map_err(|e| AppError::internal(e.to_string()))?;
     let mut guard = lock(&state.current_actor);
-    reauth_step_up_inner(&mut guard, &store, &pin)
+    reauth_step_up_inner(&mut guard, &store, pin)
 }
 
 fn reauth_step_up_inner(

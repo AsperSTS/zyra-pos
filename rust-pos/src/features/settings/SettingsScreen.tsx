@@ -1,7 +1,7 @@
 import { FilterChips, ScreenHeader } from "../../components/ScreenHeader";
 import { useToast } from "../../components/ui";
 import { useEffect, useState } from "react";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { Database, Monitor, Printer, SlidersHorizontal, Wrench, type LucideIcon } from "lucide-react";
 import { listen } from "@tauri-apps/api/event";
 import { api } from "../../api";
@@ -23,7 +23,6 @@ const SECTIONS: { id: SettingsSection; label: string; hint: string; icon: Lucide
 
 export function SettingsScreen({ reload }: { reload: () => Promise<void> }) {
   const notify = useToast();
-  const queryClient = useQueryClient();
   const [section, setSection] = useState<SettingsSection>(savedSection);
 
   // El estado de este equipo y de los emparejados queda en caché: volver a Ajustes no espera.
@@ -49,7 +48,6 @@ export function SettingsScreen({ reload }: { reload: () => Promise<void> }) {
     rememberSection(next);
   };
   const changed = () => {
-    void queryClient.invalidateQueries({ queryKey: ["sync-status"] });
     void reload();
   };
 

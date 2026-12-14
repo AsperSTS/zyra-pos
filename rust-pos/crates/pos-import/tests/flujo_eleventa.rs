@@ -18,13 +18,45 @@ use pos_core::Store;
 use pos_import::eleventa::import_eleventa_with;
 use serde_json::Value;
 
-fn timed<T>(label: &str, limit_ms: f64, f: impl FnOnce() -> T) -> T {
-    let start = Instant::now();
-    let out = f();
-    let ms = start.elapsed().as_secs_f64() * 1000.0;
-    let verdict = if ms <= limit_ms { "ok" } else { "LENTO" };
-    println!("FLUJO tiempo {label}: {ms:.1} ms (límite {limit_ms:.0}) {verdict}");
-    out
+#[derive(Default)]
+struct PerfTracker {
+    slow: Vec<String>,
+    severe: Vec<String>,
+}
+
+impl PerfTracker {
+    fn timed<T>(&mut self, label: &str, limit_ms: f64, f: impl FnOnce() -> T) -> T {
+        let start = Instant::now();
+        let out = f();
+        let ms = start.elapsed().as_secs_f64() * 1000.0;
+        let verdict = if ms <= limit_ms {
+            "ok"
+        } else {
+            let msg = format!("{label}: {ms:.1} ms (límite {limit_ms:.0} ms)");
+            if ms > limit_ms * 3.0 {
+                self.severe.push(msg.clone());
+            }
+            self.slow.push(msg);
+            "LENTO"
+        };
+        println!("FLUJO tiempo {label}: {ms:.1} ms (límite {limit_ms:.0}) {verdict}");
+        out
+    }
+
+    fn assert_ok(&self) {
+        assert!(
+            self.severe.is_empty(),
+            "regresión severa de rendimiento (>3x límite): {:?}",
+            self.severe
+        );
+        if std::env::var("ZYRA_STRICT_PERF").as_deref() == Ok("1") {
+            assert!(
+                self.slow.is_empty(),
+                "consultas fuera de presupuesto (ZYRA_STRICT_PERF=1): {:?}",
+                self.slow
+            );
+        }
+    }
 }
 
 fn count(store: &Store, sql: &str) -> i64 {
@@ -90,36 +122,36 @@ fn sell(
 }
 
 /// Consultas que pinta cada pantalla, con el límite que mantiene fluida la PC de la tienda.
-fn medir_pantallas(store: &Store) {
+fn medir_pantallas(store: &Store, perf: &mut PerfTracker) {
     let now = store.clock.now_ms();
     let dev = store.device_id.clone();
-    timed("arranque (bootstrap)", 150.0, || {
+    perf.timed("arranque (bootstrap)", 150.0, || {
         queries::bootstrap(&store.conn, &dev).unwrap()
     });
-    timed("buscar producto", 30.0, || {
+    perf.timed("buscar producto", 30.0, || {
         queries::list_products(&store.conn, "car", false, 8).unwrap()
     });
-    timed("inventario 500", 120.0, || {
+    perf.timed("inventario 500", 120.0, || {
         queries::list_products(&store.conn, "", false, 500).unwrap()
     });
-    timed("resumen de inventario", 60.0, || {
+    perf.timed("resumen de inventario", 60.0, || {
         queries::inventory_summary(&store.conn).unwrap()
     });
-    timed("reporte de toda la historia", 250.0, || {
+    perf.timed("reporte de toda la historia", 250.0, || {
         queries::report(&store.conn, 0, now).unwrap()
     });
-    timed("ventas recientes", 60.0, || {
+    perf.timed("ventas recientes", 60.0, || {
         queries::list_sales(&store.conn, 0, now, 100).unwrap()
     });
-    timed("análisis 30 días", 300.0, || {
+    perf.timed("análisis 30 días", 300.0, || {
         queries::all_insights(&store.conn, 30, now).unwrap()
     });
-    let months = timed("meses con ventas", 60.0, || {
+    let months = perf.timed("meses con ventas", 60.0, || {
         queries::sales_months(&store.conn).unwrap()
     });
     println!("FLUJO meses con ventas: {}", months.len());
     let last_sale: i64 = count(store, "SELECT COALESCE(MAX(created_at), 0) FROM sales");
-    let panel = timed("panel del último mes con ventas", 250.0, || {
+    let panel = perf.timed("panel del último mes con ventas", 250.0, || {
         queries::dashboard(&store.conn, Period::Month, last_sale, true).unwrap()
     });
     println!("FLUJO panel último mes: tickets {}", panel.tickets.value);
@@ -241,7 +273,8 @@ fn un_dia_de_trabajo_sobre_los_datos_de_eleventa_cuadra_y_responde_rapido() {
     let fdb = std::env::var("ELEVENTA_FDB").expect("define ELEVENTA_FDB con la ruta a PDVDATA.FDB");
     let dir = tempfile::tempdir().unwrap();
     let target = dir.path().join("pos.db");
-    let report = timed("importación completa", 60_000.0, || {
+    let mut perf = PerfTracker::default();
+    let report = perf.timed("importación completa", 60_000.0, || {
         import_eleventa_with(&fdb, &target, None::<&std::path::Path>, true, |_, _| {}).unwrap()
     });
     let failed = report.controls.iter().filter(|c| !c.ok).count();
@@ -259,12 +292,20 @@ fn un_dia_de_trabajo_sobre_los_datos_de_eleventa_cuadra_y_responde_rapido() {
         count(&store, "SELECT COUNT(*) FROM sales"),
         count(&store, "SELECT COUNT(*) FROM events"),
     );
-    medir_pantallas(&store);
+    medir_pantallas(&store, &mut perf);
+
+    // O6: medir verificación de PIN al iniciar sesión (R59).
+    ops::setup_initial_owner(&mut store, "ENCARGADO", Some("encargado"), "4827").unwrap();
+    let dev = store.device_id.clone();
+    perf.timed("verificar PIN (login)", 250.0, || {
+        ops::login(&mut store, "encargado", "4827", &dev).unwrap()
+    });
+
     dia_de_trabajo(&mut store);
 
     // R51: el estado se reconstruye idéntico desde el log.
     let before = store.state_hash().unwrap();
-    timed("reconstruir todo desde el log", 20_000.0, || {
+    perf.timed("reconstruir todo desde el log", 20_000.0, || {
         store.rebuild().unwrap()
     });
     assert_eq!(
@@ -273,4 +314,5 @@ fn un_dia_de_trabajo_sobre_los_datos_de_eleventa_cuadra_y_responde_rapido() {
         "reconstruir cambió el estado"
     );
     println!("FLUJO reconstrucción: estado idéntico");
+    perf.assert_ok();
 }

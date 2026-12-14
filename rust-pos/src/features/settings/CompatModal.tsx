@@ -78,7 +78,7 @@ export function CompatModal({
     <Modal
       open={open}
       onClose={onClose}
-      title="Diagnóstico y Compatibilidad"
+      title="Diagnóstico y compatibilidad"
       subtitle="Verificación de requisitos técnicos del equipo"
       footer={
         <div className="flex w-full items-center justify-between gap-2">

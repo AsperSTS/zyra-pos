@@ -41,36 +41,35 @@ export function EndPromotionModal({
     <Modal
       open={open}
       onClose={onClose}
-      title="Finalizar Promoción"
+      title="Finalizar promoción"
       subtitle={promo.name}
       footer={
-        <div className="flex items-center justify-end gap-2.5">
-          <Button variant="ghost" onClick={onClose} disabled={submitting}>
-            Volver
+        <div className="grid grid-cols-2 gap-3">
+          <Button variant="secondary" className="h-11" onClick={onClose} disabled={submitting}>
+            Cancelar
           </Button>
-          <Button variant="danger" onClick={handleEnd} disabled={submitting}>
-            <Check size={16} /> Confirmar Finalización
+          <Button variant="danger" className="h-11" onClick={handleEnd} disabled={submitting}>
+            <Check size={16} /> Finalizar promoción
           </Button>
         </div>
       }
     >
-      <div className="space-y-3.5">
-        <div className="flex items-start gap-3 rounded-xl border border-warn/30 bg-warn/10 p-3 text-xs text-warn">
+      <div className="space-y-4">
+        <div className="flex items-start gap-3 rounded-xl border border-warn/30 bg-warn/10 p-3.5 text-xs text-warn">
           <AlertTriangle size={18} className="mt-0.5 shrink-0 text-warn" />
           <div>
-            Esta acción desactivará la promoción inmediatamente. Ningún carrito o cotización posterior
-            aplicará este descuento de forma automática.
+            La promoción se desactivará de inmediato y dejará de aplicarse en caja.
           </div>
         </div>
 
         <div>
-          <label className="mb-1 block text-xs font-semibold text-muted">
-            Motivo de finalización (opcional):
+          <label className="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-muted">
+            Motivo
           </label>
           <Input
             value={reason}
             onChange={(e) => setReason(e.target.value)}
-            placeholder="Ej. Fin de temporada, agotamiento de existencias..."
+            placeholder="Opcional"
           />
         </div>
       </div>

@@ -223,23 +223,28 @@ fn query_top_products(conn: &Connection, from: i64, to: i64) -> Result<Vec<Value
 
 /// Lo cobrado por forma de pago, leído de los pagos de cada venta: una venta mixta suma a
 /// cada forma lo suyo y el efectivo cuenta sin el cambio. Las ventas viejas sin desglose de
-/// pagos cuentan completas en su forma de pago.
+/// pagos cuentan completas en su forma de pago, y las devoluciones se restan de su método.
 fn query_by_method(conn: &Connection, from: i64, to: i64) -> Result<Vec<Value>> {
     const LIVE: &str = "s.status = 'cerrada'
            AND NOT EXISTS (SELECT 1 FROM sale_cancellations sc WHERE sc.sale_id = s.id)
            AND s.created_at BETWEEN ?1 AND ?2";
     let mut stmt = conn.prepare(&format!(
-        "SELECT method, COUNT(*), COALESCE(SUM(amount), 0) FROM (
+        "SELECT method, SUM(cnt), COALESCE(SUM(amount), 0) FROM (
              SELECT p.method AS method,
+                    1 AS cnt,
                     SUM(p.amount_cents)
                       - CASE WHEN p.method = 'efectivo' THEN s.change_cents ELSE 0 END AS amount
              FROM sale_payments p JOIN sales s ON s.id = p.sale_id
              WHERE {LIVE}
              GROUP BY p.sale_id, p.method
              UNION ALL
-             SELECT s.payment_method, s.total_cents FROM sales s
+             SELECT s.payment_method, 1 AS cnt, s.total_cents FROM sales s
              WHERE {LIVE}
                AND NOT EXISTS (SELECT 1 FROM sale_payments p WHERE p.sale_id = s.id)
+             UNION ALL
+             SELECT sr.method, 0 AS cnt, -sr.amount_cents
+             FROM sale_refunds sr
+             WHERE sr.created_at BETWEEN ?1 AND ?2
          ) GROUP BY method ORDER BY 3 DESC"
     ))?;
     let rows = stmt.query_map(params![from, to], |row| {

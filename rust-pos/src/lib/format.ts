@@ -62,6 +62,13 @@ export const dateTime = (ms: number) =>
     minute: "2-digit",
   });
 
+export const shortDate = (ms: number) =>
+  new Date(ms).toLocaleDateString("es-MX", {
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+  });
+
 export const timeOnly = (ms: number) =>
   new Date(ms).toLocaleTimeString("es-MX", {
     hour: "2-digit",

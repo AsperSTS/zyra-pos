@@ -1,3 +1,5 @@
+import { api } from "../api";
+
 /**
  * Convierte una cadena base64 en un Uint8Array de bytes.
  */
@@ -15,10 +17,15 @@ export function base64ToUint8Array(base64: string): Uint8Array {
 }
 
 /**
- * Descarga un archivo PDF codificado en Base64 en el navegador o webview de Tauri.
+ * Guarda un PDF en Descargas y lo muestra en la carpeta del sistema (en Tauri),
+ * o dispara una descarga de navegador como respaldo.
  */
-export function downloadPdfFromBase64(base64: string, filename: string): void {
+export async function downloadPdfFromBase64(base64: string, filename: string): Promise<void> {
   if (typeof window === "undefined" || typeof document === "undefined") {
+    return;
+  }
+  if ("__TAURI_INTERNALS__" in window) {
+    await api.saveAndRevealPdf(filename, base64);
     return;
   }
   const bytes = base64ToUint8Array(base64);
